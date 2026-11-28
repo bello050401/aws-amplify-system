@@ -21,6 +21,7 @@ async function main(){
  const base={id:'inventory-1',name:'全角の商品名',quantity:3,purchasePrice:1000,categoryId:'selling',categoryIds:['selling','other'],updatedAt:'2026-11-28T00:00:00Z'};
  const row=wholesaleRow({...base,saleStartDate:'2026-11-25'},null,'wholesale',Date.parse('2026-11-28T01:00:00Z'))!;
  assert.equal(row.sellingDays,3);assert.equal(row.alreadyWholesale,false);
+ assert.equal(wholesaleRow({...base,customFields:JSON.stringify({__belloWholesaleSplit:{state:'EC_QUANTITY_PENDING'}})},null,'wholesale')!.ecQuantityPending,true);
  assert.equal(wholesaleRow({...base,createdAt:'2026-01-01'},null,undefined)!.sellingDays,null);
  assert.equal(wholesaleRow({...base,saleStartDate:'2099-01-01'},null,undefined)!.sellingDays,null);
  for(const change of [{quantity:0},{deletedAt:'date'},{isDeleted:true},{listingPartition:'MERGED'},{saleEndDate:'2026-11-01'}])assert.equal(wholesaleRow({...base,...change},null,undefined),null);

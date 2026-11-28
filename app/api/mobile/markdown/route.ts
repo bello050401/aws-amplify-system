@@ -29,4 +29,3 @@ export async function POST(request:Request){
  try{return NextResponse.json(await enqueueMarkdown(session.owner,body,(await loadMarkdown(session.role)).items),{headers});}
  catch(error){return NextResponse.json({error:error instanceof Error?error.message:'保存できませんでした。'},{status:503,headers});}
 }
-
