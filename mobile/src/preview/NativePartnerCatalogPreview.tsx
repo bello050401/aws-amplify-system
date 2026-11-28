@@ -17,6 +17,7 @@ export function NativePartnerCatalogPreview() {
     const key = (id: string) => 'bello.partner-catalog-ui-preview.' + id;
     const readGrant = async (id: string) => { const value = await AsyncStorage.getItem(key(id)); return value ? JSON.parse(value) as CatalogGrant : { ...initial, id, label: id === initial.id ? initial.label : '取引先B', selectedIds: [] }; };
     const catalog: CatalogSelectionPorts = {
+      wholesaleList: {load:async()=>({items:candidates.map(({id,name,managementNumber,quantity,dimensions,imageUrl})=>({id,name,managementNumber,quantity,dimensions,imageUrl}))}),export:async ids=>{if(flags.current.offline||flags.current.failure)throw Error('fixture export failure');if(typeof window!=='undefined')(window as unknown as {wholesalePdfFixtureIds:string[]}).wholesalePdfFixtureIds=ids;}},
       list: async () => [await readGrant(initial.id), ...(params.has('multiple') ? [await readGrant('fixture-second')] : [])],
       read: async id => { if (flags.current.offline) throw Error('offline'); return { grant: await readGrant(id), candidates, maxSelectedItems: 500 }; },
       save: async (id, revision, selectedIds) => {

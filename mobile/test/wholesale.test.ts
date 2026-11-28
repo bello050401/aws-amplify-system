@@ -3,9 +3,24 @@ import test from 'node:test';
 import {WholesaleController,WholesaleRejectedError,sortWholesale,wholesaleAmount,type WholesalePorts,type WholesaleData,type WholesaleRow} from '../src/domain/wholesale';
 import type {WholesaleSaveRequest} from '../../lib/listing/wholesale';
 import {wholesaleImageSource} from '../src/domain/wholesaleImage';
+import {wholesaleRecoveryStore} from '../../lib/listing/wholesaleRecovery';
 const row=(i:number):WholesaleRow=>({id:`item-${i}`,name:`商品${i}`,displayId:`SKU-${i}`,imageUrl:null,updatedAt:'v1',purchaseAmount:i,shipping:0,totalCost:i,sellingDays:i,quantity:i+1,saleStartDate:null,alreadyWholesale:false});
 const data=(count=3):WholesaleData=>({items:Array.from({length:count},(_,i)=>row(i)),canEdit:true,snapshotVersion:'snapshot',checkedAt:null,unlinkedCount:0,ambiguousCount:0,warnings:[]});
 const ports=(source:WholesaleData,save:WholesalePorts['save']):WholesalePorts=>({load:async()=>source,save,newMutationId:()=> 'mutation-one'});
+
+test('restart recovers same request even after every active listing disappeared',async()=>{
+ const disk=new Map<string,string>(),storage={getItem:(k:string)=>disk.get(k)??null,setItem:(k:string,v:string)=>{disk.set(k,v);},removeItem:(k:string)=>{disk.delete(k);}};
+ const source={...data(1),recoveryOwner:'owner'},sent:WholesaleSaveRequest[]=[];
+ const p:WholesalePorts={...ports(source,async r=>{sent.push(structuredClone(r));if(sent.length===1)throw Error('lost response');return {results:r.items.map(i=>({id:i.id,status:'already'}))};}),recovery:async owner=>wholesaleRecoveryStore(storage,owner)};
+ const first=new WholesaleController(p);await first.load();first.toggle('item-0');await first.save();assert(first.unknown);
+ source.items=[];source.snapshotVersion=null;
+ const resumed=new WholesaleController(p);await resumed.load();assert(resumed.unknown);assert.equal(resumed.state.data!.items[0].name,'商品0');await resumed.save();assert.deepEqual(sent[0],sent[1]);assert.equal(resumed.unknown,false);assert.equal(disk.size,0);
+});
+test('failed local durable write never sends business mutation',async()=>{
+ let writes=0;const source={...data(1),recoveryOwner:'owner'};
+ const c=new WholesaleController({...ports(source,async()=>{writes++;return {results:[]};}),recovery:async owner=>wholesaleRecoveryStore({getItem:()=>null,setItem:()=>{throw Error('disk full');},removeItem:()=>{}},owner)});
+ await c.load();c.toggle('item-0');await c.save();assert.equal(writes,0);assert.match(c.state.error,/送信していません/);
+});
 test('native authentication cookies never go to external catalogue image hosts',()=>{
  const headers={Cookie:'BELLO-session'};
  assert.deepEqual(wholesaleImageSource('https://bello.example/api/image','https://bello.example',headers),{uri:'https://bello.example/api/image',headers});

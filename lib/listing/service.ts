@@ -434,7 +434,7 @@ function buildOverviewRows(
   return inventoryPage.items
     // listEcEligibleInventory が対象カテゴリだけを引いているので、ここは
     // 二重の網。カテゴリ名が後から変わった場合にも取りこぼさない。
-    .filter((item) => (item.categoryIds?.length ? item.categoryIds : [item.categoryId]).some(id=>isEcListingEligible(categoryNameOf(id))))
+    .filter((item) => (item.categoryIds?.length ? item.categoryIds : [item.categoryId]).some(id=>isEcListingEligible(categoryNameOf(id),item)))
     .map((item) => ({
       inventoryId: item.id,
       displayId: item.displayId,
@@ -765,8 +765,8 @@ export async function bulkCreateListingDrafts(
         continue;
       }
       const categoryName = categoryNameOf(inventory.categoryId);
-      if (!isEcListingEligible(categoryName)) {
-        failed.push({ inventoryId, error: ecListingIneligibleReason(categoryName as string) });
+      if (!isEcListingEligible(categoryName, inventory)) {
+        failed.push({ inventoryId, error: ecListingIneligibleReason(categoryName as string, inventory) });
         continue;
       }
       await saveListingDraft(
@@ -863,7 +863,7 @@ export async function saveListingDraft(
   // 商品でも、詳細画面や直接のServer Action呼び出しから下書きを作れて
   // しまう抜け道を防ぐ。
   const categoryName = categoryNameOf(inventory.categoryId);
-  if (!isEcListingEligible(categoryName)) throw new Error(ecListingIneligibleReason(categoryName as string));
+  if (!isEcListingEligible(categoryName, inventory)) throw new Error(ecListingIneligibleReason(categoryName as string, inventory));
 
   // 出品用画像はInventoryの商品画像(NORMAL)をそのまま参照する — 出品
   // 専用の画像を別途アップロードする機能はPhase Dでは持たない(spec:
@@ -1007,7 +1007,7 @@ export async function saveChannelOverride(
   if (!inventory) throw new Error("対象の在庫が見つかりません。");
   const categoryNameOf = await loadCategoryNameLookup();
   const categoryName = categoryNameOf(inventory.categoryId);
-  if (!isEcListingEligible(categoryName)) throw new Error(ecListingIneligibleReason(categoryName as string));
+  if (!isEcListingEligible(categoryName, inventory)) throw new Error(ecListingIneligibleReason(categoryName as string, inventory));
 
   assertValidChannelOverrideInput(channel, input);
 
@@ -1119,7 +1119,7 @@ export async function listOnBase(inventoryId: string, who: string | null): Promi
 
   const categoryNameOf = await loadCategoryNameLookup();
   const categoryName = categoryNameOf(inventory.categoryId);
-  if (!isEcListingEligible(categoryName)) throw new Error(ecListingIneligibleReason(categoryName as string));
+  if (!isEcListingEligible(categoryName, inventory)) throw new Error(ecListingIneligibleReason(categoryName as string, inventory));
 
   // Share the same conditional claim with list-based operations across devices.
   const claimed = await serverDataClient.graphql({

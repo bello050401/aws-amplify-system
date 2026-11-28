@@ -1,0 +1,5 @@
+import React from 'react';import {createRoot} from 'react-dom/client';import {ExternalShare} from '../../app/inventory/(protected)/share/ExternalShare';
+const items=Array.from({length:7},(_,i)=>({id:'fixture-'+i,name:i===0?'長い日本語の商品名と家具の一覧表示を確認します'.repeat(8):'検証用の椅子 '+(i+1),managementNumber:'FIXTURE-'+i,quantity:i+1,dimensions:{width:null,height:null,depth:null},imageUrl:i===2?null:'/photo.png'}));
+const actualFetch=window.fetch.bind(window);(window as any).shareFixtureCalls=[];
+window.fetch=async(input,init)=>{const url=String(input);if(!url.startsWith('/api/'))return actualFetch(input,init);if(url==='/api/inventory/partner-catalog/wholesale'){if(init?.method==='POST'){(window as any).shareFixtureCalls.push(JSON.parse(String(init.body)));return new Response(await (await actualFetch('/fixture.pdf')).blob(),{headers:{'Content-Type':'application/pdf'}});}return Response.json({ok:true,items});}return Response.json({ok:true,grants:[]});};
+createRoot(document.getElementById('root')!).render(<main className="mx-auto max-w-3xl p-4"><p>ローカル検証専用・架空商品</p><ExternalShare/></main>);

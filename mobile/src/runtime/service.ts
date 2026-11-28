@@ -31,6 +31,7 @@ import {detailTiming} from './detailTiming';
 import {validCategoryChoices,type CategoryChoice} from '../domain/categoryFilter';
 import {WholesaleRejectedError,type WholesalePorts,type WholesaleData} from '../domain/wholesale';
 import type {WholesaleSaveRequest,WholesaleSaveResult} from '../../../lib/listing/wholesale';
+import {wholesaleRecoveryStore} from '../../../lib/listing/wholesaleRecovery';
 import {MarkdownRejectedError,type MarkdownData,type MarkdownPorts} from '../domain/markdown';
 import type {MarkdownJob,MarkdownQueueRequest} from '../../../lib/listing/markdown';
 
@@ -61,6 +62,7 @@ async function wholesaleRequest(body?:WholesaleSaveRequest):Promise<{value:unkno
  }finally{clearTimeout(timer);}
 }
 export const wholesalePorts:WholesalePorts={
+ recovery:async owner=>{const current=await authenticatedSession();if(current.owner!==owner)throw new StaffSessionError('ログインした担当者が変わりました。');return wholesaleRecoveryStore(AsyncStorage,owner);},
  newMutationId:()=>{throw new Error('Mutation ID must be provided by the app');},
  load:async()=>{
   const {value,cookie}=await wholesaleRequest(),data=value as WholesaleData;
@@ -180,6 +182,19 @@ async function catalogRequest(path: string, body?: unknown) {
   } finally { clearTimeout(timer); }
 }
 export const partnerCatalogPorts: CatalogSelectionPorts = {
+  wholesaleList: {
+    load: async () => {const {value,cookie}=await catalogRequest('/api/inventory/partner-catalog/wholesale');return {items:value.items.map((item:import('../../../lib/inventory/wholesaleList').WholesaleListItem)=>({...item,imageUrl:item.imageUrl?new URL(item.imageUrl,API_ORIGIN).href:null})),...(cookie?{imageHeaders:{Cookie:cookie}}:{})};},
+    export: async ids => {
+      const session=await authenticatedSession(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),120000);
+      try {
+        const response=await monitoredFetch(API_ORIGIN+'/api/inventory/partner-catalog/wholesale',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal,headers:{'Content-Type':'application/json','X-Bello-Mobile':'1',...(session.cookie?{Cookie:session.cookie}:{})},body:JSON.stringify({ids})});
+        if(response.status===401||response.status===403)throw new StaffSessionError('管理者でログインし直してください。');
+        if(!response.ok||!response.headers.get('Content-Type')?.includes('application/pdf'))throw Error('PDF_UNAVAILABLE');
+        if(isWeb){const url=URL.createObjectURL(await response.blob());const anchor=document.createElement('a');anchor.href=url;anchor.download='BELLO-業者間商品リスト.pdf';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+        else {const {File,Paths}=await import('expo-file-system'),sharing=await import('expo-sharing');if(!await sharing.isAvailableAsync())throw Error('SHARING_UNAVAILABLE');const file=new File(Paths.cache,'BELLO-wholesale-'+Date.now()+'.pdf');file.write(new Uint8Array(await response.arrayBuffer()));try{await sharing.shareAsync(file.uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf',dialogTitle:'業者間商品リスト'});}finally{if(file.exists)file.delete();}}
+      } finally {clearTimeout(timer);}
+    },
+  },
   list: async () => (await catalogRequest('/api/inventory/partner-catalog')).value.grants as CatalogGrant[],
   read: async id => {
     const { value, cookie } = await catalogRequest('/api/inventory/partner-catalog/selection?id=' + encodeURIComponent(id));

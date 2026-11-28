@@ -677,13 +677,14 @@ export class EconveniHttpSession {
     const page = await this.request(SMART + "/product_listing.php?" + new URLSearchParams({ action, products_id: "T"+expected.productId, mode:"", order_by:"", attribute_page:"", query:"" }));
     return readEconveniCommand(page, { ...expected, accountId },listDisplay);
   }
-  async executeCommand(command: EconveniCommand): Promise<HtmlPage> {
+  async executeCommand(command: EconveniCommand,beforeSend?:()=>Promise<void>): Promise<HtmlPage> {
     if (!this.authenticated) throw new EconveniHttpError("AUTH_REQUIRED");
     const key=command.channel+":"+command.operation+":"+command.productId;
     if (this.executedCommands.has(key)) throw new EconveniHttpError("CONTRACT_CHANGED");
     // Validate again against the normal preview, not an arbitrary URL supplied by a caller.
     const fresh=await this.publicationPreview(command);
     if (fresh.url!==command.url) throw new EconveniHttpError("CONTRACT_CHANGED");
+      await beforeSend?.();
     this.executedCommands.add(key);
     return this.request(fresh.url);
   }

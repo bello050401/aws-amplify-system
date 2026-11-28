@@ -56,7 +56,7 @@ export async function updateMercariHttpContentAction(inventoryId:string,digest:s
         const [draft,item]=await Promise.all([getListingDraftForInventory(id),getInventoryDetail(id)]);
         if(!draft||!item||item.saleEndDate)throw Error("SOURCE");
         const category=(await listCategories(item.categoryId)).find(c=>c.id===item.categoryId);
-        if(!category||!isEcListingEligible(category.name))throw Error("CATEGORY");
+        if(!category||!isEcListingEligible(category.name,item))throw Error("CATEGORY");
         if(listingQuantity(draft,item.quantity)<1||listingQuantity(draft,item.quantity)>item.quantity)throw Error("QUANTITY");
         const source={categoryId:commonCategory(draft.commonCategoryId)?.mercari.id,shippingMethodType:'METHOD_TYPE_UNDECIDED',title:draft.title,description:draft.description??"",price:commonChannelPrice(draft,'MERCARI_SHOPS')??0,quantity:listingQuantity(draft,item.quantity),images:draft.images};
         return {...source,fingerprint:createHash("sha256").update(JSON.stringify([draft.id,draft.updatedAt,item.updatedAt,source])).digest("hex")};
@@ -176,7 +176,7 @@ export async function reopenMercariHttpListingAction(inventoryId: string, digest
         const inventory = await getInventoryDetail(id);
         if (!inventory || inventory.id !== id || inventory.saleEndDate !== null || inventory.quantity < quantity) return false;
         const category = (await listCategories(inventory.categoryId)).find(item => item.id === inventory.categoryId);
-        return !!category && isEcListingEligible(category.name) && category.name !== "売り切れ";
+        return !!category && isEcListingEligible(category.name,inventory) && category.name !== "売り切れ";
       },
     });
     if (result.status === "PUBLISHED") {

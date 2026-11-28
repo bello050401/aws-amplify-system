@@ -70,7 +70,7 @@ export default async function ListingPage(props: { params: Promise<{ id: string 
   const categoryName = categories.find((c) => c.id === item.categoryId)?.name ?? null;
   const statusName = statuses.find((s) => s.id === item.statusId)?.label ?? null;
   const httpPreparationEligible = webHttpDraftTargetAllowed(item.id) &&
-    isEcListingEligible(categoryName) &&
+    isEcListingEligible(categoryName, item) &&
     categoryName?.normalize("NFKC").trim() !== "売り切れ" &&
     item.saleEndDate === null &&
     (item.market === null || item.market.trim() !== "" &&

@@ -1,4 +1,5 @@
 import { normalizeMasterName } from "@/lib/inventory/masters";
+import { parseCustomFields } from "@/lib/inventory/customFieldsCodecCore";
 
 /**
  * BELLO統合業務OS指示書(2026-08-30) §12/§94: EC出品一覧の対象外
@@ -37,13 +38,22 @@ const EXCLUDED_CATEGORY_NAMES_NORMALIZED = new Set(EXCLUDED_CATEGORY_NAMES.map(n
  * (画像/コンディション等、lib/listing/mercari/adapter.tsの既存検証)で
  * 別途ブロックされる)。
  */
-export function isEcListingEligible(categoryName: string | null): boolean {
+export type EcInventoryAllocation = {customFields?: unknown} | null | undefined;
+
+/** Only explicitly allocated records are blocked; existing dual-category products are unchanged. */
+export function isWholesaleOnlyInventory(inventory: EcInventoryAllocation): boolean {
+  return parseCustomFields(inventory?.customFields)?.__belloWholesaleOnly === true;
+}
+
+export function isEcListingEligible(categoryName: string | null, inventory?: EcInventoryAllocation): boolean {
+  if (isWholesaleOnlyInventory(inventory)) return false;
   if (!categoryName) return true;
   return !EXCLUDED_CATEGORY_NAMES_NORMALIZED.has(normalizeMasterName(categoryName));
 }
 
 /** UI/エラーメッセージ表示用。 */
-export function ecListingIneligibleReason(categoryName: string): string {
+export function ecListingIneligibleReason(categoryName: string, inventory?: EcInventoryAllocation): string {
+  if (isWholesaleOnlyInventory(inventory)) return '業者間用に振り分けた在庫のため、通常のEC出品はできません。';
   return `カテゴリー「${categoryName}」はEC出品の対象外です。`;
 }
 

@@ -13,13 +13,24 @@ const source = ts.transpileModule(readFileSync(new URL('../src/ui/PartnerCatalog
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
 }).outputText;
 let registeredView = false, searchQuery = '';
+let activeComponent = 'PartnerCatalogScreen', menuMode = 'url', urlOpened = true;
+const nativeHosts = { Image: 'Image', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View', StyleSheet: { create: (styles: unknown) => styles } };
+const reactHooks = { __esModule: true, default: React, useMemo: (factory: () => unknown) => factory(), useState: (initial: unknown) => {
+  if (activeComponent === 'PartnerCatalogScreen') return initial === 'menu' ? [menuMode, (value: string) => { menuMode = value; }] : [urlOpened, (value: boolean) => { urlOpened = value; }];
+  return [typeof initial === 'boolean' ? registeredView : typeof initial === 'string' ? searchQuery : initial, () => {}];
+}, useEffect: () => {} };
+const pdfModule = { exports: {} as { WholesalePdfScreen: (props: unknown) => React.ReactElement } };
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/ui/WholesalePdfScreen.tsx', import.meta.url), 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText, {
+  exports: pdfModule.exports, require(name:string) {if(name==='react')return reactHooks;if(name==='react-native')return nativeHosts;throw Error(`Unexpected PDF screen dependency: ${name}`);},
+});
 const screenModule = { exports: {} as { PartnerCatalogScreen: (props: unknown) => React.ReactElement } };
 vm.runInNewContext(source, {
   exports: screenModule.exports,
   require(name: string) {
-    if (name === 'react') return { __esModule: true, default: React, useMemo: (factory: () => unknown) => factory(), useState: (initial: unknown) => [typeof initial === 'boolean' ? registeredView : typeof initial === 'string' ? searchQuery : initial, () => {}], useEffect: () => {} };
-    if (name === 'react-native') return { Image: 'Image', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View', StyleSheet: { create: (styles: unknown) => styles } };
+    if (name === 'react') return reactHooks;
+    if (name === 'react-native') return nativeHosts;
     if (name === '../../../lib/inventory/partnerCatalogSelection') return selection;
+    if (name === './WholesalePdfScreen') return pdfModule.exports;
     throw Error(`Unexpected screen dependency: ${name}`);
   },
 });
@@ -37,6 +48,7 @@ function inspect(node: unknown, parentHost: string | null, text: string[]): void
   }
   assert.ok(React.isValidElement(node), 'screen must return renderable React elements');
   const element = node as React.ReactElement<{ children?: unknown }>;
+  if (typeof element.type === 'function') { inspect(renderComponent(element), parentHost, text); return; }
   const host = typeof element.type === 'string' ? element.type : parentHost;
   inspect(element.props.children, host, text);
 }
@@ -55,7 +67,7 @@ for (const scenario of [
     const tree = screenModule.exports.PartnerCatalogScreen({ ports, offline: scenario.offline, retainedController: controller, onClose: () => {} });
     const renderedText: string[] = []; inspect(tree, null, renderedText);
     const content = renderedText.join('');
-    assert.ok(content.includes('社外共有'));
+    assert.ok(content.includes('共有URLを管理'));
     if (scenario.error) assert.ok(content.includes(scenario.error));
     if (scenario.notice) assert.ok(content.includes(scenario.notice));
     if (scenario.offline) assert.ok(content.includes('圏外です。'));
@@ -68,8 +80,29 @@ type InspectedProps = { children?: unknown; accessibilityRole?: string; accessib
 function elements(node: unknown): React.ReactElement<InspectedProps>[] {
   if (Array.isArray(node)) return node.flatMap(elements);
   if (!React.isValidElement(node)) return [];
-  const element = node as React.ReactElement<InspectedProps>; return [element, ...elements(element.props.children)];
+  const element = node as React.ReactElement<InspectedProps>; if(typeof element.type==='function')return elements(renderComponent(element));return [element, ...elements(element.props.children)];
 }
+function renderComponent(element:React.ReactElement):unknown {
+  const previous=activeComponent;
+  try {activeComponent=(element.type as Function).name;return (element.type as (props:unknown)=>unknown)(element.props);}
+  finally {activeComponent=previous;}
+}
+
+test('native external-share menu opens both actual child screens and retains URL controller selections',()=>{
+ menuMode='menu';urlOpened=false;
+ const controller=new selection.CatalogSelectionController(ports);controller.state={...controller.state,draft:['chair']};
+ const menuPorts={...ports,wholesaleList:{load:async()=>({items:[]}),export:async()=>{}}};
+ const render=()=>screenModule.exports.PartnerCatalogScreen({ports:menuPorts,offline:false,retainedController:controller,onClose:()=>{}});
+ const content=(node:unknown)=>{const text:string[]=[];inspect(node,null,text);return text.join('');};
+ try{
+  assert.match(content(render()),/① 業者間リストをPDFにする/);assert.match(content(render()),/② 共有URLを管理/);
+  elements(render()).find(e=>e.type==='Pressable'&&content(e).includes('①'))!.props.onPress();
+  assert.equal(menuMode,'pdf');assert.match(content(render()),/PDFをプレビュー・共有/);
+  elements(render()).find(e=>e.props.accessibilityLabel==='社外共有の選択へ')!.props.onPress();assert.equal(menuMode,'menu');
+  elements(render()).find(e=>e.type==='Pressable'&&content(e).includes('②'))!.props.onPress();assert.equal(menuMode,'url');assert.equal(urlOpened,true);
+  assert.match(content(render()),/共有リンクはありません/);assert.deepEqual(controller.state.draft,['chair']);
+ }finally{menuMode='url';urlOpened=true;}
+});
 test('native candidate actions respect search and success removes saved rows; registered view can deregister individually', async () => {
   let saved = { ...grant, selectedIds: ['chair'] };
   const candidates = [{ ...item, imageUrl: '/api/inventory/partner-catalog/image/chair' }, { ...item, id: 'table', name: 'テーブル' }, { ...item, id: 'other', name: 'キャビネット' }];

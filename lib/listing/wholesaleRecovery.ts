@@ -1,0 +1,46 @@
+import type {WholesaleData, WholesaleRow, WholesaleSaveRequest} from './wholesale';
+
+export type WholesaleRecovery = {schema:1; owner:string; request:WholesaleSaveRequest; rows:WholesaleRow[]};
+export interface WholesaleRecoveryStorage {
+  getItem(key:string):string|null|Promise<string|null>;
+  setItem(key:string,value:string):void|Promise<void>;
+  removeItem(key:string):void|Promise<void>;
+}
+export const wholesaleRecoveryKey=(owner:string)=>'bello:wholesale-pending:v1:'+encodeURIComponent(owner);
+const validRequest=(v:any):v is WholesaleSaveRequest=>!!v&&typeof v.mutationId==='string'&&!!v.mutationId&&typeof v.snapshotVersion==='string'&&!!v.snapshotVersion&&Array.isArray(v.items)&&v.items.length>0&&v.items.length<=100&&new Set(v.items.map((i:any)=>i?.id)).size===v.items.length&&v.items.every((i:any)=>i&&typeof i.id==='string'&&!!i.id&&typeof i.expectedUpdatedAt==='string'&&!!i.expectedUpdatedAt&&Number.isSafeInteger(i.quantity)&&i.quantity>0);
+export function parseWholesaleRecovery(raw:string|null,owner:string):WholesaleRecovery|null {
+  if(raw===null)return null;
+  const v=JSON.parse(raw) as WholesaleRecovery;
+  if(v.schema!==1||v.owner!==owner||!validRequest(v.request)||!Array.isArray(v.rows)||v.rows.length!==v.request.items.length||v.rows.some(r=>!r||typeof r.name!=='string'||!v.request.items.some(i=>i.id===r.id))||new Set(v.rows.map(r=>r.id)).size!==v.rows.length)throw Error('保存中の業者間処理を読み取れません。新しい処理を開始せず、受付内容を確認してください。');
+  return v;
+}
+export function wholesaleRecovery(request:WholesaleSaveRequest,rows:WholesaleRow[],owner:string):WholesaleRecovery {
+  return {schema:1,owner,request:JSON.parse(JSON.stringify(request)),rows:request.items.map(i=>{
+    const r=rows.find(r=>r.id===i.id);
+    return {id:i.id,name:r?.name??i.id,displayId:r?.displayId??i.id,imageUrl:null,updatedAt:i.expectedUpdatedAt,purchaseAmount:null,shipping:null,totalCost:r?.totalCost??null,sellingDays:null,quantity:r?.quantity??i.quantity,saleStartDate:null,alreadyWholesale:false};
+  })};
+}
+export function restoreWholesaleData(data:WholesaleData,recovery:WholesaleRecovery):WholesaleData {
+  // Stopped items may no longer be present in the active EC list. Keep the
+  // original display rows for reconciliation, never create a new request.
+  const ids=new Set(recovery.rows.map(r=>r.id));
+  return {...data,items:[...recovery.rows,...data.items.filter(r=>!ids.has(r.id))]};
+}
+export function wholesaleRecoveryStore(storage:WholesaleRecoveryStorage,owner:string){
+  const key=wholesaleRecoveryKey(owner);
+  return {
+    read:async()=>parseWholesaleRecovery(await storage.getItem(key),owner),
+    write:async(value:WholesaleRecovery)=>{
+      if(value.owner!==owner)throw Error('ログインした担当者が変わりました。');
+      const prior=parseWholesaleRecovery(await storage.getItem(key),owner);
+      if(prior&&JSON.stringify(prior.request)!==JSON.stringify(value.request))throw Error('この端末に別の受付があります。先に結果を確認してください。');
+      await storage.setItem(key,JSON.stringify(value));
+      const saved=parseWholesaleRecovery(await storage.getItem(key),owner);
+      if(!saved||JSON.stringify(saved.request)!==JSON.stringify(value.request))throw Error('受付内容を端末に保存できませんでした。');
+    },
+    clear:async(mutationId:string)=>{
+      const prior=parseWholesaleRecovery(await storage.getItem(key),owner);
+      if(prior?.request.mutationId===mutationId)await storage.removeItem(key);
+    },
+  };
+}

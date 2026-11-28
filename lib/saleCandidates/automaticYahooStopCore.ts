@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {yahooAuctionIdValid} from '../listing/yahooAuction/auctionId';
 import type {YahooListingEvidence} from '@/lib/listing/yahooAuction/webHttpListing';
 
-export type AutomaticYahooStopRequest={candidateId:string;inventoryId:string;inventoryVersion:string;externalId:string;reconcileOnly?:boolean};
+export type AutomaticYahooStopRequest={candidateId:string;inventoryId:string;inventoryVersion:string;externalId:string;reconcileOnly?:boolean;purpose?:'WHOLESALE'};
 export type AutomaticYahooStopBinding=AutomaticYahooStopRequest&{productId:string;bindingVersion:string;bindingKind:'ECONVENI_ONLY'|'LEGACY_BOUND'};
 type Expected=Pick<YahooListingEvidence,'title'|'priceYen'|'quantity'>;
 export type AutomaticYahooStopReceipt=AutomaticYahooStopBinding&{pk:string;revision:number;updatedAt:string;fingerprint:string;expected:Expected;state:'SEND_RESERVED'|'VERIFY_REQUIRED'|'DONE'};
@@ -16,8 +16,8 @@ export type AutomaticYahooStopPorts={
  commit:(old:AutomaticYahooStopReceipt|null,next:AutomaticYahooStopReceipt,reserve:boolean)=>Promise<AutomaticYahooStopReceipt>;
 };
 const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
-export const automaticYahooStopKey=(r:AutomaticYahooStopRequest)=>`ECONVENI#AUTO_YAHOO_STOP#${r.inventoryId}#${r.candidateId}`;
-const identity=(r:AutomaticYahooStopBinding)=>[r.candidateId,r.inventoryId,r.inventoryVersion,r.externalId,r.productId,r.bindingVersion,r.bindingKind];
+export const automaticYahooStopKey=(r:AutomaticYahooStopRequest)=>`ECONVENI#${r.purpose==='WHOLESALE'?'WHOLESALE_YAHOO_STOP':'AUTO_YAHOO_STOP'}#${r.inventoryId}#${r.candidateId}`;
+const identity=(r:AutomaticYahooStopBinding)=>[r.candidateId,r.inventoryId,r.inventoryVersion,r.externalId,r.productId,r.bindingVersion,r.bindingKind,...(r.purpose?[r.purpose]:[])];
 const fingerprint=(r:AutomaticYahooStopBinding,expected:Expected)=>digest([identity(r),expected]);
 const hold:AutomaticYahooStopResult={status:'REVIEW',message:'ヤフオクの認証・所有者・手数料なし取消の条件を確認できないため、自動停止を保留しています。売却登録は保存済みです。'};
 const unknown:AutomaticYahooStopResult={status:'VERIFY_REQUIRED',message:'ヤフオクの取消結果が未確認です。再送せず、同じ出品の停止結果を確認します。売却登録は保存済みです。'};

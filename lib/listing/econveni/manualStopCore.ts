@@ -14,7 +14,7 @@ export type ManualStopPorts={
 export const stopReceiptKey=(id:string,channel:EcChannel)=>`ECONVENI#MANUAL_STOP#${id}#${channel}`;
 export const stopFingerprint=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 /** A later status check never repeats an uncertain external write. Only an explicit fresh approval can send. */
-export async function runManualStop(binding:StopBinding,channel:EcChannel,actor:string,ports:ManualStopPorts,token?:string):Promise<EcReview>{
+export async function runManualStop(binding:StopBinding,channel:EcChannel,actor:string,ports:ManualStopPorts,token?:string,reconcileOnly=false):Promise<EcReview>{
  const base:EcReview={inventoryId:binding.inventoryId,channel,operation:'STOP',title:binding.title,status:'BLOCKED',message:'停止対象が変わりました。対象商品を確認し直してください。'};
  let receipt=await ports.read();
  const same=receipt&&receipt.productId===binding.productId&&receipt.linkRevision===binding.linkRevision&&receipt.listingId===binding.listingId;
@@ -29,6 +29,7 @@ export async function runManualStop(binding:StopBinding,channel:EcChannel,actor:
  };
  if(observed.stopped)return complete();
  if(receipt?.state==='PENDING'||receipt?.state==='DONE')return {...base,message:'前回の停止結果を確認できません。再送せず、販売先で状態を確認してください。'};
+ if(reconcileOnly)return {...base,message:'前回の停止結果が未確認です。停止は再送せず、販売先で状態を確認してください。'};
  if(!observed.active||observed.listingId!==binding.listingId)return base;
  if(!token){
   await ports.preview();

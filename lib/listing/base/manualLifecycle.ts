@@ -15,6 +15,8 @@ import type { EcReview } from "../ecManagement";
 import type { ChannelListingRecord } from "../types";
 import { classifyBaseHttpStatus } from './errors';
 import {baseCreateInventoryIsCurrent,BASE_CREATE_INVENTORY_CHANGED} from './createInventoryGuard';
+import {inventoryDdb,inventoryTable,type InventoryTransaction} from '@/lib/inventory/categoryPersistence';
+import {TransactWriteCommand} from '@aws-sdk/lib-dynamodb';
 
 export type BaseManualItem = {
   id: string;
@@ -67,10 +69,15 @@ async function eligible(id: string, quantity: number) {
   const item = await getInventoryDetail(id);
   if (!item || item.saleEndDate || item.quantity < quantity || quantity < 1) return false;
   const name = (await listCategories(item.categoryId)).find((c) => c.id === item.categoryId)?.name;
-  return name !== "売り切れ" && isEcListingEligible(name ?? null);
+  return name !== "売り切れ" && isEcListingEligible(name ?? null, item);
 }
-export async function claimBaseManual(row: ChannelListingRecord) {
-  const token = `EC_MANUAL:${randomUUID()}`;
+export async function claimBaseManual(row: ChannelListingRecord,extraChecks:InventoryTransaction=[],requestedToken?:string) {
+  if(requestedToken&&!/^EC_MANUAL:[a-f0-9-]{36}$/.test(requestedToken))throw Error('CLAIM_TOKEN');
+  const token = requestedToken??`EC_MANUAL:${randomUUID()}`;
+  if(extraChecks.length){
+    await inventoryDdb.send(new TransactWriteCommand({TransactItems:[{Update:{TableName:inventoryTable('ChannelListing'),Key:{id:row.id},UpdateExpression:'SET #s=:pending, lastError=:token, updatedAt=:now',ConditionExpression:'updatedAt=:v AND #s<>:pending',ExpressionAttributeNames:{'#s':'status'},ExpressionAttributeValues:{':pending':'PUBLISHING',':token':token,':now':new Date().toISOString(),':v':row.updatedAt}}},...extraChecks]}));
+    return token;
+  }
   const r = (await serverDataClient.graphql({
     query: `mutation ClaimBaseManual($input:UpdateChannelListingInput!, $condition:ModelChannelListingConditionInput) { updateChannelListing(input:$input,condition:$condition) { id } }`,
     variables: {
@@ -240,6 +247,7 @@ export async function executeBaseListing(
   id: string,
   operation: "PUBLISH" | "STOP",
   digest: string,
+  guard?:{checks:()=>Promise<InventoryTransaction>;beforeSend:()=>Promise<void>;claimToken?:string},
 ): Promise<{ ok: boolean; message: string }> {
   const row = await getChannelListing(id, "BASE");
   if (!row?.externalListingId || row.status === "PUBLISHING")
@@ -255,8 +263,9 @@ export async function executeBaseListing(
     if(!draft || remote.price!==commonChannelPrice(draft,'BASE',row.overridePrice) || category&&!(await readBaseProductCategories(remote.id)).includes(category.id))
       return {ok:false,message:'共通の商品情報とBASEの価格・カテゴリを確認し直してください。'};
   }
-  const token = await claimBaseManual(row);
+  const token = await claimBaseManual(row,await guard?.checks()??[],guard?.claimToken);
   try {
+    await guard?.beforeSend();
     await setManualBaseVisibility(remote.id, operation === "PUBLISH");
     const readback = await readBaseItem(remote.id);
     if (readback.visible !== (operation === "PUBLISH")) throw Error("VERIFY");
@@ -271,6 +280,9 @@ export async function executeBaseListing(
     });
     return { ok: true, message: "確認しました。" };
   } catch {
+    // A guarded workflow retains its exact claim for read-only reconciliation.
+    // Releasing it as ERROR would allow another caller to repeat an uncertain send.
+    if(guard)return {ok:false,message:'BASEの変更結果が未確認です。同じ受付で状態を確認してください。'};
     await finishBaseManual(row, token, { status: "ERROR", lastError: "公開状態の変更結果を確認してください。" }).catch(
       () => {},
     );

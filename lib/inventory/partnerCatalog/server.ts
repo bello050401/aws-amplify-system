@@ -53,7 +53,7 @@ export async function requireCatalogAdmin(): Promise<{ owner: string }> {
 }
 export const catalogGrantStore = () => createCatalogGrantStore(inventoryDdb, inventoryTable('InventoryAnalysisMetadata'));
 
-async function readPhoto(key: string) {
+export async function readCatalogPhoto(key: string) {
   if (!validStorageKey(key)) throw new CatalogError(404, '画像を表示できません。');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
@@ -71,7 +71,7 @@ async function readPhoto(key: string) {
 }
 export function partnerCatalogServer() {
   const grants = catalogGrantStore();
-  return createPartnerCatalogService({ authorize: grants.authorize, ...reader, image: readPhoto });
+  return createPartnerCatalogService({ authorize: grants.authorize, ...reader, image: readCatalogPhoto });
 }
 export function catalogFailure(error: unknown): { status: number; error: string } {
   return error instanceof CatalogError ? { status: error.status, error: error.message }

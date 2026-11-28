@@ -1,5 +1,6 @@
 // Presentation state only. Eligibility, money and elapsed days come from BELLO.
 import {sortWholesaleRows,type WholesaleRow,type WholesaleData as SharedWholesaleData,type WholesaleSaveRequest,type WholesaleSaveResult,type WholesaleSort} from '../../../lib/listing/wholesale';
+import {restoreWholesaleData,wholesaleRecovery,wholesaleRecoveryStore} from '../../../lib/listing/wholesaleRecovery';
 export type {WholesaleRow};
 export type WholesaleSortKey=WholesaleSort;
 export type WholesaleData=SharedWholesaleData & {imageHeaders?:Record<string,string>;authenticatedImageOrigin?:string};
@@ -8,6 +9,7 @@ export interface WholesalePorts {
   load():Promise<WholesaleData>;
   save(request:WholesaleSaveRequest):Promise<WholesaleSaveResult>;
   newMutationId():string;
+  recovery?:(owner:string)=>Promise<ReturnType<typeof wholesaleRecoveryStore>>;
 }
 export class WholesaleRejectedError extends Error {}
 export const MAX_WHOLESALE_SELECTION=100;
@@ -23,7 +25,12 @@ export class WholesaleController {
   async load(){
     if(this.state.loading||this.state.saving||this.pending)return;
     this.change({loading:true,error:''});
-    try{const data=await this.ports.load();const allowed=new Set(data.items.filter(i=>!i.alreadyWholesale&&!i.ecQuantityPending).map(i=>i.id));this.change({data,selected:this.state.selected.filter(id=>allowed.has(id))});}
+    try{const data=await this.ports.load();
+      if(data.recoveryOwner&&!this.ports.recovery)throw Error('RECOVERY_STORAGE_REQUIRED');
+      const prior=data.recoveryOwner?await (await this.ports.recovery!(data.recoveryOwner)).read():null;
+      if(prior){this.pending=prior.request;this.change({data:{...data,...restoreWholesaleData(data,prior)},selected:prior.request.items.map(i=>i.id),quantities:Object.fromEntries(prior.request.items.map(i=>[i.id,i.quantity])),notice:'前回の受付を復元しました。同じ操作の結果を再確認してください。'});}
+      else{const allowed=new Set(data.items.filter(i=>!i.alreadyWholesale&&!i.ecQuantityPending).map(i=>i.id));this.change({data,selected:this.state.selected.filter(id=>allowed.has(id))});}
+    }
     catch{this.change({error:'一覧を取得できませんでした。通信を確認して再読み込みしてください。'});}
     finally{this.change({loading:false});}
   }
@@ -35,19 +42,28 @@ export class WholesaleController {
   get validSelection(){return this.state.selected.every(id=>{const item=this.state.data?.items.find(i=>i.id===id),q=this.quantity(id);return !!item&&Number.isSafeInteger(q)&&q>=1&&q<=(item.quantity??0);});}
   get unknown(){return !!this.pending;}
   async save(){
-    if(this.state.saving||this.state.loading||!this.state.data?.canEdit||!this.state.data.snapshotVersion)return;
-    const request=this.pending??{items:this.state.data.items.filter(i=>this.state.selected.includes(i.id)&&!i.alreadyWholesale&&!i.ecQuantityPending).map(({id,updatedAt})=>({id,expectedUpdatedAt:updatedAt,quantity:this.quantity(id)})),snapshotVersion:this.state.data.snapshotVersion,mutationId:this.ports.newMutationId()};
+    if(this.state.saving||this.state.loading||!this.state.data?.canEdit||(!this.pending&&!this.state.data.snapshotVersion))return;
+    const wasPending=!!this.pending;
+    const request=this.pending??{items:this.state.data.items.filter(i=>this.state.selected.includes(i.id)&&!i.alreadyWholesale&&!i.ecQuantityPending).map(({id,updatedAt})=>({id,expectedUpdatedAt:updatedAt,quantity:this.quantity(id)})),snapshotVersion:this.state.data.snapshotVersion!,mutationId:this.ports.newMutationId()};
     if(!request.items.length)return;if(!this.pending&&!this.validSelection){this.change({error:'業者間数量は在庫数以内の1以上の整数にしてください。'});return;}if(request.items.length>MAX_WHOLESALE_SELECTION){this.change({error:"1回に選択できるのは100件までです。"});return;}
     this.pending=request;this.change({saving:true,error:'',notice:'',outcomes:[]});
+    let sent=false;
     try{
+      if(this.state.data.recoveryOwner){if(!this.ports.recovery)throw Error('RECOVERY_STORAGE_REQUIRED');await (await this.ports.recovery(this.state.data.recoveryOwner)).write(wholesaleRecovery(request,this.state.data.items,this.state.data.recoveryOwner));}
+      sent=true;
       const result=await this.ports.save(request);
       const outcomes:WholesaleOutcome[]=result.results.map(r=>({id:r.id,success:r.status==='saved'||r.status==='already',unknown:r.status==='unknown',message:r.message??(r.splitId?`販売用${r.remainingQuantity}点・業者間用${request.items.find(i=>i.id===r.id)?.quantity}点に分けました。EC数量反映は処理待ちです。`:r.status==='saved'||r.status==='already'?'「業者間」を追加しました。':'追加できませんでした。')}));
       const ids=request.items.map(i=>i.id);
       if(outcomes.length!==ids.length||new Set(outcomes.map(i=>i.id)).size!==ids.length||outcomes.some(i=>!ids.includes(i.id)))throw Error('UNCONFIRMED_RESULT');
       const succeeded=new Set(outcomes.filter(i=>i.success).map(i=>i.id));
-      this.pending=outcomes.some(i=>i.unknown)?request:null;
+      const unresolved=outcomes.some(i=>i.unknown)||(wasPending&&outcomes.some(i=>!i.success));
+      if(!unresolved&&this.state.data.recoveryOwner)await (await this.ports.recovery!(this.state.data.recoveryOwner)).clear(request.mutationId);
+      this.pending=unresolved?request:null;
       this.change({data:{...this.state.data,items:this.state.data.items.map(i=>succeeded.has(i.id)?(()=>{const r=result.results.find(r=>r.id===i.id)!;return r.splitId?{...i,ecQuantityPending:true,quantity:r.remainingQuantity??i.quantity,updatedAt:r.updatedAt??i.updatedAt}:{...i,alreadyWholesale:true};})():i)},selected:this.state.selected.filter(id=>!succeeded.has(id)),outcomes,notice:`${succeeded.size}件に「業者間」を追加しました。`,error:outcomes.some(i=>!i.success)?'追加できなかった商品があります。結果を確認し、最新情報を再読み込みしてください。':''});
-    }catch(error){if(error instanceof WholesaleRejectedError){this.pending=null;this.change({error:error.message});}else this.change({error:'保存結果を確認できません。同じ操作の結果を再確認してください。再確認が終わるまで選択は保持されます。'});}
+    }catch(error){if(error instanceof WholesaleRejectedError&&!wasPending){
+      try{if(this.state.data.recoveryOwner)await (await this.ports.recovery!(this.state.data.recoveryOwner)).clear(request.mutationId);this.pending=null;this.change({error:error.message});}
+      catch{this.change({error:'受付記録を更新できません。同じ操作の結果を再確認してください。'});}
+    }else this.change({error:sent?'保存結果を確認できません。同じ操作の結果を再確認してください。再確認が終わるまで選択は保持されます。':'受付内容を端末に保存できないため、送信していません。同じ操作の結果を再確認してください。'});}
     finally{this.change({saving:false});}
   }
 }

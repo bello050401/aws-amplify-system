@@ -5,6 +5,7 @@ export type WholesaleRow = {
   saleStartDate: string | null; alreadyWholesale: boolean; ecQuantityPending?:boolean; ecQuantityState?:'PENDING'|'ATTENTION'|'DONE'; ecQuantityMessage?:string;
 };
 export type WholesaleData = {
+  recoveryOwner?:string;
   items: WholesaleRow[]; checkedAt: string | null; snapshotVersion: string | null;
   canEdit: boolean; unlinkedCount: number; ambiguousCount: number; warnings: string[];
 };

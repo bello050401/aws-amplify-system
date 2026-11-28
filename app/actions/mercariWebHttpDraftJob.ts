@@ -51,7 +51,7 @@ export async function prepareMercariWebHttpDraftJobAction(inventoryId: string,
       return { ok: false, code: "BLOCKED_TARGET" };
     const category = (await listCategories(inventory.categoryId)).find(
       entry => entry.id === inventory.categoryId)?.name ?? null;
-    if (!category || !isEcListingEligible(category) ||
+    if (!category || !isEcListingEligible(category, inventory) ||
         category.normalize("NFKC").trim() === "売り切れ")
       return { ok: false, code: "BLOCKED_TARGET" };
     const source = await getMercariPrivateCreatePreparationAction(inventoryId);

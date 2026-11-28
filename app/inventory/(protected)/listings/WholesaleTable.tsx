@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { wholesaleTotalCost, sortWholesaleRows, type WholesaleData, type WholesaleSaveRequest, type WholesaleSaveResult, type WholesaleSort } from "@/lib/listing/wholesale";
+import {restoreWholesaleData,wholesaleRecovery,wholesaleRecoveryStore} from '@/lib/listing/wholesaleRecovery';
 
 type Props = {
   initialData: WholesaleData | null;
@@ -22,10 +23,25 @@ export function WholesaleTable({ initialData, loadData, saveData }: Props) {
   const guard = useRef(false);
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState<WholesaleSaveRequest | null>(null);
+  const [recoveryReady,setRecoveryReady]=useState<string|null>(null);
   const [message, setMessage] = useState(initialData ? "" : "一覧を取得できませんでした。再読込してください。");
   const [results, setResults] = useState<WholesaleSaveResult["results"]>([]);
   const rows = useMemo(() => sortWholesaleRows(data?.items ?? [], sort.key, sort.direction), [data, sort]);
-  const editable = !!data?.canEdit && !!data.snapshotVersion && !pending && !busy;
+  const restored=!data?.recoveryOwner||recoveryReady===data.recoveryOwner;
+  const editable = restored && !!data?.canEdit && !!data.snapshotVersion && !pending && !busy && !confirming;
+  useEffect(()=>{
+    const owner=data?.recoveryOwner;if(!owner)return;
+    let active=true;
+    void (async()=>{
+      try{
+        const saved=await wholesaleRecoveryStore(window.localStorage,owner).read();
+        if(!active)return;
+        if(saved){setPending(saved.request);setSelected(new Set(saved.request.items.map(i=>i.id)));setQuantities(Object.fromEntries(saved.request.items.map(i=>[i.id,i.quantity])));setData(current=>current?restoreWholesaleData(current,saved):current);setMessage('前回の受付を復元しました。同じ受付内容で結果を確認してください。');}
+        setRecoveryReady(owner);
+      }catch{if(active)setMessage('前回の受付内容を読み取れません。新しい処理は開始せず、再読込してください。');}
+    })();
+    return()=>{active=false;};
+  },[data?.recoveryOwner]);
   const selectable = rows.filter(row => !row.alreadyWholesale && !row.ecQuantityPending && Number.isSafeInteger(row.quantity) && row.quantity!>0);
   const selectedRows=rows.filter(row=>selected.has(row.id));
   const amountFor=(row:typeof rows[number])=>quantities[row.id]??row.quantity??0;
@@ -49,11 +65,14 @@ export function WholesaleTable({ initialData, loadData, saveData }: Props) {
     finally { guard.current = false; setBusy(false); }
   }
   async function save(request?: WholesaleSaveRequest) {
-    if (guard.current || !data?.canEdit || !data.snapshotVersion) return;
-    const next = request ?? { mutationId: crypto.randomUUID(), snapshotVersion: data.snapshotVersion, items: data.items.filter(row => selected.has(row.id) && !row.alreadyWholesale).map(row => ({ id: row.id, expectedUpdatedAt: row.updatedAt, quantity:amountFor(row) })) };
+    if (guard.current || !restored || !data?.canEdit || (!request&&!data.snapshotVersion)) return;
+    const next = request ?? { mutationId: crypto.randomUUID(), snapshotVersion: data.snapshotVersion!, items: data.items.filter(row => selected.has(row.id) && !row.alreadyWholesale).map(row => ({ id: row.id, expectedUpdatedAt: row.updatedAt, quantity:amountFor(row) })) };
     if (!next.items.length || next.items.length > 100 || (!request&&!validSelection)) return;
     guard.current = true; setBusy(true); setConfirming(false); setMessage("");
+    let sent=false;
     try {
+      if(data.recoveryOwner)await wholesaleRecoveryStore(window.localStorage,data.recoveryOwner).write(wholesaleRecovery(next,data.items,data.recoveryOwner));
+      setPending(next);sent=true;
       const response = await saveData(next);
       // A missing per-item response is an unknown outcome, never a success.
       const all = next.items.map(item => response.results.find(result => result.id === item.id) ?? { id: item.id, status: "unknown" as const, message: "結果が返されませんでした。" });
@@ -61,13 +80,14 @@ export function WholesaleTable({ initialData, loadData, saveData }: Props) {
       const done = new Set(all.filter(result => result.status === "saved" || result.status === "already").map(result => result.id));
       setData(previous => previous && ({ ...previous, items: previous.items.map(row => done.has(row.id) ? (()=>{const result=all.find(r=>r.id===row.id)!;return result.splitId?{...row,ecQuantityPending:true,quantity:result.remainingQuantity??row.quantity,updatedAt:result.updatedAt??row.updatedAt}:{...row,alreadyWholesale:true};})() : row) }));
       setSelected(previous => new Set([...previous].filter(id => !done.has(id))));
-      const unknown = all.some(result => result.status === "unknown");
+      const unknown = all.some(result => result.status === "unknown") || (!!request&&all.some(result=>result.status==='failed'));
+      if(!unknown&&data.recoveryOwner)await wholesaleRecoveryStore(window.localStorage,data.recoveryOwner).clear(next.mutationId);
       setPending(unknown ? next : null);
       setMessage(`保存済み ${all.filter(result => result.status === "saved").length}件・設定済み ${all.filter(result => result.status === "already").length}件・失敗 ${all.filter(result => result.status === "failed").length}件・結果不明 ${all.filter(result => result.status === "unknown").length}件`);
     } catch {
       // A rejected server action can lose its response after a write. Keep the
       // exact request for reconciliation rather than creating a second mutation.
-      setPending(next); setMessage("保存結果を確認できませんでした。結果不明です。同じ受付内容で確認してください。");
+      setPending(next); setMessage(sent?"保存結果を確認できませんでした。結果不明です。同じ受付内容で確認してください。":"受付内容を端末に保存できないため、送信していません。同じ受付内容で再確認してください。");
     } finally { guard.current = false; setBusy(false); }
   }
   return <div className="mx-auto max-w-[1600px] space-y-4 text-slate-800">
@@ -93,8 +113,8 @@ export function WholesaleTable({ initialData, loadData, saveData }: Props) {
         <table className="w-full min-w-[920px] text-sm"><caption className="sr-only">出品中の連携在庫。各数値の見出しで昇順・降順を切り替えられます。</caption><thead className="bg-slate-50 text-slate-600"><tr><th className="p-3"><input type="checkbox" className="h-5 w-5" aria-label="一覧の未設定商品を100件まで一括選択・解除" disabled={!editable || !selectable.length} checked={selectable.length > 0 && selectable.slice(0, 100).every(row => selected.has(row.id))} onChange={event => setSelected(event.target.checked ? new Set(selectable.slice(0, 100).map(row => row.id)) : new Set())}/></th><th className="p-3 text-left">商品</th>{columns.map(([key, label]) => <th key={key} className="p-3 text-right" aria-sort={sort.key === key ? sort.direction === "asc" ? "ascending" : "descending" : "none"}><button className="whitespace-nowrap py-2" onClick={() => setSort(previous => ({ key, direction: previous.key === key && previous.direction === "asc" ? "desc" : "asc" }))}>{label} {sort.key === key ? sort.direction === "asc" ? "↑" : "↓" : "↕"}</button></th>)}<th className="p-3 text-right">業者間数量</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.map(row => <tr key={row.id} className={selected.has(row.id) ? "bg-blue-50" : ""}><td className="p-3 align-top"><input type="checkbox" className="h-5 w-5" aria-label={`${row.name}を選択`} checked={selected.has(row.id)} disabled={!editable || row.alreadyWholesale || !!row.ecQuantityPending || (!selected.has(row.id) && selected.size >= 100)} onChange={() => toggle(row.id)}/></td><td className="p-3"><div className="flex items-start gap-3">{row.imageUrl ? <img src={row.imageUrl} alt="" width={64} height={64} className="h-16 w-16 shrink-0 rounded-lg object-cover"/> : <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-xs text-slate-500">画像なし</div>}<div className="min-w-0 max-w-lg"><a className="whitespace-normal break-words font-medium text-blue-800 underline" href={`/inventory/${encodeURIComponent(row.id)}`}>{row.name}</a><p className="mt-1 text-xs text-slate-500">{row.displayId}</p>{row.ecQuantityPending&&<p className="mt-2 text-xs text-amber-800">{row.ecQuantityMessage??'EC数量反映は処理待ちです。再読込で結果を確認してください。'}</p>}{row.alreadyWholesale && <span className="mt-1 inline-block rounded bg-emerald-100 px-2 py-1 text-xs text-emerald-800">業者間 設定済み</span>}</div></div></td>{columns.map(([key]) => <td key={key} className="whitespace-nowrap p-3 text-right tabular-nums align-top">{number(key==="totalCost"?wholesaleTotalCost(row):row[key], key === "totalCost")}</td>)}<td className="p-3 text-right"><input aria-label={row.name+'の業者間数量'} type="number" min={1} max={row.quantity??0} step={1} value={amountFor(row)} disabled={!editable||row.alreadyWholesale||row.ecQuantityPending} onChange={event=>setQuantities(previous=>({...previous,[row.id]:event.target.value===''?0:Number(event.target.value)}))} className="w-24 rounded border p-2"/></td></tr>)}</tbody></table>
         {!rows.length && <p className="p-8 text-center text-sm text-slate-500">対象の出品中商品はありません。</p>}
       </div>
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-lg"><div><p className="font-medium">{selected.size}件を選択中 · 選択分総原価 {number(selectedTotal,true)}</p><p className="text-xs text-slate-500">「販売中」とほかのカテゴリを保持し、「業者間」を追加します。</p></div><button className="rounded-lg bg-slate-900 px-5 py-3 text-sm font-bold text-white disabled:opacity-40" disabled={!editable || !selected.size || !validSelection} onClick={() => setConfirming(true)}>業者間行きにする</button></div>
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-lg"><div><p className="font-medium">{selected.size}件を選択中 · 選択分総原価 {number(selectedTotal,true)}</p><p className="text-xs text-slate-500">現在在庫1点は通常販売を取り下げます。一部数量は分割し、残りを販売します。複数在庫の全数量選択は販売を継続します。</p></div><button className="rounded-lg bg-slate-900 px-5 py-3 text-sm font-bold text-white disabled:opacity-40" disabled={!editable || !selected.size || !validSelection} onClick={() => setConfirming(true)}>業者間行きにする</button></div>
     </>}
-    {confirming && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"><div role="dialog" aria-modal="true" aria-labelledby="wholesale-confirm" className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl"><h3 id="wholesale-confirm" className="text-lg font-bold">{selected.size}件を業者間行きにしますか？</h3><p className="mt-3 text-sm text-slate-600">一部の数量は販売用と業者間用の在庫ページに分けます。BASE・メルカリShopsの販売数量は分割後に反映します。完了までは処理待ちと表示します。販売中と既存カテゴリは保持します。</p><ul className="mt-3 max-h-64 overflow-auto text-sm">{selectedRows.map(row=><li key={row.id} className="py-2">{row.name}：販売用 {row.quantity!-amountFor(row)}点 / 業者間 {amountFor(row)}点{amountFor(row)<row.quantity!?'（在庫ページを分割）':'（元ページに追加）'}</li>)}</ul><div className="mt-6 flex justify-end gap-2"><button className={button} onClick={() => setConfirming(false)}>キャンセル</button><button className="rounded-lg bg-slate-900 px-4 py-2 text-white" onClick={() => void save()}>この{selected.size}件を保存</button></div></div></div>}
+    {confirming && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"><div role="dialog" aria-modal="true" aria-labelledby="wholesale-confirm" className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl"><h3 id="wholesale-confirm" className="text-lg font-bold">{selected.size}件を業者間行きにしますか？</h3><p className="mt-3 text-sm text-slate-600">現在在庫1点の商品は、連携した販売先の停止・削除を確認してから業者間専用にします。ヤフオクは無入札・手数料0円の取消だけを実行し、有料・入札あり・確認不能は保留します。一部数量は分割し残数のEC反映を待ちます。複数在庫を全数量選んだ場合は販売中を保持し、販売を継続します。</p><ul className="mt-3 max-h-64 overflow-auto text-sm">{selectedRows.map(row=><li key={row.id} className="py-2">{row.name}：業者間 {amountFor(row)}点 / {row.quantity!>1&&amountFor(row)===row.quantity?`販売も継続 ${row.quantity}点`:`販売用 ${row.quantity!-amountFor(row)}点`}{amountFor(row)<row.quantity!?'（在庫ページを分割）':row.quantity===1?'（通常販売を取り下げ）':'（販売を継続してカテゴリー追加）'} · 仕入原価 {number(wholesaleTotalCost(row,amountFor(row)),true)}</li>)}</ul><p className="mt-4 border-t pt-4 text-lg font-bold">TOTAL 仕入原価 {number(selectedTotal,true)}</p><p className="mt-2 text-sm text-slate-500">キャンセルで在庫・カテゴリー・ECは変更されません。送料込みの1点原価×選択数量。未登録を含む合計は「—」です。</p><div className="mt-6 flex justify-end gap-2"><button className={button} onClick={() => setConfirming(false)}>キャンセル</button><button className="rounded-lg bg-slate-900 px-4 py-2 text-white" onClick={() => void save()}>この{selected.size}件を保存</button></div></div></div>}
   </div>;
 }

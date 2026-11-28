@@ -2,6 +2,7 @@ import type { CatalogGrant, PublicCatalogItem } from './partnerCatalog/types';
 
 export interface CatalogSelectionData { grant: CatalogGrant; candidates: PublicCatalogItem[]; maxSelectedItems: number; imageHeaders?: Record<string, string> }
 export interface CatalogSelectionPorts {
+  wholesaleList?: import('./wholesaleList').WholesaleListPorts;
   list(): Promise<CatalogGrant[]>;
   read(id: string): Promise<CatalogSelectionData>;
   save(id: string, revision: number, selectedIds: string[]): Promise<CatalogGrant>;

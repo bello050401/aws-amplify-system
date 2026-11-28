@@ -67,7 +67,7 @@ async function source(id: string, claimToken?: string) {
     (c) => c.id === item.categoryId,
   )?.name;
   if (
-    !isEcListingEligible(category ?? null) ||
+    !isEcListingEligible(category ?? null, item) ||
     item.saleEndDate ||
     !Number.isSafeInteger(item.quantity) ||
     item.quantity < 0

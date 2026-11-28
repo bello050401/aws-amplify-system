@@ -63,14 +63,14 @@ test('自動在庫接頭辞: 分割5→3+2と独立タイトルを同じ取引�
 test('業販3→2+1: 総数量・送料込み原価を保存し子だけ業者間、外部IDなし、EC確認待ち',async()=>{
  const f=fixture(3);f.set({...f.source,externalProductId:'EC-OLD',shippingCost:600,customFields:JSON.stringify({material:'木',__yahooPurchaseImport:{auctionId:'auction',quantity:3,shipping:600},__belloEconveni:{productId:'old'}})});
  const request={...f.request,quantity:1,photos:[],damageNotes:'',barcode:''};
- const result=await f.run(request,f.owner,{wholesaleCategoryId:'wholesale',receiptIdentity:'snapshot'});
+ const result=await f.run(request,f.owner,{wholesaleCategoryId:'wholesale',normalSaleCategoryIds:['sale'],receiptIdentity:'snapshot'});
  const parent=f.get(result.sourceId),child=f.get(result.splitId);
  assert.equal(parent.quantity,2);assert.equal(child.quantity,1);assert.equal(parent.quantity*parent.purchasePrice+child.quantity*child.purchasePrice,3600);
- assert.deepEqual(parent.categoryIds,['sale','other']);assert.deepEqual(child.categoryIds,['sale','other','wholesale']);assert.equal(child.categoryId,'sale');
+ assert.deepEqual(parent.categoryIds,['sale','other']);assert.deepEqual(child.categoryIds,['wholesale','other']);assert.equal(child.categoryId,'wholesale');assert.equal(JSON.parse(child.customFields).__belloWholesaleOnly,true);assert.equal(JSON.parse(parent.customFields).__belloWholesaleOnly,undefined);
  assert.equal(parent.externalProductId,'EC-OLD');assert.equal(child.externalProductId,undefined);assert.equal(child.barcode,'');assert.equal(JSON.parse(child.customFields).__belloEconveni,undefined);
  assert.deepEqual(JSON.parse(child.customFields).__yahooPurchaseImport,{auctionId:'auction',quantity:3,shipping:600});
  assert.equal(JSON.parse(parent.customFields).__belloWholesaleSplit.state,'EC_QUANTITY_PENDING');
- assert.deepEqual(await f.run(request,f.owner,{wholesaleCategoryId:'wholesale',receiptIdentity:'snapshot'}),result);assert.equal(f.stocks().length,2);
+ assert.deepEqual(await f.run(request,f.owner,{wholesaleCategoryId:'wholesale',normalSaleCategoryIds:['sale'],receiptIdentity:'snapshot'}),result);assert.equal(f.stocks().length,2);
  await assert.rejects(f.run(request,f.owner,{wholesaleCategoryId:'wholesale',receiptIdentity:'different'}));
 });
 test('業販売却済み・全量のsplitは拒否、並行変更/条件失敗で一切分割しない',async()=>{

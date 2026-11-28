@@ -8,8 +8,9 @@ import {withHumanEdits,productCustomFields} from './humanEdits';
 import {parseCustomFields,stringifyCustomFields} from './customFieldsCodecCore';
 import {StockSplitError,validateStockSplit,type StockSplitRequest,type StockSplitResult} from './stockSplitInput';
 import {managedStockTitleChange} from './managedStockTitle';
+import {wholesaleOnlyCategories} from '../listing/wholesaleCategories';
 type Row=Record<string,unknown>;
-export interface StockSplitOptions { wholesaleCategoryId?:string; extraWrites?:InventoryTransaction; validateSource?:(source:Row)=>void; receiptIdentity?:unknown; transactionWrites?:(result:StockSplitResult,source:Row)=>InventoryTransaction }
+export interface StockSplitOptions { wholesaleCategoryId?:string; normalSaleCategoryIds?:string[]; extraWrites?:InventoryTransaction; validateSource?:(source:Row)=>void; receiptIdentity?:unknown; transactionWrites?:(result:StockSplitResult,source:Row)=>InventoryTransaction }
 export interface StockSplitPorts {db:DynamoDBDocumentClient;table:(name:string)=>string;nextSku:()=>Promise<string>;copyPhotos:(source:Row,attemptId:string)=>Promise<unknown[]>;discardPhotos:(images:unknown[])=>Promise<void>;now?:()=>string}
 /** Inventory, category links and retry receipt are committed as one transaction. */
 export function createStockSplitService(p:StockSplitPorts) {
@@ -38,7 +39,7 @@ export function createStockSplitService(p:StockSplitPorts) {
   options.validateSource?.(source);
   if(options.wholesaleCategoryId&&(source.isDeleted||source.saleEndDate||r.quantity>=Number(source.quantity)))throw new StockSplitError('CONFLICT','在庫数量または売却状態が変わりました。再読み込みしてください。');
   const sourceCats=inventoryCategoryIds(source);
-  const cats=options.wholesaleCategoryId?[...new Set([...sourceCats,options.wholesaleCategoryId])]:sourceCats;await persistence.validateCategoryIds(cats);
+  const cats=options.wholesaleCategoryId?wholesaleOnlyCategories(sourceCats,options.wholesaleCategoryId,options.normalSaleCategoryIds??[]):sourceCats;await persistence.validateCategoryIds(cats);
   const now=new Date(Math.max(Date.parse(p.now?.()??new Date().toISOString()),Date.parse(String(source.updatedAt))+1)).toISOString(),id=randomUUID();
   const sku=await p.nextSku();
   const result:StockSplitResult={sourceId:String(source.id),splitId:id,remainingQuantity:Number(source.quantity)-r.quantity,splitQuantity:r.quantity,updatedAt:now};
@@ -58,7 +59,7 @@ export function createStockSplitService(p:StockSplitPorts) {
   if(options.wholesaleCategoryId)delete inherited.externalProductId;
   const child=managedStockTitleChange({...inherited,...(r.splitName!==undefined?{name:r.splitName.trim()}:{}),id,sku,quantity:r.quantity,barcode:r.barcode.trim(),damageNotes:options.wholesaleCategoryId?source.damageNotes??'':r.damageNotes,
    categoryId:cats[0]??null,categoryIds:cats,images,sourceSystem:'BELLO',listingPartition:'ACTIVE',createdAt:now,updatedAt:now,listUpdatedAt:now,createdBy:actor,updatedBy:actor,
-   customFields:stringifyCustomFields({...productCustomFields(custom),...(options.wholesaleCategoryId&&custom?.__yahooPurchaseImport?{__yahooPurchaseImport:custom.__yahooPurchaseImport}:{}),__belloStockSplit:{sourceInventoryId:source.id,operation:'STOCK_SPLIT',mutationId:r.mutationId}}),__typename:'Inventory'},source);
+   customFields:stringifyCustomFields({...productCustomFields(custom),...(options.wholesaleCategoryId?{__belloWholesaleOnly:true,...(custom?.__yahooPurchaseImport?{__yahooPurchaseImport:custom.__yahooPurchaseImport}:{})}:{}),__belloStockSplit:{sourceInventoryId:source.id,operation:'STOCK_SPLIT',mutationId:r.mutationId}}),__typename:'Inventory'},source);
   const writes:InventoryTransaction=[...(options.extraWrites??[]),...transactionWrites,
    {Update:{TableName:p.table('Inventory'),Key:{id:source.id},UpdateExpression:'SET '+entries.map((_,i)=>`#f${i}=:v${i}`).join(', '),ConditionExpression:'updatedAt=:version AND quantity=:quantity AND attribute_not_exists(deletedAt) AND attribute_not_exists(outboundBatchId) AND attribute_not_exists(outboundArrivalBatchId)',ExpressionAttributeNames:Object.fromEntries(entries.map(([key],i)=>[`#f${i}`,key])),ExpressionAttributeValues:{...Object.fromEntries(entries.map(([,value],i)=>[`:v${i}`,value])),':version':source.updatedAt,':quantity':source.quantity}}},
    {Put:{TableName:p.table('Inventory'),Item:child,ConditionExpression:'attribute_not_exists(id)'}},

@@ -1,4 +1,5 @@
 import { defineBackend } from "@aws-amplify/backend";
+import { wholesaleRuntimePolicies } from './wholesale-runtime-policy';
 import { AspectPriority, Aspects, CfnResource, Duration, RemovalPolicy, SecretValue, Stack } from "aws-cdk-lib";
 import { Alarm, ComparisonOperator, Metric, TreatMissingData } from "aws-cdk-lib/aws-cloudwatch";
 import { SnsAction } from "aws-cdk-lib/aws-cloudwatch-actions";
@@ -142,6 +143,7 @@ if(process.env.AWS_APP_ID==='d4hkkg7dty2du'&&process.env.AWS_BRANCH==='claude/in
   new PolicyStatement({actions:['dynamodb:GetItem','dynamodb:BatchGetItem','dynamodb:PutItem','dynamodb:UpdateItem','dynamodb:Query','dynamodb:Scan'],resources:[purchaseTable.tableArn,purchaseTable.tableArn+'/index/ByState']}),
   new PolicyStatement({actions:['dynamodb:GetItem','dynamodb:UpdateItem'],resources:[backend.data.resources.tables['BaseOAuthToken'].tableArn]}),
   new PolicyStatement({actions:['dynamodb:Scan'],resources:[backend.data.resources.tables['ChannelListing'].tableArn,backend.data.resources.tables['YahooAuctionListing'].tableArn]}),
+  ...wholesaleRuntimePolicies(backend.data.resources.tables['ChannelListing'].tableArn,backend.data.resources.tables['YahooAuctionListing'].tableArn,purchaseTable.tableArn),
   new PolicyStatement({actions:['secretsmanager:GetSecretValue','secretsmanager:PutSecretValue'],resources:[`arn:aws:secretsmanager:us-west-2:${purchaseStack.account}:secret:bello/gmail-oauth-*`]}),
   new PolicyStatement({actions:['lambda:InvokeFunction'],resources:[backend.purchaseNotifications.resources.lambda.functionArn]})
  ]});

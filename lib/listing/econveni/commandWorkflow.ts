@@ -3,6 +3,7 @@ import {randomUUID} from "node:crypto";
 import {EconveniHttpError,type EconveniHttpSession,type EconveniMarket} from "./httpSession";
 import {EconveniWorkflowError,type EconveniWorkflowStore,reserveEconveniOperation,type EconveniWorkflow} from "./workflowStore";
 import {reconcileEconveniChannel} from "./reconciliation";
+import type {InventoryTransaction} from '@/lib/inventory/categoryPersistence';
 
 type Store=Pick<EconveniWorkflowStore,"read"|"commit"|"stop">;
 type Session=Pick<EconveniHttpSession,"readInventory"|"publicationPreview"|"executeCommand"|"verifyYahooPublication">;
@@ -11,7 +12,7 @@ type Session=Pick<EconveniHttpSession,"readInventory"|"publicationPreview"|"exec
  * is committed BEFORE the external command, including when the command uses GET.
  * PENDING/VERIFY_REQUIRED always takes the read-only reconciliation path.
  */
-export async function runEconveniCommand(store:Store,session:Session,input:{inventoryId:string;channel:EconveniMarket;operation:"PUBLISH"|"STOP";fingerprint:string;title:string;price:number;allowMercariRemoval?:boolean}):Promise<EconveniWorkflow> {
+export async function runEconveniCommand(store:Store,session:Session,input:{inventoryId:string;channel:EconveniMarket;operation:"PUBLISH"|"STOP";fingerprint:string;title:string;price:number;allowMercariRemoval?:boolean;beforeReserve?:()=>Promise<InventoryTransaction>;beforeSend?:()=>Promise<void>}):Promise<EconveniWorkflow> {
   let current=await store.read();
   if(!current||current.inventoryId!==input.inventoryId||!current.save.productId) throw new EconveniWorkflowError("INVALID_TRANSITION");
   const verifyResult=async(state:EconveniWorkflow,remote:Awaited<ReturnType<Session['readInventory']>>)=>{
@@ -39,9 +40,10 @@ export async function runEconveniCommand(store:Store,session:Session,input:{inve
   const observed=remote.channels[input.channel];
   if(input.operation==="PUBLISH"&&observed.state!=="INACTIVE"||input.operation==="STOP"&&(observed.state!=="ACTIVE"||observed.listingId!==own.listingId)) throw new EconveniWorkflowError("VERIFY_REQUIRED");
   const command=await session.publicationPreview({channel:input.channel,operation:input.operation,productId:current.save.productId,title:input.title,price:input.price});
-  current=await store.commit(current,reserved,true);
+  const checks=await input.beforeReserve?.()??[];
+  current=await store.commit(current,reserved,true,checks);
   try {
-    await session.executeCommand(command);
+    await session.executeCommand(command,input.beforeSend);
     const result=await session.readInventory(input.inventoryId);
     const reconciled=await verifyResult(current,result);
     return await store.commit(current,reconciled);

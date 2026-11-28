@@ -72,9 +72,9 @@ export class EconveniWorkflowStore {
     await this.client.send(new UpdateCommand({TableName:this.table,Key:{pk:ACCOUNT},UpdateExpression:'REMOVE blockedReason, blockedAt',
       ConditionExpression:'#owner=:owner AND leaseUntil > :now',ExpressionAttributeNames:{'#owner':'owner'},ExpressionAttributeValues:{':owner':this.owner,':now':Date.now()}}));
   }
-  async commit(previous: EconveniWorkflow | null, next: EconveniWorkflow, reserveSend = false) {
+  async commit(previous: EconveniWorkflow | null, next: EconveniWorkflow, reserveSend = false,checks:NonNullable<TransactWriteCommandInput['TransactItems']>=[]) {
     if (next.inventoryId !== this.inventoryId || next.pk !== this.key || (previous && previous.inventoryId !== this.inventoryId)) throw new EconveniWorkflowError("INVALID_TRANSITION");
-    return this.commitRecord(previous, next, reserveSend);
+    return this.commitRecord(previous, next, reserveSend,checks);
   }
   /** Stop-only receipts use a separate namespace; they never make a legacy product publishable. */
   async commitManualStop<T extends {pk:string;inventoryId:string;revision:number;updatedAt:string}>(previous:T|null,next:T,checks:NonNullable<TransactWriteCommandInput['TransactItems']>,reserveSend=false):Promise<T>{
@@ -92,6 +92,11 @@ export class EconveniWorkflowStore {
   }
   async commitWholesaleQuantity<T extends {pk:string;inventoryId:string;revision:number;updatedAt:string}>(previous:T|null,next:T,checks:NonNullable<TransactWriteCommandInput['TransactItems']>,reserveSend=false):Promise<T>{
     if(next.inventoryId!==this.inventoryId||!new RegExp('^ECONVENI#WHOLESALE_QUANTITY#'+this.inventoryId+'#[a-zA-Z0-9-]+$').test(next.pk)||previous&&previous.pk!==next.pk)throw new EconveniWorkflowError('INVALID_TRANSITION');
+    return this.commitRecord(previous,next,reserveSend,checks);
+  }
+  async commitWholesaleYahooStop<T extends {pk:string;inventoryId:string;revision:number;updatedAt:string}>(previous:T|null,next:T,checks:NonNullable<TransactWriteCommandInput['TransactItems']>,reserveSend=false):Promise<T>{
+    const prefix='ECONVENI#WHOLESALE_YAHOO_STOP#'+this.inventoryId+'#';
+    if(next.inventoryId!==this.inventoryId||!next.pk.startsWith(prefix)||!/^[a-f0-9]{64}$/.test(next.pk.slice(prefix.length))||previous&&previous.pk!==next.pk)throw new EconveniWorkflowError('INVALID_TRANSITION');
     return this.commitRecord(previous,next,reserveSend,checks);
   }
   async commitNative<T extends {pk:string;inventoryId:string;revision:number;updatedAt:string}>(previous:T|null,next:T,checks:NonNullable<TransactWriteCommandInput['TransactItems']>,reserveSend=false):Promise<T>{

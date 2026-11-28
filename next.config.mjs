@@ -25,6 +25,7 @@ const nextConfig = {
   },
   // Listing action requires the logo in the server bundle.
   outputFileTracingIncludes: {
+    "/api/inventory/partner-catalog/wholesale": ["./public/fonts/NotoSansJP-Regular.ttf"],
     "/inventory/[id]/listing": ["./public/bello-interior-listing-logo.png"],
   },
   experimental: {

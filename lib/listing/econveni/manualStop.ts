@@ -16,11 +16,11 @@ import type {EcChannel,EcReview,EcCatalog} from '../ecManagement';
 import {runManualStop,stopReceiptKey,stopFingerprint,type StopReceipt} from './manualStopCore';
 
 /** Dedicated STOP-only path for human-approved existing-product links. No product registration or publishing. */
-export async function manualLinkedStop(id:string,channel:EcChannel,actor:string,token?:string,preflight?:{session:EconveniHttpSession;remote:ExternalProduct}):Promise<EcReview|null>{
+export async function manualLinkedStop(id:string,channel:EcChannel,actor:string,token?:string,preflight?:{session:EconveniHttpSession;remote:ExternalProduct},pinnedTarget?:{productId:string;listingId:string},beforeSend?:()=>Promise<void>,reconcileOnly=false):Promise<EcReview|null>{
  // Internal read-only batch context. An execution token must always acquire its own lease and read afresh.
  if(preflight&&token)throw Error('PREFLIGHT_ONLY');
  let link:ManualLink|undefined;
- try{link=selectManualLink(await readManualSync(id),id,channel);}catch(e){return {inventoryId:id,channel,operation:'STOP',title:'',status:'BLOCKED',message:(e as Error).message};}
+ try{const manual=await readManualSync(id);link=pinnedTarget?manual.links.find(l=>!l.disabled&&l.productId===pinnedTarget.productId):selectManualLink(manual,id,channel);}catch(e){return {inventoryId:id,channel,operation:'STOP',title:'',status:'BLOCKED',message:(e as Error).message};}
  if(!link||link.disabled)return token?.startsWith('MSTOP.')?{inventoryId:id,channel,operation:'STOP',title:'',status:'BLOCKED',message:'紐付けが解除されています。確認し直してください。'}:null;
  const base:EcReview={inventoryId:id,channel,operation:'STOP',title:link.inventoryName,status:'BLOCKED',message:'出品番号と紐付けを確認できません。再取得してください。'};
  if(!actor)return {...base,message:'ログイン状態を確認してください。'};
@@ -28,9 +28,11 @@ export async function manualLinkedStop(id:string,channel:EcChannel,actor:string,
   const [item,snapshot]=await Promise.all([getInventoryRaw(id),db.send(new GetCommand({TableName:table,Key:{pk:'ECONVENI#OBSERVED_CATALOG'},ConsistentRead:true}))]);
   if(!item||item.isDeleted||item.deletedAt)return base;
   const cached=preflight?.remote.channels[channel]??(snapshot.Item as ExternalSnapshot|undefined)?.products.find(p=>p.productId===link.productId)?.channels[channel];
-  const listingId=cached?cached.listingId:link.baseline[channel].listingId;
+  const prior=pinnedTarget?(await db.send(new GetCommand({TableName:table,Key:{pk:stopReceiptKey(id,channel)},ConsistentRead:true}))).Item as StopReceipt|undefined:undefined;
+  const clearedByThisStop=!!pinnedTarget&&cached?.state==='INACTIVE'&&!cached.listingId&&prior?.productId===pinnedTarget.productId&&prior.listingId===pinnedTarget.listingId&&prior.acknowledged&&['PENDING','DONE'].includes(prior.state);
+  const listingId=clearedByThisStop?pinnedTarget!.listingId:cached?cached.listingId:link.baseline[channel].listingId;
   // Never silently accept a replacement listing ID from a refreshed catalog.
-  if(!listingId||link.baseline[channel].listingId&&listingId!==link.baseline[channel].listingId)return base;
+  if(!listingId||pinnedTarget&&listingId!==pinnedTarget.listingId||link.baseline[channel].listingId&&listingId!==link.baseline[channel].listingId)return base;
   const [workflow,native]=await Promise.all([econveniStore(id).read(),channel==='YAHOO'?Promise.resolve(null):getChannelListing(id,channel)]);
   if(native?.externalListingId&&native.externalListingId!==listingId)return base;
   // Existing native bindings keep their existing per-listing locks and confirmation path.
@@ -60,9 +62,9 @@ export async function manualLinkedStop(id:string,channel:EcChannel,actor:string,
     return {listingId:state.listingId,active:state.state==='ACTIVE',stopped:state.state==='INACTIVE'&&(state.listingId===listingId||!!receipt?.acknowledged&&!state.listingId),title:remote.title,fingerprint:stopFingerprint([link.revision,remote.productId,remote.title,remote.price,remote.quantity,state])};
    },
    preview:async()=>{if(channel!=='BASE')command=await session.manualStopPreview(link.productId,channel);},
-   send:async()=>{if(channel==='BASE'){await setManualBaseVisibility(listingId,false);return true;}if(!command)throw Error('NO_PREVIEW');return econveniCommandCompleted(await session.executeCommand(command),channel,'STOP');},
+   send:async()=>{if(channel==='BASE'){await beforeSend?.();await setManualBaseVisibility(listingId,false);return true;}if(!command)throw Error('NO_PREVIEW');return econveniCommandCompleted(await session.executeCommand(command,beforeSend),channel,'STOP');},
    commit:(old,next,reserve)=>store.commitManualStop(old,next,checks,reserve),
-  },token?.startsWith('MSTOP.')?token.slice(6):token);
+  },token?.startsWith('MSTOP.')?token.slice(6):token,reconcileOnly);
   const result=preflight?await review():await withEconveniAccount(store,session,()=>econveniCredentialStore.credentials(),review);
   return {...result,token:result.token?'MSTOP.'+result.token:undefined};
  }catch(e){

@@ -36,7 +36,7 @@ export async function getYahooAuctionPreparationAction(inventoryId: string): Pro
     if (!item) return { ok: false, code: "INVALID_INPUT" };
     const category = (await listCategories(item.categoryId)).find(c => c.id === item.categoryId)?.name ?? null;
     const canPrepare = item.quantity > 0 && item.saleEndDate === null &&
-      category?.normalize("NFKC").trim() !== "売り切れ" && isEcListingEligible(category);
+      category?.normalize("NFKC").trim() !== "売り切れ" && isEcListingEligible(category, item);
     return { ok: true, context: { draft, saved, availableQuantity: item.quantity, canPrepare } };
   } catch { return { ok: false, code: "UNAVAILABLE" }; }
 }

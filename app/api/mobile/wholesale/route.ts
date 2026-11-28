@@ -7,7 +7,7 @@ const writesEnabled=()=>process.env.BELLO_MOBILE_WRITES_ENABLED==='true';
 export async function GET(){
  const session=await requireMobileFeature('ecListing');
  if(!session.ok)return NextResponse.json({error:session.error},{status:session.status,headers});
- try{const data=await loadWholesale(session.role);return NextResponse.json({...data,canEdit:data.canEdit&&writesEnabled()},{headers});}
+ try{const data=await loadWholesale(session.role);return NextResponse.json({...data,recoveryOwner:session.owner,canEdit:data.canEdit&&writesEnabled()},{headers});}
  catch{return NextResponse.json({error:'業販一覧を取得できませんでした。再読み込みしてください。'},{status:503,headers});}
 }
 export async function POST(request:Request){
@@ -25,6 +25,6 @@ export async function POST(request:Request){
   body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
  }catch{return NextResponse.json({error:'入力内容を確認してください。'},{status:422,headers});}
  if(!validWholesaleRequest(body))return NextResponse.json({error:'一度に100件まで選択してください。'},{status:422,headers});
- try{return NextResponse.json(await saveWholesale(session.role,session.owner,body),{headers});}
+ try{return NextResponse.json(await saveWholesale(session.role,session.owner,body,async()=>{const current=await requireMobileFeature('ecListing');return current.ok&&current.owner===session.owner&&['ADMIN','EDITOR'].includes(current.role)&&writesEnabled();}),{headers});}
  catch(error){return NextResponse.json({error:error instanceof Error?error.message:'保存できませんでした。'},{status:503,headers});}
 }

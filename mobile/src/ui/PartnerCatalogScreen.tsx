@@ -1,8 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CatalogSelectionController, selectionDirty, type CatalogSelectionPorts } from '../../../lib/inventory/partnerCatalogSelection';
+import {WholesalePdfScreen} from './WholesalePdfScreen';
 
 export function PartnerCatalogScreen({ ports, offline, onClose, retainedController }: { ports: CatalogSelectionPorts; offline: boolean; onClose(): void; retainedController?: CatalogSelectionController }) {
+ const [mode,setMode]=useState<'menu'|'pdf'|'url'>('menu');
+ const [urlOpened,setUrlOpened]=useState(false);
+ return <View style={{flex:1}}>{mode==='menu'&&<View style={{padding:16,gap:16}}><Pressable accessibilityRole="button" onPress={onClose} style={s.button}><Text style={s.buttonText}>ホームへ戻る</Text></Pressable><Text style={s.title}>社外共有</Text>{ports.wholesaleList&&<Pressable accessibilityRole="button" onPress={()=>setMode('pdf')} style={s.button}><Text style={s.buttonText}>① 業者間リストをPDFにする</Text></Pressable>}<Pressable accessibilityRole="button" onPress={()=>{setUrlOpened(true);setMode('url');}} style={s.button}><Text style={s.buttonText}>② 共有URLを管理</Text></Pressable></View>}{mode==='pdf'&&ports.wholesaleList&&<WholesalePdfScreen ports={ports.wholesaleList} offline={offline} onClose={()=>setMode('menu')}/ >}{urlOpened&&<View style={{flex:1,display:mode==='url'?'flex':'none'}}><CatalogUrlScreen ports={ports} offline={offline} onClose={()=>setMode('menu')} retainedController={retainedController}/></View>}</View>;
+}
+function CatalogUrlScreen({ ports, offline, onClose, retainedController }: { ports: CatalogSelectionPorts; offline: boolean; onClose(): void; retainedController?: CatalogSelectionController }) {
   const controller = useMemo(() => retainedController ?? new CatalogSelectionController(ports), [ports, retainedController]);
   const [state, setState] = useState(controller.state);
   const [query, setQuery] = useState('');
@@ -17,7 +23,7 @@ export function PartnerCatalogScreen({ ports, offline, onClose, retainedControll
   const unavailable = state.draft.filter(id => !state.data?.candidates.some(item => item.id === id)).length;
   const action = (label: string, onPress: () => void, disabled = false, primary = false) => <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={[s.button, primary && s.primary, disabled && s.disabled]}><Text style={[s.buttonText, primary && { color: 'white' }]}>{label}</Text></Pressable>;
   return <View style={s.screen}>
-    <View style={s.header}>{action('ホームへ戻る', onClose, state.saving)}<Text style={s.title}>社外共有</Text></View>
+    <View style={s.header}>{action('社外共有の選択へ', onClose, state.saving)}<Text style={s.title}>共有URLを管理</Text></View>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
       <Text style={s.description}>商品を選んで登録すると共有リンクに追加され、候補一覧から消えます。補修待ち・撮影待ち・出品待ちの商品から選べます。</Text>
       {offline && <Text accessibilityRole="alert" style={s.error}>圏外です。選択は保持しています。通信が戻ってから保存してください。</Text>}
