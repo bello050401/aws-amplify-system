@@ -31,7 +31,7 @@ export function wholesaleQuantityWrites(input:{result:StockSplitResult;source:Re
  if(new Set(targets.map(t=>t.channel+':'+t.listingId)).size!==targets.length)throw Error('販売先の紐付けが重複しています。');
  for(const product of products){const channels=targets.filter(t=>t.productId===product.productId).map(t=>t.channel as 'BASE'|'MERCARI_SHOPS');if(channels.length)targets.push({productId:product.productId,channel:'ECONVENI',ecChannels:channels,listingId:product.productId,quantity:result.remainingQuantity,beforeQuantity:Number(source.quantity),price:product.price,state:'QUEUED'});}
  const now=result.updatedAt;
- const job:WholesaleQuantityJob={id,inventoryId:result.sourceId,splitInventoryId:result.splitId,inventoryVersion:now,quantity:result.remainingQuantity,actor,targets,bindingChecks:bindingChecks.filter(check=>check.ConditionCheck?.Key?.pk!=='ECONVENI#OBSERVED_CATALOG'),state:'WHOLESALE_QUANTITY_ACTIVE',revision:0,createdAt:now,updatedAt:now,nextAt:0};
+ const job:WholesaleQuantityJob={id,inventoryId:result.sourceId,splitInventoryId:result.splitId,inventoryVersion:now,quantity:result.remainingQuantity,actor,targets,bindingChecks:bindingChecks.filter(check=>check.ConditionCheck?.Key?.pk!=='ECONVENI#OBSERVED_CATALOG'),state:'WHOLESALE_QUANTITY_ACTIVE',revision:0,createdAt:now,receivedAt:now,updatedAt:now,nextAt:0};
  return [
   {Put:{TableName:queueTable(),Item:job,ConditionExpression:'attribute_not_exists(id)'}},
   {Put:{TableName:queueTable(),Item:{...stockKey(result.sourceId),candidateId:id,saleStarted:true},ConditionExpression:'attribute_not_exists(candidateId)'}},

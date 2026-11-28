@@ -1,6 +1,6 @@
 import type {WholesaleMercariProof} from './wholesaleMercariStock';
 export type WholesaleQuantityTarget={productId:string;channel:'BASE'|'MERCARI_SHOPS'|'ECONVENI';ecChannels?:('BASE'|'MERCARI_SHOPS')[];listingId:string;quantity:number;beforeQuantity:number;price:number;state:'QUEUED'|'SENDING'|'DONE'|'ATTENTION';before?:unknown;mercariProof?:WholesaleMercariProof;reason?:string};
-export type WholesaleQuantityJob={id:string;inventoryId:string;splitInventoryId:string;inventoryVersion:string;quantity:number;actor:string;targets:WholesaleQuantityTarget[];bindingChecks:unknown[];state:'WHOLESALE_QUANTITY_ACTIVE'|'WHOLESALE_QUANTITY_DONE'|'WHOLESALE_QUANTITY_ATTENTION';revision:number;createdAt:string;updatedAt:string;nextAt:number};
+export type WholesaleQuantityJob={id:string;inventoryId:string;splitInventoryId:string;inventoryVersion:string;quantity:number;actor:string;targets:WholesaleQuantityTarget[];bindingChecks:unknown[];state:'WHOLESALE_QUANTITY_ACTIVE'|'WHOLESALE_QUANTITY_DONE'|'WHOLESALE_QUANTITY_ATTENTION';revision:number;createdAt:string;receivedAt?:string;updatedAt:string;nextAt:number};
 export type WholesaleQuantityPorts={
  validate(job:WholesaleQuantityJob,target:WholesaleQuantityTarget):Promise<void>;
  observe(job:WholesaleQuantityJob,target:WholesaleQuantityTarget):Promise<{done:boolean;safe:boolean;before:unknown}>;

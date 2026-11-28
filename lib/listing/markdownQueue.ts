@@ -22,9 +22,9 @@ export type MarkdownBinding={channel:MarkdownChannel;productId:string;listingId:
 /** Confirmed refusal before this request can create a durable job. */
 export class MarkdownRequestRejected extends Error{constructor(message='確認内容を再読み込みしてください。'){super(message);this.name='MarkdownRequestRejected';}}
 type PriceCache={pk:string;binding:string;observations:Partial<Record<MarkdownChannel,MarkdownObservation>>;checkedAt:string;error?:string};
-type ReadJob={id:string;state:'MARKDOWN_READ_ACTIVE';inventoryId:string;bindings:MarkdownBinding[];fingerprint:string;createdAt:string};
+type ReadJob={id:string;state:'MARKDOWN_READ_ACTIVE';inventoryId:string;bindings:MarkdownBinding[];fingerprint:string;createdAt:string;receivedAt:string};
 type SyncStep={before:Record<string,string>;after:Record<string,string>;stage:'prepared'|'sending'|'done';liveConfirmed?:boolean};
-type StoredJob={id:string;state:'MARKDOWN_ACTIVE'|'MARKDOWN_DONE'|'MARKDOWN_ATTENTION';actor:string;fingerprint:string;revision:number;request:MarkdownQueueRequest;job:MarkdownJob;bindings:Record<string,MarkdownBinding[]>;observations:Record<string,Partial<Record<MarkdownChannel,MarkdownObservation>>>;econveni:Record<string,SyncStep>;legacyIds?:Record<string,string>};
+type StoredJob={id:string;state:'MARKDOWN_ACTIVE'|'MARKDOWN_DONE'|'MARKDOWN_ATTENTION';actor:string;fingerprint:string;revision:number;receivedAt:string;request:MarkdownQueueRequest;job:MarkdownJob;bindings:Record<string,MarkdownBinding[]>;observations:Record<string,Partial<Record<MarkdownChannel,MarkdownObservation>>>;econveni:Record<string,SyncStep>;legacyIds?:Record<string,string>};
 const cacheKey=(id:string)=>({pk:'ECONVENI#MARKDOWN_PRICE#'+id});
 const targetKey=(b:MarkdownBinding)=>({pk:'ECONVENI#NATIVE_TARGET#'+b.productId+'#'+b.channel});
 const sharedTargetKey=(b:MarkdownBinding)=>({pk:'EC_MUTATION_TARGET#'+b.channel+'#'+b.listingId});
@@ -50,8 +50,17 @@ export async function readMarkdownBusyInventory(bindings:Map<string,MarkdownBind
 }
 export async function requestMarkdownPriceRead(id:string,bindings:MarkdownBinding[]){
  if(!bindings.some(b=>b.channel==='YAHOO'))return;
- const job:ReadJob={id:'markdown_read_'+id,state:'MARKDOWN_READ_ACTIVE',inventoryId:id,bindings,fingerprint:hash(bindings),createdAt:new Date().toISOString()};
- try{await db.send(new PutCommand({TableName:queueTable(),Item:job,ConditionExpression:'attribute_not_exists(id) OR #s<>:active',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':active':'MARKDOWN_READ_ACTIVE'}}));}catch(e){if((e as Error).name!=='ConditionalCheckFailedException')throw e;}
+ const now=new Date().toISOString(),job:ReadJob={id:'markdown_read_'+id,state:'MARKDOWN_READ_ACTIVE',inventoryId:id,bindings,fingerprint:hash(bindings),createdAt:now,receivedAt:now};
+ try{await db.send(new PutCommand({TableName:queueTable(),Item:job,ConditionExpression:'attribute_not_exists(id) OR (#s=:done AND inventoryId=:inventory)',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':done':'MARKDOWN_READ_DONE',':inventory':id}}));}
+ catch(e){
+  if((e as Error).name!=='ConditionalCheckFailedException')throw e;
+  // Recover only this exact read-only generation. Never modify a price job,
+  // replace changed bindings, or replay an external command during recovery.
+  const existing=(await db.send(new GetCommand({TableName:queueTable(),Key:{id:job.id},ConsistentRead:true}))).Item;
+  if(existing?.state!=='MARKDOWN_READ_ACTIVE'||existing.fingerprint!==job.fingerprint||existing.inventoryId!==id||existing.receivedAt!==undefined||typeof existing.createdAt!=='string'||!Number.isFinite(Date.parse(existing.createdAt)))return;
+  try{await db.send(new UpdateCommand({TableName:queueTable(),Key:{id:job.id},UpdateExpression:'SET receivedAt=:received',ConditionExpression:'#s=:active AND fingerprint=:f AND inventoryId=:inventory AND createdAt=:created AND attribute_not_exists(receivedAt)',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':received':existing.createdAt,':active':'MARKDOWN_READ_ACTIVE',':f':job.fingerprint,':inventory':id,':created':existing.createdAt}}));}
+  catch(error){if((error as Error).name!=='ConditionalCheckFailedException')throw error;}
+ }
 }
 async function getJob(id:string){return (await db.send(new GetCommand({TableName:queueTable(),Key:{id},ConsistentRead:true}))).Item as StoredJob|undefined;}
 export async function markdownJobForActor(actor:string,id:string){const r=await getJob(id);return r?.actor===actor?r.job:null;}
@@ -72,7 +81,7 @@ export async function enqueueMarkdown(actor:string,request:MarkdownQueueRequest,
   plans.push({id:selected.id,name:row.name,channels:plan.channels.map(p=>({channel:p.channel,currentPrice:p.currentPrice,newPrice:row.channels[p.channel].active?p.newPrice:null,status:row.channels[p.channel].active?'queued':'skipped'}))});observations[selected.id]=cache.observations;bindings[selected.id]=bound;
  }
  const now=new Date().toISOString(),job:MarkdownJob={id,status:'queued',createdAt:now,updatedAt:now,items:plans};
- const record:StoredJob={id,state:'MARKDOWN_ACTIVE',actor,fingerprint,revision:0,request,job,observations,bindings,econveni:{}};
+ const record:StoredJob={id,state:'MARKDOWN_ACTIVE',actor,fingerprint,revision:0,receivedAt:now,request,job,observations,bindings,econveni:{}};
  try{await db.send(new TransactWriteCommand({TransactItems:[{Put:{TableName:queueTable(),Item:record,ConditionExpression:'attribute_not_exists(id)'}},{Update:{TableName:table,Key:{pk:'ECONVENI#MARKDOWN_OWNER#'+actor},UpdateExpression:'SET jobIds=list_append(if_not_exists(jobIds,:empty),:ids)',ExpressionAttributeValues:{':empty':[],':ids':[id]}}}]}));}
  catch{const saved=await getJob(id);if(saved?.actor===actor&&saved.fingerprint===fingerprint)return saved.job;throw Error('受付結果を確認できません。同じ受付番号で再確認してください。');}
  return job;
