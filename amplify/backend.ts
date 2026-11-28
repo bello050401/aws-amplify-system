@@ -185,7 +185,7 @@ for(const name of ['Category','Location','StatusMaster','UnitMaster','CustomFiel
  const t=backend.data.resources.tables[name];t.grantReadData(saleAutomation);
  saleAutomation.addToRolePolicy(new PolicyStatement({actions:['dynamodb:Query'],resources:[t.tableArn+'/index/*']}));
 }
-saleAutomation.addToRolePolicy(new PolicyStatement({actions:['dynamodb:GetItem','dynamodb:Scan','dynamodb:Query','dynamodb:PutItem','dynamodb:UpdateItem','dynamodb:ConditionCheckItem'],resources:[`arn:aws:dynamodb:${purchaseStack.region}:${purchaseStack.account}:table/BelloEconveniWorkflow`]}));
+saleAutomation.addToRolePolicy(new PolicyStatement({actions:['dynamodb:GetItem','dynamodb:BatchGetItem','dynamodb:Scan','dynamodb:Query','dynamodb:PutItem','dynamodb:UpdateItem','dynamodb:ConditionCheckItem'],resources:[`arn:aws:dynamodb:${purchaseStack.region}:${purchaseStack.account}:table/BelloEconveniWorkflow`]}));
 saleAutomation.addToRolePolicy(new PolicyStatement({actions:['secretsmanager:GetSecretValue'],resources:['bello/base-app-credentials','bello/econveni-credentials','bello/yahoo-web-session-staging'].map(n=>`arn:aws:secretsmanager:${purchaseStack.region}:${purchaseStack.account}:secret:${n}-??????`)}));
 saleAutomation.addToRolePolicy(new PolicyStatement({actions:['s3:GetObject'],resources:[backend.storage.resources.bucket.arnForObjects('inventory/*')]}));
 saleAutomation.addToRolePolicy(new PolicyStatement({actions:['s3:PutObject','s3:DeleteObject'],resources:[backend.storage.resources.bucket.arnForObjects('inventory/yahoo-payment/*')]}));
@@ -196,7 +196,7 @@ if(process.env.PHOTO_REGISTRATION_TABLE_NAME&&process.env.PHOTO_REGISTRATION_BUC
 new Rule(saleStack,'AutomaticSalesPoll',{schedule:Schedule.rate(Duration.minutes(1)),targets:[new LambdaFunction(saleAutomation,{retryAttempts:0})]});
 new Rule(saleStack,'CatalogMaintenance12Hours',{schedule:Schedule.rate(Duration.hours(12)),targets:[new LambdaFunction(saleAutomation,{retryAttempts:0,event:RuleTargetInput.fromObject({mode:'CATALOG_MAINTENANCE'})})]});
 if(process.env.AWS_APP_ID==='d4hkkg7dty2du'&&process.env.AWS_BRANCH==='claude/inventory-management-system-5vbvc7'){
- new ManagedPolicy(saleStack,'ConfirmedSaleQueueWebInvoke',{roles:[Role.fromRoleName(saleStack,'ConfirmedSaleWebRuntime','BelloAmplifyStagingComputeRole')],statements:[new PolicyStatement({actions:['lambda:InvokeFunction'],resources:[saleAutomation.functionArn]}),new PolicyStatement({actions:['dynamodb:BatchGetItem'],resources:[purchaseTable.tableArn]})]});
+ new ManagedPolicy(saleStack,'ConfirmedSaleQueueWebInvoke',{roles:[Role.fromRoleName(saleStack,'ConfirmedSaleWebRuntime','BelloAmplifyStagingComputeRole')],statements:[new PolicyStatement({actions:['lambda:InvokeFunction'],resources:[saleAutomation.functionArn]}),new PolicyStatement({actions:['dynamodb:BatchGetItem'],resources:[purchaseTable.tableArn,`arn:aws:dynamodb:${purchaseStack.region}:${purchaseStack.account}:table/BelloEconveniWorkflow`]})]});
 }
 new Alarm(saleStack,'AutomaticSalesErrors',{metric:saleAutomation.metricErrors({period:Duration.minutes(5)}),threshold:1,evaluationPeriods:1,treatMissingData:TreatMissingData.NOT_BREACHING});
 backend.addOutput({custom:{saleAutomation:{functionName:saleAutomation.functionName}}});
