@@ -1,3 +1,4 @@
+import {preflightWholesaleMercari} from './wholesaleMercariStock';
 import 'server-only';
 import {createHash} from 'node:crypto';
 import {createStockSplitService} from '@/lib/inventory/stockSplitCore';
@@ -91,7 +92,9 @@ export async function saveWholesale(role:InventoryRole,actor:string,request:Whol
    const existingCategories=inventoryCategoryIds(current);
    if(current.categoryId&&existingCategories[0]!==current.categoryId)throw Error('主カテゴリーとカテゴリー一覧が一致しません。商品詳細で確認してください。');
    if(selected.quantity<Number(current.quantity)){
-    const result=await split(splitRequest,actor,{...splitOptions,extraWrites:checks,transactionWrites:(result,source)=>wholesaleQuantityWrites({result,source,actor,mutationId:splitMutation,bindingChecks:checks,products:(ctx.manual.snapshot?.products??[]).filter(p=>binding.productIds.includes(p.productId))}),validateSource:source=>{if(!wholesaleRow(source,binding.imageUrl,ctx.wholesaleId)||source.categoryId&&inventoryCategoryIds(source)[0]!==source.categoryId)throw Error('商品が更新されています。再読み込みしてください。');}});
+    const products=(ctx.manual.snapshot?.products??[]).filter(p=>binding.productIds.includes(p.productId));
+    const mercariProofs=await preflightWholesaleMercari(selected.id,products.filter(p=>p.channels.MERCARI_SHOPS.state==='ACTIVE').map(p=>{if(!p.channels.MERCARI_SHOPS.listingId)throw Error('メルカリShopsの出品番号を確認してください。');return p.channels.MERCARI_SHOPS.listingId;}),Number(current.quantity));
+    const result=await split(splitRequest,actor,{...splitOptions,extraWrites:checks,transactionWrites:(result,source)=>wholesaleQuantityWrites({result,source,actor,mutationId:splitMutation,bindingChecks:checks,mercariProofs,products:(ctx.manual.snapshot?.products??[]).filter(p=>binding.productIds.includes(p.productId))}),validateSource:source=>{if(!wholesaleRow(source,binding.imageUrl,ctx.wholesaleId)||source.categoryId&&inventoryCategoryIds(source)[0]!==source.categoryId)throw Error('商品が更新されています。再読み込みしてください。');}});
     clearInventoryCountCache();results.push({id:selected.id,status:'saved',...result,message:'在庫ページを分割しました。EC側の数量は未反映です。eコンビニで販売用の残数を確認してください。'});continue;
    }
    await persistInventoryWithCategories({id:selected.id,categoryIds:[...existingCategories,ctx.wholesaleId]},selected.expectedUpdatedAt,

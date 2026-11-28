@@ -9,7 +9,6 @@ import { WEB_HTTP_SHOP_ID } from "./webHttpDraftJob";
 import { DynamoWebHttpSendReservationRepository } from "./webHttpSendReservationRepository";
 import type { WebHttpProductBinding } from "./webHttpProductStop";
 
-type Config = { region: string; secretArn: string; slotTable: string; attemptTable: string; linkTable: string };
 export type RuntimeSession = { cookieHeader: string; expiresAtMs: number };
 export function parseRuntimeSession(value: unknown, now = Date.now()): RuntimeSession | null {
   if (!value || typeof value !== "object") return null;
