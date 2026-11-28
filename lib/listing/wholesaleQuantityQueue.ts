@@ -1,5 +1,5 @@
 import 'server-only';
-import {GetCommand,PutCommand,QueryCommand,TransactWriteCommand,type TransactWriteCommandInput} from '@aws-sdk/lib-dynamodb';
+import {GetCommand,PutCommand,QueryCommand,TransactWriteCommand} from '@aws-sdk/lib-dynamodb';
 import {CognitoIdentityProviderClient,AdminGetUserCommand,AdminListGroupsForUserCommand} from '@aws-sdk/client-cognito-identity-provider';
 import {inventoryDdb as db,inventoryTable,getInventoryRaw,type InventoryTransaction} from '@/lib/inventory/categoryPersistence';
 import {candidateConfig} from '@/lib/saleCandidates/store';
@@ -9,7 +9,7 @@ import {ECONVENI_WORKFLOW_TABLE as workflowTable} from './econveni/runtimeStore'
 import type {ExternalProduct} from './econveni/manualSyncModel';
 import {readBaseItem} from './base/manualLifecycle';
 import {setManualBaseStock} from './base/adapter';
-import {openWholesaleMercari,quantityProductTarget} from './wholesaleMercariStock';
+import {openWholesaleMercari,quantityProductTarget,type WholesaleMercariProof} from './wholesaleMercariStock';
 import {observedProductContentFingerprint,type ObservedProductRead} from './mercariBridge/webHttpObservedProductContract';
 import {observeWholesaleEconveni,withWholesaleEconveni,wholesaleEconveniFields,type WholesaleEconveniBefore} from './wholesaleEconveniStock';
 import {runWholesaleQuantityJob,type WholesaleQuantityJob,type WholesaleQuantityTarget} from './wholesaleQuantityCore';
@@ -18,14 +18,15 @@ const jobKey=(mutationId:string)=>'WHOLESALE_QUANTITY:'+mutationId;
 const stockKey=(id:string)=>({id:'AUTOMATION_STOCK_LOCK:'+id});
 const targetKey=(target:WholesaleQuantityTarget)=>({pk:'ECONVENI#NATIVE_TARGET#'+target.productId+'#'+target.channel});
 const sharedKey=(target:WholesaleQuantityTarget)=>({pk:'EC_MUTATION_TARGET#'+target.channel+'#'+target.listingId});
-export function wholesaleQuantityWrites(input:{result:StockSplitResult;source:Record<string,unknown>;products:ExternalProduct[];bindingChecks:InventoryTransaction;actor:string;mutationId:string}):InventoryTransaction{
+export function wholesaleQuantityWrites(input:{result:StockSplitResult;source:Record<string,unknown>;products:ExternalProduct[];bindingChecks:InventoryTransaction;actor:string;mutationId:string;mercariProofs?:Record<string,WholesaleMercariProof>}):InventoryTransaction{
  const {result,source,products,bindingChecks,actor,mutationId}=input,id=jobKey(mutationId);
  const targets:WholesaleQuantityTarget[]=products.flatMap(product=>(['BASE','MERCARI_SHOPS'] as const).flatMap(channel=>{
   const remote=product.channels[channel];if(remote.state!=='ACTIVE')return [];
   if(!remote.listingId)throw Error('販売先の出品番号を確認してください。');
+  if(channel==='MERCARI_SHOPS'&&!input.mercariProofs?.[remote.listingId])throw Error('メルカリShopsの分割前確認がありません。在庫は分割していません。');
   const beforeQuantity=product.publicationQuantities?.[channel]??Number(source.quantity);
   if(!Number.isSafeInteger(beforeQuantity)||beforeQuantity!==source.quantity)throw Error('販売先ごとの出品数量と在庫数が一致しません。eコンビニで数量を確認し直してください。');
-  return [{productId:product.productId,channel,listingId:remote.listingId,quantity:result.remainingQuantity,beforeQuantity:beforeQuantity!,price:product.price,state:'QUEUED' as const}];
+  return [{productId:product.productId,channel,listingId:remote.listingId,quantity:result.remainingQuantity,beforeQuantity:beforeQuantity!,price:product.price,state:'QUEUED' as const,...(channel==='MERCARI_SHOPS'?{mercariProof:input.mercariProofs?.[remote.listingId]}:{})}];
  }));
  if(new Set(targets.map(t=>t.channel+':'+t.listingId)).size!==targets.length)throw Error('販売先の紐付けが重複しています。');
  for(const product of products){const channels=targets.filter(t=>t.productId===product.productId).map(t=>t.channel as 'BASE'|'MERCARI_SHOPS');if(channels.length)targets.push({productId:product.productId,channel:'ECONVENI',ecChannels:channels,listingId:product.productId,quantity:result.remainingQuantity,beforeQuantity:Number(source.quantity),price:product.price,state:'QUEUED'});}
@@ -47,7 +48,7 @@ function stockChecks(job:WholesaleQuantityJob):InventoryTransaction{return [
 export async function runPersistedWholesaleQuantity(job:WholesaleQuantityJob,reconcileOnly=false){
  if(reconcileOnly)job.targets=job.targets.map(target=>target.state==='ATTENTION'&&target.before?{...target,state:'SENDING'}:target);
  const mercari=new Map<string,Awaited<ReturnType<typeof openWholesaleMercari>>>();
- const openMercari=async(target:WholesaleQuantityTarget)=>{let port=mercari.get(target.listingId);if(!port){port=await openWholesaleMercari(job.inventoryId,target.listingId);mercari.set(target.listingId,port);}return port;};
+ const openMercari=async(target:WholesaleQuantityTarget)=>{let port=mercari.get(target.listingId);if(!port){port=await openWholesaleMercari(job.inventoryId,target.listingId,target.mercariProof);mercari.set(target.listingId,port);}return port;};
  const validate=async()=>{const source=await getInventoryRaw(job.inventoryId);if(!source||source.updatedAt!==job.inventoryVersion||source.quantity!==job.quantity||source.saleEndDate||source.isDeleted||source.deletedAt||source.outboundBatchId||source.outboundArrivalBatchId||source.listingPartition==='MERGED')throw Error('数量分割後に在庫が更新されています。数量を再送せず確認してください。');if(!await actorAuthorized(job.actor))throw Error('依頼したアカウントの編集権限がありません。');};
  const save=async(index:number,state:WholesaleQuantityTarget['state'],reason?:string,before?:unknown,reserve=false)=>{
   const targets=job.targets.map((target,i)=>i===index?{...target,state,...(reason?{reason}:{}),...(before?{before}:{})}:target);
@@ -68,9 +69,10 @@ export async function runPersistedWholesaleQuantity(job:WholesaleQuantityJob,rec
    }
    const actual=await (await openMercari(target)).read(),before=target.before as ObservedProductRead|undefined;
    const matches=actual.status==='STATUS_OPENED'&&actual.inStock;
+   const proofMatches=target.state!=='QUEUED'||!target.mercariProof||observedProductContentFingerprint(actual)===target.mercariProof.contentFingerprint;
    const done=!!before&&matches&&observedProductContentFingerprint(actual)===observedProductContentFingerprint(quantityProductTarget(before,target.quantity));
    if(done)await (await openMercari(target)).verify(before!,target.quantity,job.actor);
-   return {done,safe:matches&&actual.variants[0].quantity===target.beforeQuantity,before:actual};
+   return {done,safe:matches&&proofMatches&&actual.variants[0].quantity===target.beforeQuantity,before:actual};
   },
   reserve:async(_,index,before)=>save(index,'SENDING',undefined,before,true),
   send:async(_,target)=>{
