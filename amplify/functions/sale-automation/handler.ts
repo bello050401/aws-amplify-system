@@ -80,7 +80,7 @@ export async function handler(event?:{mode?:string}){
   const nativeProcessed=await processNativeQueue(started+40000);
   const wholesaleQuantityProcessed=await processWholesaleQuantityQueue(started+60000);
   if(event?.mode==='EC_NATIVE')return {nativeProcessed,wholesaleQuantityProcessed};
-  const markdownProcessed=await processMarkdownQueue(started+100000);
+  await processMarkdownQueue(started+100000);
   // Staff-confirmed work is independent of mail auto-sale. The persisted request is the authority.
   const queueCursor=await get('POST_SALE_CURSOR');
   const queued=await db.send(new QueryCommand({TableName:table(),IndexName:'ByState',KeyConditionExpression:'#s=:s',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':s':'SALE_EC_ACTIVE'},Limit:20,ExclusiveStartKey:queueCursor?.cursor as QueryCommandInput['ExclusiveStartKey']}));

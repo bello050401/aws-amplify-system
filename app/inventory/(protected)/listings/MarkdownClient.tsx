@@ -1,6 +1,6 @@
 'use client';
 import {loadMarkdownAction,queueMarkdownAction,markdownJobStatusAction,markdownJobsAction} from '@/app/actions/markdown';
-import {MarkdownTable,type MarkdownViewData,type MarkdownRowView,type MarkdownJobView} from './MarkdownTable';
+import {MarkdownTable} from './MarkdownTable';
 import type {MarkdownData} from '@/lib/listing/markdown';
 import {markdownDataView,markdownJobView,markdownViewPlan} from './markdownPresentation';
 const load=async()=>markdownDataView(await loadMarkdownAction());
