@@ -6,9 +6,9 @@ export type MarkdownExecution={status:'succeeded'|'failed'|'unknown';message?:st
 export async function runMarkdownPriceOnly(before:MarkdownObservation,newPrice:number,beforeSend:()=>Promise<void>,ports:{observe():Promise<MarkdownObservation>;send():Promise<void>}):Promise<MarkdownExecution>{
  let reserved=false;
  try{
-  if(!Number.isSafeInteger(newPrice)||newPrice<=0||newPrice>=before.price||!before.active||!Number.isFinite(Date.parse(before.checkedAt))||Date.now()-Date.parse(before.checkedAt)>10*60_000||Date.parse(before.checkedAt)>Date.now())return {status:'failed',message:'価格または確認情報の有効期限を確認してください。'};
+  if(!Number.isSafeInteger(newPrice)||newPrice<=0||newPrice>=before.price||!before.active||!Number.isFinite(Date.parse(before.checkedAt))||Date.parse(before.checkedAt)>Date.now())return {status:'failed',message:'価格または確認情報を確認してください。'};
   const fresh=await ports.observe();
-  if(fresh.inventoryId!==before.inventoryId||fresh.channel!==before.channel||fresh.listingId!==before.listingId||fresh.price!==before.price||fresh.fingerprint!==before.fingerprint||!fresh.active)return {status:'failed',message:'販売先の商品情報が変わったため送信していません。'};
+  if(fresh.inventoryId!==before.inventoryId||fresh.channel!==before.channel||fresh.listingId!==before.listingId||fresh.price!==before.price||fresh.fingerprint!==before.fingerprint||!fresh.active||!Number.isFinite(Date.parse(fresh.checkedAt))||Date.now()-Date.parse(fresh.checkedAt)>60000||Date.parse(fresh.checkedAt)>Date.now())return {status:'failed',message:'販売先の商品情報が変わったため送信していません。'};
   await beforeSend();reserved=true;
   try{await ports.send();}catch{/* A response can be lost after acceptance. Read once; never resend. */}
   const after=await ports.observe();

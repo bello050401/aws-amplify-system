@@ -2,9 +2,7 @@ import 'server-only';
 import {createHash} from 'node:crypto';
 import {GetCommand,PutCommand,BatchGetCommand,QueryCommand,TransactWriteCommand,UpdateCommand} from '@aws-sdk/lib-dynamodb';
 import {AdminGetUserCommand,AdminListGroupsForUserCommand,CognitoIdentityProviderClient} from '@aws-sdk/client-cognito-identity-provider';
-import {LambdaClient,InvokeCommand} from '@aws-sdk/client-lambda';
-import outputs from '../../amplify_outputs.json';
-import {candidateConfig} from '../saleCandidates/store';
+import {candidateConfig} from '@/lib/saleCandidates/store';
 import {getInventoryRaw,inventoryTable} from '../inventory/categoryPersistence';
 import {econveniDatabase as db,ECONVENI_WORKFLOW_TABLE as table,readEconveniCatalog,econveniStore} from './econveni/runtimeStore';
 import {EconveniHttpSession} from './econveni/httpSession';
@@ -13,7 +11,7 @@ import {econveniCredentialStore} from './econveni/credentials';
 import {readManualSync} from './econveni/manualSync';
 import {activeWholesaleBindings} from './wholesaleModel';
 import {manualLinkKey} from './econveni/manualSyncModel';
-import {observeMarkdownYahoo,executeMarkdownYahoo} from './markdownYahoo';
+import {observeMarkdownYahoo,executeMarkdownYahoo,type MarkdownReserve} from './markdownYahoo';
 import {observeMarkdownBase,executeMarkdownBase} from './markdownBase';
 import {observeMarkdownMercari,executeMarkdownMercari} from './markdownMercari';
 import {MARKDOWN_CHANNELS,planMarkdownRow,type MarkdownChannel,type MarkdownObservation,type MarkdownJob,type MarkdownQueueRequest,type MarkdownRow} from './markdown';
@@ -21,6 +19,8 @@ const queueTable=()=>process.env.SALE_CANDIDATES_TABLE||candidateConfig().tableN
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 export const markdownBindingFingerprint=hash;
 export type MarkdownBinding={channel:MarkdownChannel;productId:string;listingId:string};
+/** Confirmed refusal before this request can create a durable job. */
+export class MarkdownRequestRejected extends Error{constructor(message='確認内容を再読み込みしてください。'){super(message);this.name='MarkdownRequestRejected';}}
 type PriceCache={pk:string;binding:string;observations:Partial<Record<MarkdownChannel,MarkdownObservation>>;checkedAt:string;error?:string};
 type ReadJob={id:string;state:'MARKDOWN_READ_ACTIVE';inventoryId:string;bindings:MarkdownBinding[];fingerprint:string;createdAt:string};
 type SyncStep={before:Record<string,string>;after:Record<string,string>;stage:'prepared'|'sending'|'done';liveConfirmed?:boolean};
@@ -28,8 +28,8 @@ type StoredJob={id:string;state:'MARKDOWN_ACTIVE'|'MARKDOWN_DONE'|'MARKDOWN_ATTE
 const cacheKey=(id:string)=>({pk:'ECONVENI#MARKDOWN_PRICE#'+id});
 const targetKey=(b:MarkdownBinding)=>({pk:'ECONVENI#NATIVE_TARGET#'+b.productId+'#'+b.channel});
 const sharedTargetKey=(b:MarkdownBinding)=>({pk:'EC_MUTATION_TARGET#'+b.channel+'#'+b.listingId});
-const observe=(c:MarkdownChannel,id:string,listing:string)=>c==='YAHOO'?observeMarkdownYahoo(id,listing):c==='BASE'?observeMarkdownBase(id,listing):observeMarkdownMercari(id,listing);
-const execute=(c:MarkdownChannel,b:MarkdownObservation,p:number,reserve:()=>Promise<void>)=>c==='YAHOO'?executeMarkdownYahoo(b,p,reserve):c==='BASE'?executeMarkdownBase(b,p,reserve):executeMarkdownMercari(b,p,reserve);
+const observe=(c:MarkdownChannel,id:string,listing:string,reconcile?:{actor:string;price:number;fingerprint:string})=>c==='YAHOO'?observeMarkdownYahoo(id,listing):c==='BASE'?observeMarkdownBase(id,listing):observeMarkdownMercari(id,listing,reconcile);
+const execute=(c:MarkdownChannel,b:MarkdownObservation,p:number,reserve:MarkdownReserve,actor:string,jobId:string)=>c==='YAHOO'?executeMarkdownYahoo(b,p,reserve,jobId):c==='BASE'?executeMarkdownBase(b,p,reserve):executeMarkdownMercari(b,p,reserve,actor);
 const safeError=(e:unknown)=>e instanceof Error&&/^[A-Za-z0-9_: -]{1,100}$/.test(e.message)?e.message:'販売先の情報を確認できません。';
 export async function markdownBindingContext(){
  const [manual,flows]=await Promise.all([readManualSync(),readEconveniCatalog()]);
@@ -53,10 +53,6 @@ export async function requestMarkdownPriceRead(id:string,bindings:MarkdownBindin
  const job:ReadJob={id:'markdown_read_'+id,state:'MARKDOWN_READ_ACTIVE',inventoryId:id,bindings,fingerprint:hash(bindings),createdAt:new Date().toISOString()};
  try{await db.send(new PutCommand({TableName:queueTable(),Item:job,ConditionExpression:'attribute_not_exists(id) OR #s<>:active',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':active':'MARKDOWN_READ_ACTIVE'}}));}catch(e){if((e as Error).name!=='ConditionalCheckFailedException')throw e;}
 }
-export async function wakeMarkdown(){
- const fn=(outputs.custom as {saleAutomation?:{functionName?:string}})?.saleAutomation?.functionName;
- if(fn)try{await new LambdaClient({region:process.env.AWS_REGION||'us-west-2',maxAttempts:1}).send(new InvokeCommand({FunctionName:fn,InvocationType:'Event',Payload:Buffer.from('{"mode":"EC_MARKDOWN"}')}),{abortSignal:AbortSignal.timeout(1200)});}catch{/* Existing minute scheduler recovers the durable jobs. */}
-}
 async function getJob(id:string){return (await db.send(new GetCommand({TableName:queueTable(),Key:{id},ConsistentRead:true}))).Item as StoredJob|undefined;}
 export async function markdownJobForActor(actor:string,id:string){const r=await getJob(id);return r?.actor===actor?r.job:null;}
 export async function markdownJobsForActor(actor:string){
@@ -64,22 +60,22 @@ export async function markdownJobsForActor(actor:string){
  const ids=[...new Set((owner?.jobIds??[]) as string[])].slice(-50);return (await Promise.all(ids.map(id=>markdownJobForActor(actor,id)))).filter((v):v is MarkdownJob=>!!v).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
 }
 export async function enqueueMarkdown(actor:string,request:MarkdownQueueRequest,rows:MarkdownRow[]){
- if(!actor||request.termsAccepted!==true||!request.items.length||request.items.length>50)throw Error('確認内容と同意を確認してください。');
+ if(!actor||request.termsAccepted!==true||!request.items.length||request.items.length>50)throw new MarkdownRequestRejected('確認内容と同意を確認してください。');
  const id='markdown_'+request.mutationId,fingerprint=hash(request),existing=await getJob(id);
- if(existing){if(existing.actor!==actor||existing.fingerprint!==fingerprint)throw Error('受付番号が別の操作に使用されています。');return existing.job;}
- const ctx=await markdownBindingContext();if(ctx.manual.snapshot?.version!==request.snapshotVersion)throw Error('同期情報が更新されました。再読み込みしてください。');
+ if(existing){if(existing.actor!==actor||existing.fingerprint!==fingerprint)throw new MarkdownRequestRejected('受付番号が別の操作に使用されています。');return existing.job;}
+ const ctx=await markdownBindingContext();if(ctx.manual.snapshot?.version!==request.snapshotVersion)throw new MarkdownRequestRejected('同期情報が更新されました。再読み込みしてください。');
  const caches=await readMarkdownPriceCaches(request.items.map(i=>i.id));const plans:MarkdownJob['items']=[],observations:StoredJob['observations']={},bindings:StoredJob['bindings']={};
  for(const selected of request.items){const row=rows.find(r=>r.id===selected.id),cache=caches.get(selected.id),bound=ctx.bindings.get(selected.id)??[];
   const age=cache?Date.now()-Date.parse(cache.checkedAt):NaN;
-  if(!row||row.updatedAt!==selected.expectedUpdatedAt||!cache||cache.error||cache.binding!==hash(bound)||!Number.isFinite(age)||age<0||age>8*60000)throw Error('商品・出品状態・価格が変わりました。再読み込みしてください。');
-  const plan=planMarkdownRow(row,selected.yahooPrice);if(!plan.valid)throw Error(plan.reason);
+  if(!row||row.updatedAt!==selected.expectedUpdatedAt||!cache||cache.error||cache.binding!==hash(bound)||Date.parse(cache.checkedAt)<Date.parse(selected.expectedUpdatedAt)||!Number.isFinite(age)||age<0||age>8*60000)throw new MarkdownRequestRejected('商品・出品状態・価格が変わりました。再読み込みしてください。');
+  const plan=planMarkdownRow(row,selected.yahooPrice);if(!plan.valid)throw new MarkdownRequestRejected(plan.reason);
   plans.push({id:selected.id,name:row.name,channels:plan.channels.map(p=>({channel:p.channel,currentPrice:p.currentPrice,newPrice:row.channels[p.channel].active?p.newPrice:null,status:row.channels[p.channel].active?'queued':'skipped'}))});observations[selected.id]=cache.observations;bindings[selected.id]=bound;
  }
  const now=new Date().toISOString(),job:MarkdownJob={id,status:'queued',createdAt:now,updatedAt:now,items:plans};
  const record:StoredJob={id,state:'MARKDOWN_ACTIVE',actor,fingerprint,revision:0,request,job,observations,bindings,econveni:{}};
  try{await db.send(new TransactWriteCommand({TransactItems:[{Put:{TableName:queueTable(),Item:record,ConditionExpression:'attribute_not_exists(id)'}},{Update:{TableName:table,Key:{pk:'ECONVENI#MARKDOWN_OWNER#'+actor},UpdateExpression:'SET jobIds=list_append(if_not_exists(jobIds,:empty),:ids)',ExpressionAttributeValues:{':empty':[],':ids':[id]}}}]}));}
  catch{const saved=await getJob(id);if(saved?.actor===actor&&saved.fingerprint===fingerprint)return saved.job;throw Error('受付結果を確認できません。同じ受付番号で再確認してください。');}
- await wakeMarkdown();return job;
+ return job;
 }
 async function authorized(actor:string){const client=new CognitoIdentityProviderClient({region:process.env.AWS_REGION||'us-west-2'}),input={UserPoolId:process.env.USER_POOL_ID,Username:actor};const [u,g]=await Promise.all([client.send(new AdminGetUserCommand(input)),client.send(new AdminListGroupsForUserCommand(input))]);return u.Enabled===true&&!!g.Groups?.some(x=>['ADMIN','EDITOR'].includes(x.GroupName??''));}
 async function persist(record:StoredJob){
@@ -127,12 +123,13 @@ async function processRecord(record:StoredJob,deadline:number){
   const b=record.bindings[row.id].find(v=>v.channel===result.channel),before=record.observations[row.id][result.channel];if(!b||!before||result.newPrice===null){result.status='failed';result.message='確認した出品情報がありません。';await persist(record);continue;}
   const syncKey=row.id+'#'+result.channel;record.econveni??={};
   if(result.status==='running'){
-   try{const after=await observe(result.channel,row.id,b.listingId);result.status=after.price===result.newPrice&&after.fingerprint===before.fingerprint?'succeeded':'unknown';}catch{result.status='unknown';}result.message=result.status==='unknown'?'前回の送信結果を確定できません。再送せず販売先を確認してください。':undefined;
+   try{const after=await observe(result.channel,row.id,b.listingId,{actor:record.actor,price:result.newPrice,fingerprint:before.fingerprint});result.status=after.price===result.newPrice&&after.fingerprint===before.fingerprint?'succeeded':'unknown';}catch{result.status='unknown';}result.message=result.status==='unknown'?'前回の送信結果を確定できません。再送せず販売先を確認してください。':undefined;
   }else{
-   try{const sync=await prepareEconveniSync(row.id,b,result.newPrice);record.econveni[syncKey]=sync;const outcome=await execute(result.channel,before,result.newPrice,async()=>{
+   try{const sync=await prepareEconveniSync(row.id,b,result.newPrice);record.econveni[syncKey]=sync;const outcome=await execute(result.channel,before,result.newPrice,async reserveWith=>{
     const checks=await verifyBeforeSend(record,row.id,b);result.status='running';record.job.updatedAt=new Date().toISOString();
-    await db.send(new TransactWriteCommand({TransactItems:[{Put:{TableName:queueTable(),Item:{...record,revision:record.revision+1},ConditionExpression:'revision=:r',ExpressionAttributeValues:{':r':record.revision}}},...([targetKey(b),sharedTargetKey(b)].map(key=>({Put:{TableName:table,Item:{...key,jobId:record.id,active:true},ConditionExpression:'attribute_not_exists(active) OR active=:no',ExpressionAttributeValues:{':no':false}}}))),...checks]}));record.revision++;
-   });result.status=outcome.status;result.message=outcome.message;}catch(e){result.status=(result.status as string)==='running'?'unknown':'failed';result.message=safeError(e);}
+    const writes=[{Put:{TableName:queueTable(),Item:{...record,revision:record.revision+1},ConditionExpression:'revision=:r',ExpressionAttributeValues:{':r':record.revision}}},...([targetKey(b),sharedTargetKey(b)].map(key=>({Put:{TableName:table,Item:{...key,jobId:record.id,active:true},ConditionExpression:'attribute_not_exists(active) OR active=:no',ExpressionAttributeValues:{':no':false}}}))),...checks];
+    if(reserveWith)await reserveWith(writes);else await db.send(new TransactWriteCommand({TransactItems:writes}));record.revision++;
+   },record.actor,record.id);result.status=outcome.status;result.message=outcome.message;}catch(e){if(['WAIT_INTERVAL','BUSY'].includes((e as {code?:string}).code??'')){result.status='queued';result.message='販売先の送信間隔または別操作の終了を待っています。';await persist(record);return;}result.status=(result.status as string)==='running'?'unknown':'failed';result.message=safeError(e);}
   }
   if(result.status==='succeeded'){
    const step=record.econveni[syncKey];if(!step){result.status='unknown';result.message='eコンビニ価格の送信記録がありません。';}
@@ -156,7 +153,7 @@ export async function processMarkdownQueue(deadline=Date.now()+35000){
  const cursor=(await db.send(new GetCommand({TableName:queueTable(),Key:{id:'MARKDOWN_READ_CURSOR'},ConsistentRead:true}))).Item;
  const readers=await db.send(new QueryCommand({TableName:queueTable(),IndexName:'ByState',KeyConditionExpression:'#s=:s',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':s':'MARKDOWN_READ_ACTIVE'},Limit:30,ExclusiveStartKey:cursor?.cursor}));
  const ctx=await markdownBindingContext();
- for(let offset=0;offset<(readers.Items?.length??0)&&Date.now()<deadline;offset+=3)await Promise.all((readers.Items??[]).slice(offset,offset+3).map(async indexed=>{
+ for(let offset=0;offset<(readers.Items?.length??0)&&Date.now()<deadline;offset++)await Promise.all((readers.Items??[]).slice(offset,offset+1).map(async indexed=>{
   const reader=(await db.send(new GetCommand({TableName:queueTable(),Key:{id:indexed.id},ConsistentRead:true}))).Item as ReadJob|undefined;if(!reader||reader.state!=='MARKDOWN_READ_ACTIVE')return;
   const observations:PriceCache['observations']={};let error:string|undefined;
   try{if(hash(ctx.bindings.get(reader.inventoryId)??[])!==reader.fingerprint)throw Error('紐付けが更新されました。');for(const b of reader.bindings)observations[b.channel]=await observe(b.channel,reader.inventoryId,b.listingId);}catch(e){error=safeError(e);}

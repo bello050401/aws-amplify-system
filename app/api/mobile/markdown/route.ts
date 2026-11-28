@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';
 import {requireMobileFeature} from '@/lib/mobile/session';
 import {loadMarkdown,validMarkdownRequest} from '@/lib/listing/markdownServer';
-import {enqueueMarkdown,markdownJobForActor,markdownJobsForActor} from '@/lib/listing/markdownQueue';
+import {enqueueMarkdown,markdownJobForActor,markdownJobsForActor,MarkdownRequestRejected} from '@/lib/listing/markdownQueue';
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store',Vary:'Cookie'};
 const writesEnabled=()=>process.env.BELLO_MOBILE_WRITES_ENABLED==='true';
@@ -27,5 +27,5 @@ export async function POST(request:Request){
  }catch{return NextResponse.json({error:'入力内容を確認してください。'},{status:422,headers});}
  if(!validMarkdownRequest(body))return NextResponse.json({error:'一度に50件まで選択してください。'},{status:422,headers});
  try{return NextResponse.json(await enqueueMarkdown(session.owner,body,(await loadMarkdown(session.role)).items),{headers});}
- catch(error){return NextResponse.json({error:error instanceof Error?error.message:'保存できませんでした。'},{status:503,headers});}
+ catch(error){return NextResponse.json({error:error instanceof Error?error.message:'保存できませんでした。'},{status:error instanceof MarkdownRequestRejected?422:503,headers});}
 }

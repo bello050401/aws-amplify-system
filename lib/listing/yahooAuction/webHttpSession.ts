@@ -445,13 +445,13 @@ export class YahooWebSession {
     try{
       const prepared=await this.preparePriceOnlyEdit(approval.auctionId,approval.oldPrice,approval.newPrice);
       if(prepared.view.title!==approval.title||prepared.view.sourceFingerprint!==approval.sourceFingerprint)return {ok:false as const,code:'SOURCE_CHANGED'};
-      const fresh=await this.inspectListing(approval.auctionId);
-      if(!fresh.ok||!canCancelWithoutBids(fresh.value)||fresh.value.priceYen!==approval.oldPrice||fresh.value.title!==approval.title||fresh.value.quantity!==1)return {ok:false as const,code:'BIDS_OR_STATE_CHANGED'};
+      const fresh=await this.inspectPriceOnlyState(approval.auctionId);
+      if(!fresh.ok||!canCancelWithoutBids(fresh.value)||fresh.value.priceYen!==approval.oldPrice||fresh.value.title!==approval.title||fresh.value.quantity!==1||fresh.value.sourceFingerprint!==approval.sourceFingerprint)return {ok:false as const,code:'BIDS_OR_STATE_CHANGED'};
       // Reserve before any final submission, including a response lost to timeout.
       await beforeSend();this.#priceEditAttempted=true;
       try{const r=await this.#fetch(PUBLICATION_URL,{method:'POST',body:prepared.body,headers:{Cookie:this.#cookie,Origin:ORIGIN,Referer:ORIGIN+PREVIEW_PATH,Accept:'text/html'},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(20000)});await r.body?.cancel().catch(()=>{});}catch{/* Exact-ID readback only; no resend. */}
-      const after=await this.inspectListing(approval.auctionId);
-      return after.ok&&after.value.priceYen===approval.newPrice&&after.value.title===approval.title&&after.value.quantity===1&&after.value.status==='open'
+      const after=await this.inspectPriceOnlyState(approval.auctionId);
+      return after.ok&&after.value.priceYen===approval.newPrice&&after.value.title===approval.title&&after.value.quantity===1&&after.value.status==='open'&&after.value.sourceFingerprint===approval.sourceFingerprint
        ?{ok:true as const,value:after.value}:{ok:false as const,code:'PRICE_UPDATE_RESULT_UNKNOWN'};
     }catch(e){return {ok:false as const,code:e instanceof Error?e.message:'READ_UNAVAILABLE'};}
   }

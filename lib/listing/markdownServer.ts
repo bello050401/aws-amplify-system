@@ -2,7 +2,8 @@ import 'server-only';
 import {loadWholesale} from './wholesaleServer';
 import type {InventoryRole} from '@/lib/amplify/requireInventoryUser';
 import {MARKDOWN_CHANNELS,type MarkdownData,type MarkdownQueueRequest} from './markdown';
-import {markdownBindingContext,readMarkdownPriceCaches,requestMarkdownPriceRead,wakeMarkdown,markdownBindingFingerprint,readMarkdownBusyInventory} from './markdownQueue';
+import {markdownBindingContext,readMarkdownPriceCaches,requestMarkdownPriceRead,markdownBindingFingerprint,readMarkdownBusyInventory} from './markdownQueue';
+import {wakeMarkdown} from './markdownWake';
 
 export function validMarkdownRequest(value:unknown):value is MarkdownQueueRequest{
  if(!value||typeof value!=='object')return false;const r=value as MarkdownQueueRequest;
@@ -18,7 +19,7 @@ export async function loadMarkdown(role:InventoryRole):Promise<MarkdownData>{
  const stale=!manual.snapshot||!Number.isFinite(Date.parse(manual.snapshot.checkedAt))||Date.parse(manual.snapshot.checkedAt)>Date.now()+1000||Date.now()-Date.parse(manual.snapshot.checkedAt)>30*60000;
  const reads:Promise<void>[]=[];
  const items=wholesale.items.map(row=>{
-  const bindings=ctx.bindings.get(row.id)??[],cache=caches.get(row.id),age=cache?Date.now()-Date.parse(cache.checkedAt):NaN,fresh=cache&&cache.binding===markdownBindingFingerprint(bindings)&&age>=0&&age<8*60000;
+  const bindings=ctx.bindings.get(row.id)??[],cache=caches.get(row.id),age=cache?Date.now()-Date.parse(cache.checkedAt):NaN,fresh=cache&&!cache.error&&cache.binding===markdownBindingFingerprint(bindings)&&Date.parse(cache.checkedAt)>=Date.parse(row.updatedAt)&&age>=0&&age<8*60000;
   if(!stale&&!fresh&&bindings.some(b=>b.channel==='YAHOO')){pending++;reads.push(requestMarkdownPriceRead(row.id,bindings));}
   const channels=Object.fromEntries(MARKDOWN_CHANNELS.map(channel=>{
    const matching=bindings.filter(p=>p.channel===channel),observed=fresh?cache?.observations[channel]:undefined;

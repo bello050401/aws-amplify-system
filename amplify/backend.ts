@@ -374,7 +374,7 @@ if (process.env.AWS_APP_ID === "d4hkkg7dty2du" &&
     roles:[Role.fromRoleArn(saleYahooReadStack,'SaleWorkerRole',saleAutomation.role!.roleArn)],
     statements:[new PolicyStatement({
       actions:['dynamodb:GetItem','dynamodb:ConditionCheckItem'],resources:[yahooState.tableArn],
-    })],
+    }),new PolicyStatement({actions:['dynamodb:UpdateItem'],resources:[yahooState.tableArn],conditions:{'ForAllValues:StringEquals':{'dynamodb:LeadingKeys':['ACCOUNT']}}}),new PolicyStatement({actions:['dynamodb:PutItem'],resources:[yahooState.tableArn],conditions:{'ForAllValues:StringLike':{'dynamodb:LeadingKeys':['MARKDOWN_PRICE#*']}}})],
   });
   // END sale Yahoo state read policy.
   backend.addOutput({custom:{yahooHttps:{region:yahooStack.region,secretArn:yahooSession.secretArn,stateTable:yahooState.tableName}}});

@@ -1,8 +1,8 @@
 import 'server-only';
 import {randomUUID} from 'node:crypto';
 import {DynamoDBClient} from '@aws-sdk/client-dynamodb';
-import {DynamoDBDocumentClient,GetCommand,UpdateCommand,TransactWriteCommand} from '@aws-sdk/lib-dynamodb';
-import {yahooRuntimeConfig} from './webHttpRuntime';
+import {DynamoDBDocumentClient,GetCommand,UpdateCommand,TransactWriteCommand,type TransactWriteCommandInput} from '@aws-sdk/lib-dynamodb';
+import {yahooRuntimeConfig} from '@/lib/listing/yahooAuction/webHttpRuntime';
 import type {YahooAuctionSaved} from './preparation';
 import type {YahooUploadedImage} from './webHttpSession';
 import type {YahooListingResult} from './listingResult';
@@ -74,5 +74,14 @@ export class YahooWorkflowStore {
       // Even if committed, caller must NOT send on an uncertain reservation.
       throw new WorkflowFailure('STATE_UNAVAILABLE');
     }
+  }
+  /** Price-only receipt shares the existing Yahoo account lease and 30s interval. */
+  async reserveMarkdownPrice(receipt:{jobId:string;listingId:string;oldPrice:number;newPrice:number;sourceFingerprint:string},checks:NonNullable<TransactWriteCommandInput['TransactItems']>){
+    if(!/^markdown_[-a-zA-Z0-9_]{8,100}$/.test(receipt.jobId))throw new WorkflowFailure('INVALID_TRANSITION');
+    const now=Date.now(),account=await this.account(),waitUntil=(account.lastSentAt??0)+SEND_INTERVAL_MS;if(waitUntil>now)throw new WorkflowFailure('WAIT_INTERVAL',waitUntil);
+    try{await this.ddb.send(new TransactWriteCommand({ClientRequestToken:randomUUID(),TransactItems:[
+      {Update:{TableName:this.table,Key:{pk:'ACCOUNT'},UpdateExpression:'SET lastSentAt=:now',ConditionExpression:'#owner=:owner AND leaseUntil>:now AND (attribute_not_exists(lastSentAt) OR lastSentAt<=:cutoff)',ExpressionAttributeNames:{'#owner':'owner'},ExpressionAttributeValues:{':owner':this.owner,':now':now,':cutoff':now-SEND_INTERVAL_MS}}},
+      {Put:{TableName:this.table,Item:{pk:'MARKDOWN_PRICE#'+this.pk.slice('INVENTORY#'.length)+'#'+receipt.jobId,...receipt,createdAt:new Date(now).toISOString()},ConditionExpression:'attribute_not_exists(pk)'}},...checks
+    ]}));}catch{throw new WorkflowFailure('STATE_UNAVAILABLE');}
   }
 }

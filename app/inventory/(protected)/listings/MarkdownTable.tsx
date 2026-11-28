@@ -82,7 +82,7 @@ export function MarkdownTable({ initialData, loadData, plan, submitData, getJob,
     const next = existing ?? { mutationId: crypto.randomUUID(), termsAccepted:true as const, snapshotVersion: data.snapshotVersion, items: plans.map(item => ({ id: item.row.id, expectedUpdatedAt: item.row.updatedAt, yahooPrice: item.price! })) };
     setRequest(next); setConfirming(false); setBusy(true); flight.current = true; setMessage("");
     try { const result = await submitData(next); setJobId(result.jobId); setRequest(null); setJob({ id: result.jobId, status: "queued", terminal: false, items: next.items.map(item => ({ id: item.id, channels: data.items.find(row => row.id === item.id)!.channels.map(channel => ({ channel: channel.channel, label: channel.label, status: "queued" })) })) }); }
-    catch { setMessage("受付結果を確認できませんでした。結果は未確認です。同じ受付番号で照合してください。"); }
+    catch(error) {if((error as {rejected?:boolean})?.rejected){setRequest(null);setConfirming(false);setTermsAccepted(false);setMessage(error instanceof Error?error.message:'受け付けられませんでした。最新情報を再読み込みしてください。');}else setMessage("受付結果を確認できませんでした。結果は未確認です。同じ受付番号で照合してください。"); }
     finally { flight.current = false; setBusy(false); }
   }
   function applyDiscount() {
