@@ -142,3 +142,14 @@ test('response matching preserves unavailable states and rejects a substituted c
   assert.deepEqual(matchingAnalysisResult({target:'inventory',generation:currentAsOf},result),{status:'expired'});
   for (const status of ['missing','expired','error'] as const) assert.deepEqual(matchingAnalysisResult({target:'inventory'},{status}),{status});
 });
+
+test('old inventory history stays readable as old basis, current requires v3 and sales stays valid',async()=>{
+ const old=capture('2026-11-12T03:00:00.000Z');old.inventoryValue.version=2;
+ old.inventoryValue.groups=old.inventoryValue.groups.filter(group=>!['hold','coordination','other'].includes(group.key));
+ const fixture=historicalDb([old]);const daily=fixture.records.get(dailyKey(old.metadata.coverageEnd))!;
+ fixture.records.set('current',daily);
+ const historical=await fixture.reader.summary({target:'inventory',daily:old.metadata.coverageEnd});assert.equal(historical.status,'ok');
+ if(historical.status==='ok')assert.equal(historical.inventoryValue.version,2);
+ assert.equal((await fixture.reader.summary({target:'inventory'})).status,'missing');
+ assert.equal((await fixture.reader.summary({target:'sales'})).status,'ok');
+});

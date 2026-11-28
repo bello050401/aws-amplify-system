@@ -9,7 +9,7 @@ import type { AnalysisBuild } from '../inventory/analysis/types';
 
 const asOf = '2026-11-23T00:00:00.000Z';
 function build(): AnalysisBuild {
-  return {metadata:{version:1,generation:asOf,asOf,timezone:'Asia/Tokyo',scopeId:'synthetic',amountBasis:'synthetic',metadataVersions:{},coverageStart:'2026-11-01',coverageEnd:'2026-11-23',accuracy:'captured-current-source',sourceRecordCount:0,unlocatedAcquisitionRecords:0,inventorySkuVersion:1},inventoryValue:{version:2,asOf,total:0,quantity:0,count:0,groups:[],other:[],issues:[],issueCount:0,excluded:[],unpricedCount:0},categories:[],inventory:[],sales:[],acquisitions:[],retailReference:[],referenceExclusions:{unknownChannel:0,unknownCost:0,unverifiedOrigin:0,excluded:0,salesAmount:0}} as unknown as AnalysisBuild;
+  return {metadata:{version:1,generation:asOf,asOf,timezone:'Asia/Tokyo',scopeId:'synthetic',amountBasis:'synthetic',metadataVersions:{},coverageStart:'2026-11-01',coverageEnd:'2026-11-23',accuracy:'captured-current-source',sourceRecordCount:0,unlocatedAcquisitionRecords:0,inventorySkuVersion:1},inventoryValue:{version:3,asOf,total:0,quantity:0,count:0,groups:[],other:[],issues:[],issueCount:0,excluded:[],unpricedCount:0},categories:[],inventory:[],sales:[],acquisitions:[],retailReference:[],referenceExclusions:{unknownChannel:0,unknownCost:0,unverifiedOrigin:0,excluded:0,salesAmount:0}} as unknown as AnalysisBuild;
 }
 function setup() {
   const checks: string[] = [], failures: string[] = [];

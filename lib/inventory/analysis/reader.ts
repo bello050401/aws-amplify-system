@@ -1,3 +1,4 @@
+import {INVENTORY_VALUE_VERSION} from '../inventoryValue';
 import { BatchGetCommand, GetCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { dateOnly, jstDay, shiftDay } from './period';
 import { ANALYSIS_RETAIN_DAILY, ANALYSIS_RETAIN_GENERATIONS, ANALYSIS_TARGETS, dailyKey, generationKey, isAnalysisGeneration, parseAnalysisManifest, parseAnalysisShard, shardKey } from './publicationFormat';
@@ -138,6 +139,8 @@ export async function loadAnalysis(db: Db, table: string, request: AnalysisReque
     }
     if (!isAnalysisGeneration(pointer.generation)) return { status: 'error' };
     const manifest = parseAnalysisManifest(pointer.analysisManifestJson, pointer.generation);
+    // Different inventory bases cannot be compared. Other targets retain their original publications.
+    if(request.target==='inventory'&&!request.daily&&manifest.header.inventoryValue.version!==INVENTORY_VALUE_VERSION)return {status:'missing'};
     if(manifest.header.metadata.accuracy==='reference-reconstructed'&&request.target!=='inventory')return {status:'missing'};
     if (request.daily && manifest.header.metadata.coverageEnd !== request.daily) return { status: 'error' };
     const descriptors = manifest.targets[request.target];

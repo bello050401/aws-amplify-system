@@ -177,7 +177,7 @@ export function stockView(rows:ProductFact[]=stock, month?:string):InventoryValu
     const subtotal = totals(items);
     return {...group,amount:subtotal.amount,quantity:subtotal.quantity,count:subtotal.records};
   });
-  return {version:2,asOf,total:summary.amount,quantity:summary.quantity,count:summary.records,groups,other:[],issues:[],issueCount:0,
+  return {version:3,asOf,total:summary.amount,quantity:summary.quantity,count:summary.records,groups,other:[],issues:[],issueCount:0,
     excluded:[],unpricedCount:summary.unknown.cost,month};
 }
 function periodFor(target:Target,request:AnalysisRequest):AnalysisResponse['period'] {

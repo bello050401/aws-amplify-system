@@ -1,13 +1,16 @@
 import { inventoryCategoryIds } from './categories';
 
 /** Purchase price is the stored unit acquisition cost (imported freight is already included). */
-export const INVENTORY_VALUE_VERSION = 2;
+export const INVENTORY_VALUE_VERSION = 3;
 export const VALUE_GROUPS = [
   { key: 'repair', label: '補修待ち', color: '#b78243' },
   { key: 'photo', label: '撮影待ち', color: '#7889ae' },
   { key: 'listing', label: '出品待ち', color: '#58a49b' },
-  { key: 'selling', label: '出品中', color: '#264e47' },
+  { key: 'selling', label: '販売中', color: '#264e47' },
+  { key: 'hold', label: '保留', color: '#c58c86' },
+  { key: 'coordination', label: 'コーディネート用', color: '#678eb0' },
   { key: 'wholesale', label: '業者間', color: '#9b8ba5' },
+  { key: 'other', label: 'その他', color: '#929b94' },
 ] as const;
 export interface ValueSource {
   id: string; sku?: string | null; name?: string | null;
@@ -18,7 +21,7 @@ export interface ValueSource {
 export interface ValueIssue { id: string; sku: string; name: string; reason: string }
 export interface ValueGroup { key: string; label: string; color: string; amount: number; quantity: number; count: number }
 export interface InventoryValue {
-  version: 2; asOf: string; total: number; quantity: number; count: number;
+  version: 2 | 3; asOf: string; total: number; quantity: number; count: number;
   groups: ValueGroup[]; other: { label: string; amount: number; quantity: number; count: number }[];
   issues: ValueIssue[]; issueCount: number; excluded: { label: string; amount: number; count: number }[];
   unpricedCount: number;
@@ -26,23 +29,22 @@ export interface InventoryValue {
 }
 export type InventoryValueView = { status: 'ok'; value: InventoryValue } | { status: 'missing' | 'error' };
 
-const soldCategories = new Set(['売り切れ', '発送完了', '出荷指示済', '出荷指示済み', '発送済み']);
-const nonStockCategories = new Set(['事務所備品', '破棄', '廃棄', '無償提供']);
-const pendingCategories = new Set(['入金待ち', '未入金', '売り切れ 未入金']);
+// Exact workflow labels used by existing inventory/sales workflows. No substring matching.
+const excludedCategories = new Set(['破棄','廃棄','発送完了','発送済み','売り切れ','入金待ち','未入金','売り切れ 未入金','出荷指示済','出荷指示済み','無償提供']);
 const groupAliases:Record<string,string>={
-  '補修待ち':'repair','保留':'repair','撮影待ち':'photo','出品待ち':'listing','五十嵐さん':'listing',
-  '販売中':'selling','出品中':'selling','複数在庫未出品':'selling','業者間':'wholesale',
+  '補修待ち':'repair','保留':'hold','コーディネート用':'coordination','撮影待ち':'photo','出品待ち':'listing','五十嵐さん':'listing',
+  '販売中':'selling','出品中':'selling','複数在庫 未出品':'selling','複数在庫未出品':'selling','業者間':'wholesale',
 };
-const keyForLabel=(name:string)=>groupAliases[name.replace(/\s/g,'')];
+const keyForLabel=(name:string)=>groupAliases[name];
+const groupPriority=['wholesale','coordination','hold','repair','photo','listing','selling'];
 
 /** The only workflow eligibility/cost selector; analysis must use this exact contract. */
 export function selectInventoryValueRow(row: ValueSource, masters: ReadonlyMap<string,string>) {
   const labels = inventoryCategoryIds(row).map(id=>masters.get(id)??'不明なカテゴリ');
   const mappedKeys=[...new Set(labels.map(keyForLabel).filter(Boolean))];
-  const groupKey=mappedKeys.includes('wholesale')?'wholesale':VALUE_GROUPS.find(g=>mappedKeys.includes(g.key))?.key;
-  const excludedLabel = labels.find(l=>nonStockCategories.has(l)) ??
-    (labels.some(l=>pendingCategories.has(l))?'入金待ち':row.saleEndDate ? '販売終了日あり' : labels.find(l=>soldCategories.has(l))) ??
-    (!groupKey?'集計区分なし':undefined);
+  // Special purpose labels take precedence; each inventory record contributes once.
+  const groupKey=groupPriority.find(key=>mappedKeys.includes(key))??'other';
+  const excludedLabel = labels.find(label=>excludedCategories.has(label));
   const quantity=row.quantity??0;
   const validQuantity=Number.isSafeInteger(quantity)&&quantity>=0;
   const validPrice=Number.isSafeInteger(row.purchasePrice)&&row.purchasePrice!>=0;
@@ -80,18 +82,19 @@ export function buildInventoryValue(rows: readonly ValueSource[], categories: re
   }
   const total=groups.reduce((s,g)=>s+g.amount,0);
   if (!Number.isSafeInteger(total)) throw new Error('在庫金額が計算上限を超えています');
-  return {version:2,asOf,total,quantity:groups.reduce((s,g)=>s+g.quantity,0),count:groups.reduce((s,g)=>s+g.count,0),groups,other:[],issues,issueCount,excluded:[...excluded.values()],unpricedCount};
+  return {version:INVENTORY_VALUE_VERSION,asOf,total,quantity:groups.reduce((s,g)=>s+g.quantity,0),count:groups.reduce((s,g)=>s+g.count,0),groups,other:[],issues,issueCount,excluded:[...excluded.values()],unpricedCount};
 }
 
 /** Fail closed for malformed or old snapshots; never turn a failed calculation into ¥0. */
-export function parseInventoryValue(json: string): InventoryValue {
+export function parseInventoryValue(json: string, allowLegacy = false): InventoryValue {
   const v=JSON.parse(json) as InventoryValue;
   const integer=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
-  if(v.version!==INVENTORY_VALUE_VERSION||!Number.isFinite(Date.parse(v.asOf))||!integer(v.total)||!integer(v.quantity)||!integer(v.count)||!integer(v.unpricedCount)||!integer(v.issueCount)||
-    !Array.isArray(v.groups)||v.groups.length!==VALUE_GROUPS.length||v.groups.some((g,i)=>g.key!==VALUE_GROUPS[i].key||!integer(g.amount)||!integer(g.quantity)||!integer(g.count))||
+  const definitions = allowLegacy && v?.version===2 ? VALUE_GROUPS.filter(g=>!['hold','coordination','other'].includes(g.key)) : VALUE_GROUPS;
+  if((v.version!==INVENTORY_VALUE_VERSION&&!(allowLegacy&&v.version===2))||!Number.isFinite(Date.parse(v.asOf))||!integer(v.total)||!integer(v.quantity)||!integer(v.count)||!integer(v.unpricedCount)||!integer(v.issueCount)||
+    !Array.isArray(v.groups)||v.groups.length!==definitions.length||v.groups.some((g,i)=>g.key!==definitions[i].key||!integer(g.amount)||!integer(g.quantity)||!integer(g.count))||
     v.groups.reduce((s,g)=>s+g.amount,0)!==v.total||v.groups.reduce((s,g)=>s+g.quantity,0)!==v.quantity||v.groups.reduce((s,g)=>s+g.count,0)!==v.count||
     !Array.isArray(v.issues)||!Array.isArray(v.other)||!Array.isArray(v.excluded)) throw new Error('在庫集計を確認できません');
-  return {...v,groups:v.groups.map((g,i)=>({...g,label:VALUE_GROUPS[i].label,color:VALUE_GROUPS[i].color}))};
+  return {...v,groups:v.groups.map((g,i)=>({...g,label:definitions[i].label,color:definitions[i].color}))};
 }
 
 export function donutSegments(groups: readonly ValueGroup[],metric:'amount'|'quantity'='amount') {

@@ -75,7 +75,7 @@ export function parseAnalysisManifest(json: unknown, generation: string): Analys
       meta.coverageEnd !== jstDay(generation) || dateOnly(meta.coverageStart) > meta.coverageEnd ||
       meta.timezone !== 'Asia/Tokyo' || !Array.isArray(manifest.header.categories) || manifest.header.categories.length > 100 ||
       !manifest.header.referenceExclusions || manifest.header.inventoryValue?.asOf !== generation) throw new Error('ANALYSIS_MANIFEST_INVALID');
-  parseInventoryValue(JSON.stringify(manifest.header.inventoryValue));
+  parseInventoryValue(JSON.stringify(manifest.header.inventoryValue), true);
   if(meta.accuracy!=='captured-current-source'&&meta.accuracy!=='reference-reconstructed')throw new Error('ANALYSIS_MANIFEST_INVALID');
   if(meta.accuracy==='reference-reconstructed'){
     const h=meta.inventoryHistory,integer=(n:unknown)=>Number.isSafeInteger(n)&&Number(n)>=0;

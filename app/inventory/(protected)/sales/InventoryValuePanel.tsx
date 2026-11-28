@@ -53,6 +53,7 @@ export function InventoryValueReport({view,analysis}:{view:InventoryValueView;an
         <p className="mt-2 text-sm text-slate-600">登録済みの購入単価をもとに集計した在庫原価です。</p></div>
       <p className="text-right text-xs leading-6 text-slate-500">{formatJstDateTime(v.asOf)} 時点<br/>{v.month?'月末の記録':'12時間ごとに自動集計'}</p>
     </div>
+    {v.version===2&&<p role="status" className="text-sm text-amber-800">旧基準で保存された在庫金額です。現在の対象範囲とは異なるため、そのまま比較できません。</p>}
     {analysis}
     <Breakdown value={v} metric="amount"/>
     <details className="text-sm text-slate-600">
