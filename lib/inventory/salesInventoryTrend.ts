@@ -1,5 +1,6 @@
 import type { InventoryValueView } from './inventoryValue';
 import type { SalesTrendPoint } from './salesViewTypes';
+import { salesReportInventoryActual } from './salesReportInventoryActuals';
 
 const jstMonth = (date: Date) => new Date(date.getTime() + 9 * 3600_000).toISOString().slice(0, 7);
 /** Existing immutable month-end values; only the actual current month may use current. */
@@ -9,6 +10,10 @@ export async function inventoryTrendValue(month: string, load: (month?: string) 
   const current = month === currentMonth;
   try {
     const view = await load(current ? undefined : month);
+    if (view.status === 'missing' && !current) {
+      const actual = salesReportInventoryActual(month);
+      if (actual) return actual;
+    }
     if (view.status !== 'ok') return { status: view.status };
     const { value } = view;
     const asOf = new Date(value.asOf);
