@@ -7,14 +7,14 @@ import {monthEndBoundary,lastClosedInventoryMonth} from './inventoryValueCalenda
 export async function loadInventoryValue(month?:string): Promise<InventoryValueView> {
   try {
     if(month){monthEndBoundary(month);if(month>lastClosedInventoryMonth())return {status:'missing'};}
-    let legacy=false;
+    let legacy=Boolean(month);
     let {data,errors}=await serverDataClient.models.SalesAggregateSnapshot.get(
-      {id:month?`inventory:${month}:v3`:'current'}, {...inventoryAuthMode,selectionSet:['inventoryValueJson']},
+      {id:month?`inventory:${month}:v2`:'current'}, {...inventoryAuthMode,selectionSet:['inventoryValueJson']},
     );
-    // Closed v2 records remain readable on their original basis; never overwrite or relabel them.
+    // Preserve already confirmed months first, even when a newer-basis snapshot also exists.
     if(month&&!errors?.length&&!data?.inventoryValueJson){
-      legacy=true;
-      ({data,errors}=await serverDataClient.models.SalesAggregateSnapshot.get({id:`inventory:${month}:v2`},{...inventoryAuthMode,selectionSet:['inventoryValueJson']}));
+      legacy=false;
+      ({data,errors}=await serverDataClient.models.SalesAggregateSnapshot.get({id:`inventory:${month}:v3`},{...inventoryAuthMode,selectionSet:['inventoryValueJson']}));
     }
     if(errors?.length) return {status:'error'};
     if(!data?.inventoryValueJson) return {status:'missing'};

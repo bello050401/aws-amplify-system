@@ -6,7 +6,8 @@ import {reconstructMonthEnd,monthEndBoundary,type InventoryWindow} from './inven
 export async function ensureInventoryMonth(db:DynamoDBDocumentClient,month:string,links:Map<string,{id:string;sku?:string|null}>):Promise<string>{
   const table=process.env.SALES_AGGREGATE_SNAPSHOT_TABLE_NAME,bucket=process.env.INVENTORY_ARCHIVE_BUCKET,transition=process.env.ZAICO_TRANSITION_TABLE_NAME;
   if(!table||!bucket||!transition)return 'not-configured';
-  // User-approved grouping revision: retain prior records; reconstruct the same raw historical records separately into v3.
+  // Confirmed months keep their saved basis and amount. Only previously unrecorded months use v3.
+  if((await db.send(new GetCommand({TableName:table,Key:{id:`inventory:${month}:v2`},ConsistentRead:true}))).Item?.inventoryValueJson)return 'already-saved';
   const id=`inventory:${month}:v3`;
   if((await db.send(new GetCommand({TableName:table,Key:{id},ConsistentRead:true}))).Item?.inventoryValueJson)return 'already-saved';
   const control=(await db.send(new GetCommand({TableName:transition,Key:{id:'transition#control'},ConsistentRead:true}))).Item;
