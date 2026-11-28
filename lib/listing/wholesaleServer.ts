@@ -1,5 +1,14 @@
 import 'server-only';
-import {BatchGetCommand} from '@aws-sdk/lib-dynamodb';
+import {createHash} from 'node:crypto';
+import {createStockSplitService} from '@/lib/inventory/stockSplitCore';
+import {StockSplitError} from '@/lib/inventory/stockSplitInput';
+import {copySoldOutPhotos,discardSoldOutPhotos} from '@/lib/inventory/soldOutPhotos';
+import {serverDataClient,inventoryAuthMode} from '@/lib/amplify/dataClient';
+import {parseCustomFields} from '@/lib/inventory/customFieldsCodecCore';
+import {candidateConfig} from '@/lib/saleCandidates/store';
+import {wholesaleQuantityWrites} from './wholesaleQuantityQueue';
+import {clearInventoryCountCache} from '@/lib/inventory/inventoryPage';
+import {BatchGetCommand,GetCommand} from '@aws-sdk/lib-dynamodb';
 import {inventoryDdb,inventoryTable,getInventoryRaw,persistInventoryWithCategories,type InventoryTransaction} from '@/lib/inventory/categoryPersistence';
 import {inventoryCategoryIds} from '@/lib/inventory/categories';
 import {listAllMasterEntries} from '@/lib/inventory/masters';
@@ -30,6 +39,12 @@ export async function loadWholesale(role:InventoryRole):Promise<WholesaleData>{
   }if(keys.length)throw Error('在庫情報の一部を取得できませんでした。再読み込みしてください。');
  }
  const items=stock.flatMap(s=>{const row=wholesaleRow(s,ctx.bindings.get(String(s.id))!.imageUrl,ctx.wholesaleId);return row?[row]:[];});
+ const pending=stock.flatMap(item=>{const info=parseCustomFields(item.customFields)?.__belloWholesaleSplit as {jobId?:string}|undefined;return info?.jobId?[{inventoryId:String(item.id),id:info.jobId}]:[];});
+ if(pending.length){const table=process.env.SALE_CANDIDATES_TABLE||candidateConfig().tableName;
+  for(let i=0;i<pending.length;i+=100){const batch=pending.slice(i,i+100);const response=await inventoryDdb.send(new BatchGetCommand({RequestItems:{[table]:{Keys:batch.map(p=>({id:p.id})),ConsistentRead:true,ProjectionExpression:'id,#s,reason',ExpressionAttributeNames:{'#s':'state'}}}}));
+   for(const selected of batch){const row=items.find(r=>r.id===selected.inventoryId),job=response.Responses?.[table]?.find(j=>j.id===selected.id);if(!row)continue;row.ecQuantityState=job?.state==='WHOLESALE_QUANTITY_DONE'?'DONE':job?.state==='WHOLESALE_QUANTITY_ATTENTION'?'ATTENTION':'PENDING';row.ecQuantityPending=row.ecQuantityState!=='DONE';row.ecQuantityMessage=row.ecQuantityState==='ATTENTION'?'EC数量反映を停止しています。販売先の数量と処理結果を確認してください。':row.ecQuantityState==='PENDING'?'EC数量反映は処理待ちです。再読込で結果を確認してください。':undefined;}
+  }
+ }
  const warnings:string[]=[];
  if(!ctx.wholesaleId)warnings.push('業者間カテゴリーが未設定です。設定で作成してから追加してください。');
  if(!ctx.manual.snapshot)warnings.push('eコンビニの同期情報がありません。EC出品で状態を取得してください。');
@@ -41,18 +56,27 @@ export async function loadWholesale(role:InventoryRole):Promise<WholesaleData>{
 export function validWholesaleRequest(value:unknown):value is WholesaleSaveRequest{
  if(!value||typeof value!=='object')return false;const r=value as WholesaleSaveRequest;
  return typeof r.mutationId==='string'&&/^[a-zA-Z0-9_-]{8,100}$/.test(r.mutationId)&&typeof r.snapshotVersion==='string'&&r.snapshotVersion.length>0&&r.snapshotVersion.length<100&&
- Array.isArray(r.items)&&r.items.length>0&&r.items.length<=100&&new Set(r.items.map(v=>v?.id)).size===r.items.length&&r.items.every(v=>v&&typeof v.id==='string'&&/^[a-zA-Z0-9-]{8,80}$/.test(v.id)&&typeof v.expectedUpdatedAt==='string'&&Number.isFinite(Date.parse(v.expectedUpdatedAt)));
+ Array.isArray(r.items)&&r.items.length>0&&r.items.length<=100&&new Set(r.items.map(v=>v?.id)).size===r.items.length&&r.items.every(v=>v&&typeof v.id==='string'&&/^[a-zA-Z0-9-]{8,80}$/.test(v.id)&&typeof v.expectedUpdatedAt==='string'&&Number.isFinite(Date.parse(v.expectedUpdatedAt))&&Number.isSafeInteger(v.quantity)&&v.quantity>=1&&v.quantity<=2147483647);
 }
 export async function saveWholesale(role:InventoryRole,actor:string,request:WholesaleSaveRequest):Promise<WholesaleSaveResult>{
  if(!editable(role))throw Error('編集権限がありません。');
  if(!validWholesaleRequest(request))throw Error('選択内容を確認してください。一度に100件まで追加できます。');
  const ctx=await context();if(!ctx.wholesaleId)throw Error('業者間カテゴリーを確認してください。');
  const results:WholesaleSaveResult['results']=[];
+ const split=createStockSplitService({db:inventoryDdb,table:inventoryTable,copyPhotos:copySoldOutPhotos,discardPhotos:discardSoldOutPhotos,nextSku:async()=>{const r=await serverDataClient.mutations.generateInventorySku(inventoryAuthMode);if(!r.data||r.errors?.length)throw Error('管理番号を作成できませんでした。');return r.data;}});
  for(const selected of request.items){try{
+   const digest=createHash('sha256').update(request.mutationId+':'+selected.id).digest('hex');
+   const splitMutation=[digest.slice(0,8),digest.slice(8,12),digest.slice(12,16),digest.slice(16,20),digest.slice(20,32)].join('-');
+   const splitRequest={inventoryId:selected.id,mutationId:splitMutation,expectedUpdatedAt:selected.expectedUpdatedAt,quantity:selected.quantity,damageNotes:'',barcode:'',photos:[]};
+   const prior=(await inventoryDdb.send(new GetCommand({TableName:inventoryTable('InventoryHistory'),Key:{id:'STOCK_SPLIT:'+splitMutation},ConsistentRead:true}))).Item;
+   const splitOptions={wholesaleCategoryId:ctx.wholesaleId,receiptIdentity:request.snapshotVersion};
+   if(prior){const r=await split(splitRequest,actor,splitOptions);results.push({id:selected.id,status:'saved',...r,message:`販売用${r.remainingQuantity}点・業者間用${r.splitQuantity}点に分割済みです。EC数量反映は一覧を再読込して確認してください。`});continue;}
    const current=await getInventoryRaw(selected.id);
    if(!current)throw Error('商品が見つかりません。');
    // Reconcile unknown previous outcomes before considering any second write.
    if(inventoryCategoryIds(current).includes(ctx.wholesaleId)){results.push({id:selected.id,status:'already'});continue;}
+   if((parseCustomFields(current.customFields)?.__belloWholesaleSplit as {state?:string}|undefined)?.state==='EC_QUANTITY_PENDING')throw Error('前回のEC数量反映が未完了です。結果を確認してください。');
+   if(ctx.flows.some(f=>f.inventoryId===selected.id&&(f.save.state==='PENDING'||f.save.state==='VERIFY_REQUIRED'||Object.values(f.channels).some(c=>['PENDING','VERIFY_REQUIRED'].includes(c.state)))))throw Error('前回のEC処理の結果を先に確認してください。');
    const binding=ctx.bindings.get(selected.id);
    if(!binding||!wholesaleRow(current,binding.imageUrl,ctx.wholesaleId))throw Error('出品状態または在庫が変わりました。再読み込みしてください。');
    if(ctx.manual.snapshot?.version!==request.snapshotVersion||current.updatedAt!==selected.expectedUpdatedAt)throw Error('情報が更新されています。再読み込みしてください。');
@@ -63,12 +87,17 @@ export async function saveWholesale(role:InventoryRole,actor:string,request:Whol
     if(link)checks.push({ConditionCheck:{TableName:ECONVENI_WORKFLOW_TABLE,Key:{pk:manualLinkKey(link)},ConditionExpression:'revision=:r AND productId=:p AND (attribute_not_exists(disabled) OR disabled=:no)',ExpressionAttributeValues:{':r':link.revision,':p':productId,':no':false}}});
     if(flow&&!checks.some(c=>c.ConditionCheck?.Key?.pk===flow.pk))checks.push({ConditionCheck:{TableName:ECONVENI_WORKFLOW_TABLE,Key:{pk:flow.pk},ConditionExpression:'revision=:r',ExpressionAttributeValues:{':r':flow.revision}}});
    }
+   if(!Number.isSafeInteger(current.quantity)||selected.quantity>Number(current.quantity))throw Error('業者間数量は現在の在庫数以内で入力してください。');
    const existingCategories=inventoryCategoryIds(current);
    if(current.categoryId&&existingCategories[0]!==current.categoryId)throw Error('主カテゴリーとカテゴリー一覧が一致しません。商品詳細で確認してください。');
+   if(selected.quantity<Number(current.quantity)){
+    const result=await split(splitRequest,actor,{...splitOptions,extraWrites:checks,transactionWrites:(result,source)=>wholesaleQuantityWrites({result,source,actor,mutationId:splitMutation,bindingChecks:checks,products:(ctx.manual.snapshot?.products??[]).filter(p=>binding.productIds.includes(p.productId))}),validateSource:source=>{if(!wholesaleRow(source,binding.imageUrl,ctx.wholesaleId)||source.categoryId&&inventoryCategoryIds(source)[0]!==source.categoryId)throw Error('商品が更新されています。再読み込みしてください。');}});
+    clearInventoryCountCache();results.push({id:selected.id,status:'saved',...result,message:'在庫ページを分割しました。EC側の数量は未反映です。eコンビニで販売用の残数を確認してください。'});continue;
+   }
    await persistInventoryWithCategories({id:selected.id,categoryIds:[...existingCategories,ctx.wholesaleId]},selected.expectedUpdatedAt,
     {current,history:{source:'業販カテゴリー追加',actor,operationId:request.mutationId},extraWrites:checks});
    results.push({id:selected.id,status:'saved'});
-  }catch(error){results.push({id:selected.id,status:error instanceof InventorySaveError&&error.code==='UNCONFIRMED'?'unknown':'failed',message:error instanceof Error?error.message:'保存結果を確認してください。'});}
+  }catch(error){results.push({id:selected.id,status:(error instanceof InventorySaveError||error instanceof StockSplitError)&&error.code==='UNCONFIRMED'?'unknown':'failed',message:error instanceof Error?error.message:'保存結果を確認してください。'});}
  }
  return {results};
 }

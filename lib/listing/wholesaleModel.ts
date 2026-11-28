@@ -39,5 +39,6 @@ export function wholesaleRow(item:Stock,imageUrl:string|null,wholesaleId:string|
  const days=start?Math.floor((Date.parse(today)-Date.parse(start))/86400000):null;
  return {id:String(item.id),name:String(item.name??''),displayId:String(item.displayId??item.sku??''),imageUrl,
   updatedAt:String(item.updatedAt??''),...wholesaleAmounts(item),quantity:amount(item.quantity),saleStartDate:start,
+  ecQuantityPending:object(object(item.customFields).__belloWholesaleSplit).state==='EC_QUANTITY_PENDING',
   sellingDays:days!==null&&days>=0?days:null,alreadyWholesale:!!wholesaleId&&inventoryCategoryIds(item).includes(wholesaleId)};
 }

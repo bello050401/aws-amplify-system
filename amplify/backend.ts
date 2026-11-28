@@ -333,6 +333,15 @@ if (process.env.AWS_APP_ID === "d4hkkg7dty2du" &&
       }),
     ],
   });
+  // Confirmed wholesale quantity jobs use the same exact existing session and tables.
+  new ManagedPolicy(httpStack, 'QuantityWorkerAccess', {
+    roles: [Role.fromRoleArn(httpStack, 'QuantityWorkerRole', saleAutomation.role!.roleArn)],
+    statements: [
+      new PolicyStatement({actions:['secretsmanager:GetSecretValue','secretsmanager:PutSecretValue','secretsmanager:UpdateSecretVersionStage'],resources:[session.secretArn]}),
+      new PolicyStatement({actions:['dynamodb:GetItem','dynamodb:PutItem','dynamodb:UpdateItem','dynamodb:DeleteItem','dynamodb:ConditionCheckItem'],resources:[slot.tableArn,attempt.tableArn]}),
+      new PolicyStatement({actions:['dynamodb:GetItem','dynamodb:UpdateItem'],resources:[link.tableArn]}),
+    ],
+  });
   backend.addOutput({ custom: { mercariHttps: { region: httpStack.region,
     secretArn: session.secretArn, slotTable: slot.tableName,
     attemptTable: attempt.tableName, linkTable: link.tableName } } });

@@ -496,6 +496,17 @@ export class EconveniHttpSession {
     this.writeAttempted=true;
     await this.request(form.action,'POST',body.body,body.contentType);
   }
+  /** Stock-only save. Yahoo quantity/IDs and all other saved fields are preserved. */
+  async updateWholesaleStockFields(productId:string,before:Record<string,string>,after:Record<string,string>){
+    if(this.writeAttempted||!Object.keys(after).length||Object.keys(before).sort().join()!==Object.keys(after).sort().join()||Object.keys(after).some(key=>!['base_stock','mercariShops_variants'].includes(key)))throw new EconveniHttpError('CONTRACT_CHANGED');
+    for(const [key,value] of Object.entries(after)){
+      if(key==='base_stock'&&!/^\d+$/.test(value))throw new EconveniHttpError('CONTRACT_CHANGED');
+      if(key==='mercariShops_variants'&&(!/^:\d+(?::[^:\r\n]*:)?$/.test(value)||before[key].replace(/^:\d+/,':Q')!==value.replace(/^:\d+/,':Q')))throw new EconveniHttpError('CONTRACT_CHANGED');
+    }
+    const {form,values}=await this.saleProductFields(productId);
+    if(Object.entries(before).some(([key,value])=>values[key]!==value))throw new EconveniHttpError('CONTRACT_CHANGED');
+    const body=multipartForm(formValues(form,after),[]);this.writeAttempted=true;await this.request(form.action,'POST',body.body,body.contentType);
+  }
   /** The observed per-row 消 removes only the e-conveni Yahoo ID, never the Yahoo item itself. */
   async clearSoldYahooId(productId:string,listingId:string){
     const detail=await this.saleProductFields(productId);

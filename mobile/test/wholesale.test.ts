@@ -3,7 +3,7 @@ import test from 'node:test';
 import {WholesaleController,WholesaleRejectedError,sortWholesale,wholesaleAmount,type WholesalePorts,type WholesaleData,type WholesaleRow} from '../src/domain/wholesale';
 import type {WholesaleSaveRequest} from '../../lib/listing/wholesale';
 import {wholesaleImageSource} from '../src/domain/wholesaleImage';
-const row=(i:number):WholesaleRow=>({id:`item-${i}`,name:`商品${i}`,displayId:`SKU-${i}`,imageUrl:null,updatedAt:'v1',purchaseAmount:i,shipping:0,totalCost:i,sellingDays:i,quantity:i,saleStartDate:null,alreadyWholesale:false});
+const row=(i:number):WholesaleRow=>({id:`item-${i}`,name:`商品${i}`,displayId:`SKU-${i}`,imageUrl:null,updatedAt:'v1',purchaseAmount:i,shipping:0,totalCost:i,sellingDays:i,quantity:i+1,saleStartDate:null,alreadyWholesale:false});
 const data=(count=3):WholesaleData=>({items:Array.from({length:count},(_,i)=>row(i)),canEdit:true,snapshotVersion:'snapshot',checkedAt:null,unlinkedCount:0,ambiguousCount:0,warnings:[]});
 const ports=(source:WholesaleData,save:WholesalePorts['save']):WholesalePorts=>({load:async()=>source,save,newMutationId:()=> 'mutation-one'});
 test('native authentication cookies never go to external catalogue image hosts',()=>{
@@ -33,4 +33,13 @@ test('backend unknown response remains reconcilable with original request',async
 });
 test('read-only viewers cannot select or save; reload excludes already tagged items',async()=>{
  let saves=0;const source=data();source.canEdit=false;const c=new WholesaleController(ports(source,async()=>{saves++;return {results:[]};}));await c.load();c.selectAll();c.toggle('item-0');await c.save();assert.equal(c.state.selected.length,0);assert.equal(saves,0);source.canEdit=true;await c.load();c.toggle('item-0');source.items[0].alreadyWholesale=true;await c.load();assert.equal(c.state.selected.length,0);
+});
+
+
+test('業販数量を保持して送信し、一部成功の親は残数を表示し反映待ち中は再選択を止める',async()=>{
+ let request:WholesaleSaveRequest|undefined;const source=data();source.items[0].quantity=3;
+ const c=new WholesaleController(ports(source,async r=>{request=r;return {results:[{id:'item-0',status:'saved',splitId:'child',remainingQuantity:2,updatedAt:'v2'}]};}));await c.load();c.toggle('item-0');c.setQuantity('item-0',1);await c.save();assert.equal(request!.items[0].quantity,1);assert.equal(c.state.data!.items[0].quantity,2);assert.equal(c.state.data!.items[0].alreadyWholesale,false);assert.equal(c.state.data!.items[0].ecQuantityPending,true);c.toggle('item-0');assert.equal(c.state.selected.length,0);c.selectAll();assert(!c.state.selected.includes('item-0'));
+});
+test('数量0・小数・在庫超過は送信せず、結果不明時は数量変更を止め同内容で照合',async()=>{
+ const source=data();source.items[0].quantity=3;let writes=0;const c=new WholesaleController(ports(source,async r=>{writes++;return {results:r.items.map(i=>({id:i.id,status:'unknown'}))};}));await c.load();c.toggle('item-0');for(const qty of [0,1.5,4]){c.setQuantity('item-0',qty);await c.save();}assert.equal(writes,0);c.setQuantity('item-0',1);await c.save();c.setQuantity('item-0',2);assert.equal(c.quantity('item-0'),1);
 });

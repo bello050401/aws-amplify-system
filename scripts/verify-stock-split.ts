@@ -9,7 +9,7 @@ import type {StockSplitRequest} from '../lib/inventory/stockSplitInput';
 function fixture(quantity=5) {
  const owner=randomUUID(),id=randomUUID(),time='2026-10-24T01:00:00Z';
  const source={id,sku:'QA-SOURCE',name:'元の商品',barcode:'SAME',quantity,updatedAt:time,createdAt:'2026-01-01T00:00:00Z',categoryIds:['sale','other'],categoryId:'sale',locationId:'office',purchasePrice:1200,transactionDate:'2026-01-01',salePrice:4000,damageNotes:'元のメモ',sourceSystem:'ZAICO',sourceInventoryId:'123',images:[{storageKey:'inventory/source.jpg',type:'NORMAL'}],customFields:JSON.stringify({material:'木',__belloEditedFields:['note']})};
- let rows=new Map<string,any>([[`Inventory/${id}`,structuredClone(source)],['Category/sale',{id:'sale'}],['Category/other',{id:'other'}]]);
+ let rows=new Map<string,any>([[`Inventory/${id}`,structuredClone(source)],['Category/sale',{id:'sale'}],['Category/other',{id:'other'}],['Category/wholesale',{id:'wholesale'}]]);
  const state={fail:false,lost:false,copyFailure:false,copies:0,deleted:0,transactions:0};
  const db={send:async(c:any)=>{
   const p=c.input;if(c instanceof GetCommand)return {Item:structuredClone(rows.get(p.TableName+'/'+p.Key.id))};
@@ -58,3 +58,25 @@ test('処理IDを変更内容や実行者のすり替えに使えない',async()
 
 import {importedStockTitle,STOCK_TITLE_META} from '../lib/inventory/managedStockTitle';
 test('自動在庫接頭辞: 分割5→3+2と独立タイトルを同じ取引で保存',async()=>{const f=fixture(),title=importedStockTitle('【検品】椅子',5,'脚','RESTAGE');f.set({...f.source,name:title.name,customFields:JSON.stringify({[STOCK_TITLE_META]:title.metadata})});const result=await f.run({...f.request,sourceName:title.name,splitName:'【傷あり】別個体'},f.owner);assert.equal(f.get(result.sourceId).name,'【在庫3】【検品】椅子');assert.equal(f.get(result.splitId).name,'【在庫2】【傷あり】別個体');assert.equal(JSON.parse(f.get(result.splitId).customFields)[STOCK_TITLE_META].lastQuantity,2);});
+
+
+test('業販3→2+1: 総数量・送料込み原価を保存し子だけ業者間、外部IDなし、EC確認待ち',async()=>{
+ const f=fixture(3);f.set({...f.source,externalProductId:'EC-OLD',shippingCost:600,customFields:JSON.stringify({material:'木',__yahooPurchaseImport:{auctionId:'auction',quantity:3,shipping:600},__belloEconveni:{productId:'old'}})});
+ const request={...f.request,quantity:1,photos:[],damageNotes:'',barcode:''};
+ const result=await f.run(request,f.owner,{wholesaleCategoryId:'wholesale',receiptIdentity:'snapshot'});
+ const parent=f.get(result.sourceId),child=f.get(result.splitId);
+ assert.equal(parent.quantity,2);assert.equal(child.quantity,1);assert.equal(parent.quantity*parent.purchasePrice+child.quantity*child.purchasePrice,3600);
+ assert.deepEqual(parent.categoryIds,['sale','other']);assert.deepEqual(child.categoryIds,['sale','other','wholesale']);assert.equal(child.categoryId,'sale');
+ assert.equal(parent.externalProductId,'EC-OLD');assert.equal(child.externalProductId,undefined);assert.equal(child.barcode,'');assert.equal(JSON.parse(child.customFields).__belloEconveni,undefined);
+ assert.deepEqual(JSON.parse(child.customFields).__yahooPurchaseImport,{auctionId:'auction',quantity:3,shipping:600});
+ assert.equal(JSON.parse(parent.customFields).__belloWholesaleSplit.state,'EC_QUANTITY_PENDING');
+ assert.deepEqual(await f.run(request,f.owner,{wholesaleCategoryId:'wholesale',receiptIdentity:'snapshot'}),result);assert.equal(f.stocks().length,2);
+ await assert.rejects(f.run(request,f.owner,{wholesaleCategoryId:'wholesale',receiptIdentity:'different'}));
+});
+test('業販売却済み・全量のsplitは拒否、並行変更/条件失敗で一切分割しない',async()=>{
+ for(const patch of [{saleEndDate:'2026-11-28'},{isDeleted:true},{quantity:1},{updatedAt:'2026-11-28T00:00:00Z'}]){const f=fixture(3);f.set({...f.source,...patch});await assert.rejects(f.run({...f.request,quantity:1},f.owner,{wholesaleCategoryId:'wholesale'}));assert.equal(f.stocks().length,1);assert.equal(f.state.transactions,0);}
+ const f=fixture(3);f.state.fail=true;await assert.rejects(f.run({...f.request,quantity:1},f.owner,{wholesaleCategoryId:'wholesale',extraWrites:[{ConditionCheck:{TableName:'Workflow',Key:{pk:'link'},ConditionExpression:'revision=:r',ExpressionAttributeValues:{':r':1}}}]}));assert.deepEqual(f.get(f.source.id),f.source);
+});
+test('業販0円と原価不明をそのまま継承し数量だけ分割',async()=>{for(const price of [0,null]){const f=fixture(3);f.set({...f.source,purchasePrice:price});const r=await f.run({...f.request,quantity:1},f.owner,{wholesaleCategoryId:'wholesale'});assert.equal(f.get(r.sourceId).purchasePrice,price);assert.equal(f.get(r.splitId).purchasePrice,price);}});
+
+test('業販queue事前検証拒否は写真copyより先、在庫も写真も残さない',async()=>{const f=fixture(3);await assert.rejects(f.run({...f.request,quantity:1},f.owner,{wholesaleCategoryId:'wholesale',transactionWrites:()=>{throw Error('bad quantity binding');}}));assert.equal(f.state.copies,0);assert.equal(f.state.transactions,0);assert.deepEqual(f.get(f.source.id),f.source);});
