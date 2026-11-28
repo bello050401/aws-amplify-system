@@ -3,6 +3,7 @@ import { PUBLICATION_URL, publicationRequest, publicationResponseEvidence } from
 import { parseListingEvidence, yahooAuctionIdValid, canCancelWithoutBids, zeroFeeCancellationPreview,
   type YahooListingEvidence } from "./webHttpListing";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
+import {priceEditPreviewRequest,priceEditFinalRequest,priceEditFingerprint} from './priceEdit';
 import { CATEGORY_PATH, SELECTED_INPUT_PATH, categoryRequestFromInput, selectedInputRequest,
   previewRequestFromInput, relistingImagesFromInput, verifyPreview, previewRejectionReason, validPreviewImages, type YahooPreviewImages, type YahooFixedPreviewInput,
   type YahooPreviewEvidence } from "./webHttpPreview";
@@ -170,6 +171,7 @@ export class YahooWebSession {
   #publication: { body: URLSearchParams; evidence: YahooPreviewEvidence; preparedAt: number } | null = null;
   #publicationAttempted = false;
   #cancellationAttempted = false;
+  #priceEditAttempted = false;
   #capturedAt: string;
   private constructor(cookie: string, inputUrl: string, fetchImpl: typeof fetch, capturedAt: string) {
     this.#cookie = cookie; this.#inputUrl = inputUrl; this.#fetch = fetchImpl;
@@ -363,6 +365,95 @@ export class YahooWebSession {
       if(r.status===404 && evidence?.status!=='cancelled')return {ok:false,code:'UNEXPECTED_RESPONSE'};
       return evidence?{ok:true,value:evidence}:{ok:false,code:'UNEXPECTED_FORM'};
     }catch{return {ok:false,code:'READ_UNAVAILABLE'};}
+  }
+
+  /** Read-only discovery of the current owned auction's editing controls.
+   * Never follows an unobserved command, submits a form or returns credentials. */
+  async inspectPriceEditContract(auctionId:string,edit=false):Promise<Result<{evidence:YahooListingEvidence|null;diagnostic:Record<string,unknown>;links:{text:string;path:string}[];forms:{path:string;method:string;fields:string[]}[]}>>{
+    if(!yahooAuctionIdValid(auctionId))return {ok:false,code:'UNEXPECTED_FORM'};
+    try{
+      const r=await this.#fetch(ORIGIN+(edit?'/sell/jp/show/updateauction?aID=':'/jp/auction/')+auctionId,{headers:{Cookie:this.#cookie,Accept:'text/html'},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(20000)});
+      if(r.status!==200||r.redirected||!(r.headers.get('content-type')??'').startsWith('text/html')){await r.body?.cancel();return {ok:false,code:r.status===401?'AUTH_REQUIRED':r.status===403?'ACCESS_DENIED':'UNEXPECTED_RESPONSE'};}
+      const html=await limitedHtml(r),all=elements(parse(html));
+      const text=(n:Node):string=>'value'in n?n.value:'childNodes'in n?n.childNodes.map(text).join(''):'';
+      const links=all.filter(n=>n.tagName==='a').flatMap(n=>{try{const u=new URL(attr(n,'href')??'',ORIGIN),label=text(n).trim();if(u.origin!==ORIGIN||u.username||u.password||!/編集|管理|価格/.test(label))return [];return [{text:label.slice(0,100),path:u.pathname+u.search}];}catch{return [];}});
+      const forms=all.filter(n=>n.tagName==='form').flatMap(n=>{try{const u=new URL(attr(n,'action')??'',ORIGIN);if(u.origin!==ORIGIN)return [];return [{path:u.pathname+u.search,method:attr(n,'method')??'GET',fields:elements(n).filter(c=>['input','select','textarea'].includes(c.tagName)).map(c=>attr(c,'name')??'')}];}catch{return [];}});
+      let diagnostic:Record<string,unknown>={};
+      const next=all.find(n=>n.tagName==='script'&&attr(n,'id')==='__NEXT_DATA__');
+      if(next){try{const data=JSON.parse(text(next)),state=data?.props?.pageProps?.initialState,item=state?.item?.detail?.item;diagnostic={stateKeys:Object.keys(state??{}),itemKeys:Object.keys(item??{}),status:item?.status,titleLength:[...item?.title??''].length,price:item?.price,priceType:typeof item?.price,quantity:item?.quantity,bids:item?.bids,biddersNum:item?.biddersNum,owned:!!item?.amISellerInfo,highestBidders:item?.highestBidders?.totalHighestBidders};}catch{diagnostic={nextJsonInvalid:true};}}
+      else diagnostic={nextDataPresent:false,pageTitle:all.filter(n=>n.tagName==='title').map(text)};
+      diagnostic.scripts=all.filter(n=>n.tagName==='script'&&attr(n,'src')).map(n=>attr(n,'src'));
+      diagnostic.controls=all.filter(n=>['input','select','button'].includes(n.tagName)).map(n=>({name:attr(n,'name'),type:attr(n,'type'),id:attr(n,'id'),value:/price|Price|aID|quantity|Quantity|end|End|hour|Hour|day|Day|bid|Bid/.test(attr(n,'name')??'')?attr(n,'value'):undefined,text:n.tagName==='button'?text(n).trim():undefined}));
+      return {ok:true,value:{evidence:parseListingEvidence(html,auctionId),diagnostic,links,forms}};
+    }catch{return {ok:false,code:'READ_UNAVAILABLE'};}
+  }
+
+  /** Preview endpoint only: never invokes the final update action. */
+  async previewPriceEditContract(auctionId:string,oldPrice:number,nextPrice:number){
+    if(!yahooAuctionIdValid(auctionId))return {ok:false as const,code:'UNEXPECTED_FORM'};
+    try{
+      const url=ORIGIN+'/sell/jp/show/updateauction?aID='+auctionId;
+      const edit=await this.#fetch(url,{headers:{Cookie:this.#cookie,Accept:'text/html'},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(20000)});
+      if(edit.status!==200||edit.redirected||!(edit.headers.get('content-type')??'').startsWith('text/html')){await edit.body?.cancel();return {ok:false as const,code:'EDIT_UNAVAILABLE'};}
+      const body=priceEditPreviewRequest(await limitedHtml(edit),auctionId,oldPrice,nextPrice);
+      const r=await this.#fetch(ORIGIN+'/sell/jp/show/preview',{method:'POST',body,headers:{Cookie:this.#cookie,Origin:ORIGIN,Referer:url,Accept:'text/html'},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(20000)});
+      if(r.status!==200||r.redirected||!(r.headers.get('content-type')??'').startsWith('text/html')){await r.body?.cancel();return {ok:false as const,code:'PREVIEW_UNAVAILABLE',status:r.status};}
+      const html=await limitedHtml(r),all=elements(parse(html));
+      const text=(n:Node):string=>'value'in n?n.value:'childNodes'in n?n.childNodes.map(text).join(''):'';
+      return {ok:true as const,value:{title:all.filter(n=>n.tagName==='title').map(text),
+       forms:all.filter(n=>n.tagName==='form').map(n=>({name:attr(n,'name'),action:attr(n,'action'),method:attr(n,'method'),fields:elements(n).filter(c=>c.tagName==='input'&&attr(c,'name')).map(c=>({name:attr(c,'name'),value:/^(aID|mode|salesmode|BidOrBuyPrice|StartPrice|Quantity|totalCharges)$/.test(attr(c,'name')??'')?attr(c,'value'):undefined}))})),
+       buttons:all.filter(n=>['button','input'].includes(n.tagName)&&(attr(n,'onclick')||attr(n,'type')==='submit')).map(n=>({id:attr(n,'id'),type:attr(n,'type'),onclick:attr(n,'onclick'),text:text(n).trim()})),
+       errorText:all.filter(n=>attr(n,'class')?.includes('error')).map(text).filter(Boolean).map(s=>s.slice(0,300))}};
+    }catch(e){return {ok:false as const,code:e instanceof Error?e.message:'READ_UNAVAILABLE'};}
+  }
+
+  private async preparePriceOnlyEdit(auctionId:string,oldPrice:number,nextPrice:number){
+    if(nextPrice>=oldPrice)throw Error('INVALID_PRICE');
+    const listing=await this.inspectListing(auctionId);
+    if(!listing.ok)throw Error(listing.code);
+    if(!canCancelWithoutBids(listing.value)||listing.value.quantity!==1||listing.value.priceYen!==oldPrice)throw Error('BIDS_OR_STATE_CHANGED');
+    const url=ORIGIN+'/sell/jp/show/updateauction?aID='+auctionId;
+    const edit=await this.#fetch(url,{headers:{Cookie:this.#cookie,Accept:'text/html'},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(20000)});
+    if(edit.status!==200||edit.redirected||!(edit.headers.get('content-type')??'').startsWith('text/html')){await edit.body?.cancel();throw Error('EDIT_UNAVAILABLE');}
+    const source=priceEditPreviewRequest(await limitedHtml(edit),auctionId,oldPrice,nextPrice);
+    if(source.get('Title')!==listing.value.title)throw Error('TITLE_CHANGED');
+    const preview=await this.#fetch(ORIGIN+'/sell/jp/show/preview',{method:'POST',body:source,headers:{Cookie:this.#cookie,Origin:ORIGIN,Referer:url,Accept:'text/html'},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(20000)});
+    if(preview.status!==200||preview.redirected||!(preview.headers.get('content-type')??'').startsWith('text/html')){await preview.body?.cancel();throw Error('PREVIEW_UNAVAILABLE');}
+    const body=priceEditFinalRequest(await limitedHtml(preview),auctionId,nextPrice,source);
+    return {body,view:{auctionId,title:listing.value.title,oldPrice,newPrice:nextPrice,quantity:1,sourceFingerprint:priceEditFingerprint(source),checkedAt:listing.value.checkedAt}};
+  }
+  async inspectPriceOnlyState(auctionId:string){
+    try{
+      const p=await this.inspectListing(auctionId);if(!p.ok)return p;
+      if(!canCancelWithoutBids(p.value)||p.value.quantity!==1)return {ok:false as const,code:'BIDS_OR_STATE_CHANGED'};
+      const r=await this.#fetch(ORIGIN+'/sell/jp/show/updateauction?aID='+auctionId,{headers:{Cookie:this.#cookie,Accept:'text/html'},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(20000)});
+      if(r.status!==200||r.redirected||!(r.headers.get('content-type')??'').startsWith('text/html')){await r.body?.cancel();return {ok:false as const,code:'EDIT_UNAVAILABLE'};}
+      const source=priceEditPreviewRequest(await limitedHtml(r),auctionId,p.value.priceYen,p.value.priceYen);
+      if(source.get('Title')!==p.value.title)return {ok:false as const,code:'TITLE_CHANGED'};
+      return {ok:true as const,value:{...p.value,sourceFingerprint:priceEditFingerprint(source)}};
+    }catch(e){return {ok:false as const,code:e instanceof Error?e.message:'READ_UNAVAILABLE'};}
+  }
+  /** Produces the confirmation only. The caller must obtain explicit terms acceptance. */
+  async reviewPriceOnlyEdit(auctionId:string,oldPrice:number,nextPrice:number){
+    try{return {ok:true as const,value:(await this.preparePriceOnlyEdit(auctionId,oldPrice,nextPrice)).view};}
+    catch(e){return {ok:false as const,code:e instanceof Error?e.message:'READ_UNAVAILABLE'};}
+  }
+  /** Exactly one reserved price-only update; uncertain results are never retried here. */
+  async updatePriceOnly(approval:{auctionId:string;title:string;oldPrice:number;newPrice:number;sourceFingerprint:string;termsAccepted:true},beforeSend:()=>Promise<void>){
+    if(approval.termsAccepted!==true)return {ok:false as const,code:'TERMS_REQUIRED'};
+    if(this.#priceEditAttempted)return {ok:false as const,code:'PRICE_UPDATE_ALREADY_ATTEMPTED'};
+    try{
+      const prepared=await this.preparePriceOnlyEdit(approval.auctionId,approval.oldPrice,approval.newPrice);
+      if(prepared.view.title!==approval.title||prepared.view.sourceFingerprint!==approval.sourceFingerprint)return {ok:false as const,code:'SOURCE_CHANGED'};
+      const fresh=await this.inspectListing(approval.auctionId);
+      if(!fresh.ok||!canCancelWithoutBids(fresh.value)||fresh.value.priceYen!==approval.oldPrice||fresh.value.title!==approval.title||fresh.value.quantity!==1)return {ok:false as const,code:'BIDS_OR_STATE_CHANGED'};
+      // Reserve before any final submission, including a response lost to timeout.
+      await beforeSend();this.#priceEditAttempted=true;
+      try{const r=await this.#fetch(PUBLICATION_URL,{method:'POST',body:prepared.body,headers:{Cookie:this.#cookie,Origin:ORIGIN,Referer:ORIGIN+PREVIEW_PATH,Accept:'text/html'},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(20000)});await r.body?.cancel().catch(()=>{});}catch{/* Exact-ID readback only; no resend. */}
+      const after=await this.inspectListing(approval.auctionId);
+      return after.ok&&after.value.priceYen===approval.newPrice&&after.value.title===approval.title&&after.value.quantity===1&&after.value.status==='open'
+       ?{ok:true as const,value:after.value}:{ok:false as const,code:'PRICE_UPDATE_RESULT_UNKNOWN'};
+    }catch(e){return {ok:false as const,code:e instanceof Error?e.message:'READ_UNAVAILABLE'};}
   }
 
   async inspectRelistingImages(input:YahooFixedPreviewInput):Promise<Result<YahooUploadedImage[]>>{

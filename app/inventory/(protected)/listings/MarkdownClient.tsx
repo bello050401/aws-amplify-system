@@ -1,0 +1,9 @@
+'use client';
+import {loadMarkdownAction,queueMarkdownAction,markdownJobStatusAction,markdownJobsAction} from '@/app/actions/markdown';
+import {MarkdownTable,type MarkdownViewData,type MarkdownRowView,type MarkdownJobView} from './MarkdownTable';
+import type {MarkdownData} from '@/lib/listing/markdown';
+import {markdownDataView,markdownJobView,markdownViewPlan} from './markdownPresentation';
+const load=async()=>markdownDataView(await loadMarkdownAction());
+const jobs=async()=>(await markdownJobsAction()).map(markdownJobView);
+const status=async(id:string)=>{const job=await markdownJobStatusAction(id);if(!job)throw Error('処理を確認できません。');return markdownJobView(job);};
+export function MarkdownClient({initialData}:{initialData:MarkdownData|null}){return <MarkdownTable initialData={initialData?markdownDataView(initialData):null} loadData={load} listJobs={jobs} getJob={status} plan={markdownViewPlan} submitData={async request=>{if(request.items.some(i=>!i.expectedUpdatedAt))throw Error('商品更新日時を確認してください。');const result=await queueMarkdownAction({...request,items:request.items.map(item=>({...item,expectedUpdatedAt:item.expectedUpdatedAt!}))});return {jobId:result.id};}}/>;}

@@ -16,7 +16,7 @@ export function parseListingEvidence(html: string, auctionId: string): YahooList
     }
     if(scripts.length!==1)return null;
     const d=JSON.parse(scripts[0]).props.pageProps.initialState.item.detail.item;
-    if(d.auctionId!==auctionId || typeof d.title!=='string' || !d.title || [...d.title].length>65 ||
+    if(d.auctionId!==auctionId || typeof d.title!=='string' || !d.title || [...d.title].length>256 ||
       !Number.isSafeInteger(d.price) || d.price<1 || !Number.isSafeInteger(d.quantity) || d.quantity<1 || d.quantity>9 ||
       !['open','closed','cancelled'].includes(d.status) || !d.amISellerInfo || typeof d.amISellerInfo!=='object' ||
       ![d.bids,d.biddersNum,d.highestBidders?.totalHighestBidders].every(n=>Number.isSafeInteger(n)&&n>=0))return null;

@@ -268,6 +268,7 @@ export function ListingsOverviewTable({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link href="/inventory/listings/markdown" className={button + " border-slate-900 font-bold"}>値下げ</Link>
           <Link href="/inventory/listings/wholesale" className={button + " border-slate-900 font-bold"}>
             業販
           </Link>

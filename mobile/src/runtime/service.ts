@@ -31,6 +31,25 @@ import {detailTiming} from './detailTiming';
 import {validCategoryChoices,type CategoryChoice} from '../domain/categoryFilter';
 import {WholesaleRejectedError,type WholesalePorts,type WholesaleData} from '../domain/wholesale';
 import type {WholesaleSaveRequest,WholesaleSaveResult} from '../../../lib/listing/wholesale';
+import {MarkdownRejectedError,type MarkdownData,type MarkdownPorts} from '../domain/markdown';
+import type {MarkdownJob,MarkdownQueueRequest} from '../../../lib/listing/markdown';
+
+async function markdownRequest(query='',body?:MarkdownQueueRequest):Promise<{value:unknown;cookie?:string}>{
+ const session=await authenticatedSession(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
+ try{
+  const response=await monitoredFetch(API_ORIGIN+'/api/mobile/markdown'+query,{method:body?'POST':'GET',credentials:'same-origin',redirect:'error',signal:controller.signal,headers:{Accept:'application/json',...(session.cookie?{Cookie:session.cookie}:{}),...(body?{'Content-Type':'application/json','X-Bello-Mobile':'1'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  if(response.status===401||response.status===403)throw new StaffSessionError('値下げ機能の利用権限を確認してください。');
+  if(!response.ok){if(body&&response.status>=400&&response.status<500){const error=await response.json().catch(()=>null);throw new MarkdownRejectedError(typeof error?.error==='string'?error.error:'受け付けられませんでした。最新情報と権限を確認してください。');}throw Error('値下げ情報を取得できませんでした。');}
+  return {value:await response.json(),cookie:session.cookie};
+ }finally{clearTimeout(timer);}
+}
+export const markdownPorts:MarkdownPorts={
+ newMutationId:()=>{throw Error('Mutation ID must be provided by the app');},
+ load:async()=>{const {value,cookie}=await markdownRequest(),data=value as MarkdownData;if(!Array.isArray(data?.items)||typeof data.canEdit!=='boolean'||!Array.isArray(data.warnings))throw Error('値下げ一覧の形式を確認できません。');return {...data,authenticatedImageOrigin:API_ORIGIN,items:data.items.map(row=>({...row,imageUrl:row.imageUrl?new URL(row.imageUrl,API_ORIGIN).href:null})),...(cookie?{imageHeaders:{Cookie:cookie}}:{})};},
+ queue:async request=>{if(!mobileWritesEnabled())throw new MarkdownRejectedError('このアプリの保存機能は現在利用できません。');const {value}=await markdownRequest('',request);return value as MarkdownJob;},
+ jobs:async()=>{const {value}=await markdownRequest('?jobs=1');if(!Array.isArray(value))throw Error('処理履歴を確認できません。');return value as MarkdownJob[];},
+ status:async id=>(await markdownRequest('?jobId='+encodeURIComponent(id))).value as MarkdownJob|null,
+};
 
 async function wholesaleRequest(body?:WholesaleSaveRequest):Promise<{value:unknown;cookie?:string}>{
  const session=await authenticatedSession(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);

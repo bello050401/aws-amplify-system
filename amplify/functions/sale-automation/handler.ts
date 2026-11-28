@@ -22,6 +22,7 @@ import {runPostSaleJob,postSaleJobSaveRequest,type PostSaleJob} from '../../../l
 import type {PostSalePlan} from '../../../lib/saleCandidates/postSaleModel';
 import {ECONVENI_WORKFLOW_TABLE} from '../../../lib/listing/econveni/runtimeStore';
 import {processNativeQueue} from '../../../lib/listing/econveni/nativeQueue';
+import {processMarkdownQueue} from '../../../lib/listing/markdownQueue';
 import {runCatalogMaintenance} from './maintenance';
 import {ensureAutomaticSaleBinding} from '../../../lib/saleCandidates/saleBinding';
 import {claimAutomationStock,releaseAutomationStock,automationStockGuard} from '../../../lib/saleCandidates/automationStockLock';
@@ -76,6 +77,8 @@ export async function handler(event?:{mode?:string}){
  try{
   const nativeProcessed=await processNativeQueue(started+40000);
   if(event?.mode==='EC_NATIVE')return {nativeProcessed};
+  const markdownProcessed=await processMarkdownQueue(started+80000);
+  if(event?.mode==='EC_MARKDOWN')return {markdownProcessed};
   // Staff-confirmed work is independent of mail auto-sale. The persisted request is the authority.
   const queueCursor=await get('POST_SALE_CURSOR');
   const queued=await db.send(new QueryCommand({TableName:table(),IndexName:'ByState',KeyConditionExpression:'#s=:s',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':s':'SALE_EC_ACTIVE'},Limit:20,ExclusiveStartKey:queueCursor?.cursor as QueryCommandInput['ExclusiveStartKey']}));

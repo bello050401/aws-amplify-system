@@ -1,3 +1,4 @@
+import {markdownPorts} from '../runtime/service';
 import {wholesalePorts} from '../runtime/service';
 import {WholesaleRejectedError} from '../domain/wholesale';
 import {partnerCatalogPorts} from '../runtime/service';
@@ -117,6 +118,7 @@ export function LiveApp() {
     };
     return {
     snapshot,searchCatalogStore,listPhotoCache,
+    markdown:{...markdownPorts,newMutationId:()=>Crypto.randomUUID(),load:async()=>{try{return await markdownPorts.load();}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}},queue:async request=>{try{return await markdownPorts.queue(request);}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}},jobs:async()=>{try{return await markdownPorts.jobs();}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}},status:async id=>{try{return await markdownPorts.status(id);}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}}},
     wholesale:{...wholesalePorts,newMutationId:()=>Crypto.randomUUID(),load:async()=>{try{return await wholesalePorts.load();}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}},save:async request=>{try{return await wholesalePorts.save(request);}catch(error){if(error instanceof StaffSessionError){await revoke(error.message);throw new WholesaleRejectedError(error.message);}throw error;}}},
     partnerCatalog: {
       ...partnerCatalogPorts,

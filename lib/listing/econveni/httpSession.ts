@@ -496,6 +496,14 @@ export class EconveniHttpSession {
     this.writeAttempted=true;
     await this.request(form.action,'POST',body.body,body.contentType);
   }
+  /** Existing observed price fields only. No quantity/title/photo/category changes. */
+  async updatePriceFields(productId:string,before:Record<string,string>,after:Record<string,string>){
+    const allowed=new Set(['products_price','products_willprice','base_price','mercariShops_price']);
+    if(this.writeAttempted||!Object.keys(after).length||Object.keys(after).some(k=>!allowed.has(k)||!/^\d+$/.test(after[k])||Number(after[k])<1||!Number.isSafeInteger(Number(after[k])))||Object.keys(before).sort().join()!==Object.keys(after).sort().join())throw new EconveniHttpError('CONTRACT_CHANGED');
+    const {form,values}=await this.saleProductFields(productId);if(Object.keys(before).some(k=>values[k]!==before[k]))throw new EconveniHttpError('CONTRACT_CHANGED');
+    const body=multipartForm(formValues(form,after),[]);this.writeAttempted=true;
+    await this.request(form.action,'POST',body.body,body.contentType);
+  }
   /** The observed per-row 消 removes only the e-conveni Yahoo ID, never the Yahoo item itself. */
   async clearSoldYahooId(productId:string,listingId:string){
     const detail=await this.saleProductFields(productId);
