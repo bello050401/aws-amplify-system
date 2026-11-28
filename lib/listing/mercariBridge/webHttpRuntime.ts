@@ -4,7 +4,7 @@ import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from "@
 import { SecretsManagerClient, GetSecretValueCommand, PutSecretValueCommand, UpdateSecretVersionStageCommand } from "@aws-sdk/client-secrets-manager";
 import { randomUUID } from "node:crypto";
 import { parseRefreshMaterial, refreshWebHttpSessionOnce } from "./webHttpSessionRefresh.ts";
-import outputs from "../../../amplify_outputs.json";
+import {mercariHttpsRuntimeConfig} from '@/lib/listing/mercariBridge/webHttpRuntimeConfig';
 import { WEB_HTTP_SHOP_ID } from "./webHttpDraftJob";
 import { DynamoWebHttpSendReservationRepository } from "./webHttpSendReservationRepository";
 import type { WebHttpProductBinding } from "./webHttpProductStop";
@@ -81,7 +81,7 @@ export async function readRenewableRuntimeSession(store: SessionRefreshStore, fo
 
 /** AWS workload credentials come from the compute role, not the signed-in browser. */
 export function createMercariHttpsRuntime() {
-  const config = (outputs as unknown as { custom?: { mercariHttps?: Config } }).custom?.mercariHttps;
+  const config = mercariHttpsRuntimeConfig();
   if (!config || config.region !== "us-west-2" ||
       !/^arn:aws:secretsmanager:us-west-2:203918843421:secret:bello\/mercari-web-session-staging-[A-Za-z0-9]+$/.test(config.secretArn) ||
       [config.slotTable, config.attemptTable, config.linkTable].some(name => !name))
