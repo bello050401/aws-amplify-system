@@ -161,6 +161,7 @@ const saleAutomation=new NodejsFunction(saleStack,'SaleAutomation',{
   '--alias:@/lib/amplify/serverUtils':path.resolve('amplify/functions/inquiry-runtime/webBoundary.ts'),
   '--alias:@/lib/saleCandidates/store':path.resolve('amplify/functions/sale-automation/store.ts'),
   '--alias:@/lib/listing/ecImage':path.resolve('amplify/functions/sale-automation/noPublishImages.ts'),
+  '--alias:@/lib/listing/mercariBridge/webHttpRuntimeConfig':path.resolve('amplify/functions/sale-automation/mercariRuntimeConfig.ts'),
   '--alias:@/lib/listing/yahooAuction/webHttpRuntime':path.resolve('amplify/functions/sale-automation/yahooRuntime.ts'),
  }},
  environment:{NODE_ENV:'production',SALE_CANDIDATES_TABLE:purchaseTable.tableName,USER_POOL_ID:backend.auth.resources.userPool.userPoolId,
@@ -333,6 +334,9 @@ if (process.env.AWS_APP_ID === "d4hkkg7dty2du" &&
       }),
     ],
   });
+  saleAutomation.addEnvironment('MERCARI_HTTP_SLOT_TABLE',slot.tableName);
+  saleAutomation.addEnvironment('MERCARI_HTTP_ATTEMPT_TABLE',attempt.tableName);
+  saleAutomation.addEnvironment('MERCARI_HTTP_LINK_TABLE',link.tableName);
   // Confirmed wholesale quantity jobs use the same exact existing session and tables.
   new ManagedPolicy(httpStack, 'QuantityWorkerAccess', {
     roles: [Role.fromRoleArn(httpStack, 'QuantityWorkerRole', saleAutomation.role!.roleArn)],

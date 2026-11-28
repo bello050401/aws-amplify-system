@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';import ts from 'typescript';import {build} from 'esbuild';import test from 'node:test';
+const root=process.cwd();
+function config(env:Record<string,string>){const exports:any={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('amplify/functions/sale-automation/mercariRuntimeConfig.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,process:{env}});return exports.mercariHttpsRuntimeConfig();}
+test('worker Mercari config requires exact region and three deployed table names, no generated frontend output',()=>{const env={AWS_REGION:'us-west-2',MERCARI_HTTP_SLOT_TABLE:'Slot_Table',MERCARI_HTTP_ATTEMPT_TABLE:'Attempt_Table',MERCARI_HTTP_LINK_TABLE:'Link_Table'};const result=config(env);assert.equal(result.slotTable,'Slot_Table');assert.equal(result.secretArn,'arn:aws:secretsmanager:us-west-2:203918843421:secret:bello/mercari-web-session-staging-nH5fLy');for(const delta of [{AWS_REGION:'ap-northeast-1'},{MERCARI_HTTP_SLOT_TABLE:''},{MERCARI_HTTP_ATTEMPT_TABLE:'bad/table'},{MERCARI_HTTP_LINK_TABLE:''}])assert.equal(config({...env,...delta}),null);});
+test('whole SaleAutomation Lambda bundles with every amplify_outputs.json resolution forbidden',async()=>{
+ const backend=fs.readFileSync('amplify/backend.ts','utf8'),alias=Object.fromEntries([...backend.matchAll(/'--alias:([^']+)':path\.resolve\('([^']+)'\)/g)].map(match=>[match[1],path.resolve(root,match[2])]));
+ assert.equal(alias['@/lib/listing/mercariBridge/webHttpRuntimeConfig'],path.resolve(root,'amplify/functions/sale-automation/mercariRuntimeConfig.ts'));
+ const result=await build({entryPoints:['amplify/functions/sale-automation/handler.ts'],absWorkingDir:root,bundle:true,platform:'node',target:'node22',format:'cjs',minify:true,write:false,metafile:true,external:['@aws-sdk/*'],alias,plugins:[{name:'pipeline-generated-outputs-unavailable',setup(b){b.onResolve({filter:/amplify_outputs\.json$/},args=>({errors:[{text:'Generated frontend outputs are unavailable during backend synth: '+args.path}]}));}}]});
+ assert(!Object.keys(result.metafile!.inputs).some(file=>file.includes('amplify_outputs.json')));
+ assert(Object.keys(result.metafile!.inputs).some(file=>file.endsWith('sale-automation/mercariRuntimeConfig.ts')));
+ assert(!Object.keys(result.metafile!.inputs).some(file=>file.endsWith('mercariBridge/webHttpRuntimeConfig.ts')));
+ fs.mkdirSync('artifacts',{recursive:true});fs.writeFileSync('artifacts/wholesale-lambda-bundle-metafile.json',JSON.stringify(result.metafile,null,2));
+});
