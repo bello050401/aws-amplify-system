@@ -29,12 +29,3 @@ export function inventoryTrendLabel(point: SalesTrendPoint): string {
   const date = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value.asOf));
   return `在庫金額 ¥${value.total.toLocaleString('ja-JP')}（${value.current ? '当月途中' : '月末'}・${date} JST${value.source ? `・${value.source}` : ''}）`;
 }
-
-export function inventoryTrendNote(points: SalesTrendPoint[]): string {
-  const available = points.filter(p => p.inventory?.status === 'ok');
-  const months = available.map(p => `${p.year}/${p.month}`).join('・');
-  const current = available.find(p => p.inventory?.current);
-  const asOf = current?.inventory?.asOf;
-  const date = asOf ? new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric' }).format(new Date(asOf)) : null;
-  return `在庫金額は原価総額。過去月は月末${date ? `、当月は${date}時点` : ''}。${months ? `記録あり：${months}。` : '記録なし。'}記録がない月は非表示。${points.some(p => p.inventory?.status === 'error') ? '取得エラーの月があります。' : ''}`;
-}

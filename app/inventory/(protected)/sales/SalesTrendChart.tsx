@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { SalesTrendPoint } from "../../../../lib/inventory/salesViewTypes";
-import { inventoryTrendLabel, inventoryTrendNote } from "../../../../lib/inventory/salesInventoryTrend";
+import { inventoryTrendLabel } from "../../../../lib/inventory/salesInventoryTrend";
 import { salesChart } from "../../../../lib/inventory/salesChart";
 
 const WIDTH = 640;
@@ -124,7 +124,6 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
           <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={PADDING.top} y2={PADDING.top + plotHeight} stroke="#d1d5db" strokeWidth={1} />
         )}
       </svg>
-      <p className="text-[11px] text-gray-500">{inventoryTrendNote(points)}</p>
     </div>
   );
 }

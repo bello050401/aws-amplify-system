@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inventoryTrendValue, inventoryTrendLabel, inventoryTrendNote } from '../lib/inventory/salesInventoryTrend';
+import { inventoryTrendValue, inventoryTrendLabel } from '../lib/inventory/salesInventoryTrend';
 import { salesChart } from '../lib/inventory/salesChart';
 import type { InventoryValue, InventoryValueView } from '../lib/inventory/inventoryValue';
 import type { SalesTrendPoint } from '../lib/inventory/salesViewTypes';
@@ -59,5 +59,4 @@ test('inventory gaps never become zero; sales geometry is independent of invento
   assert.equal(chart.salesPath,salesChart(points.map(p=>({...p,inventory:undefined}))).salesPath);
   assert.match(inventoryTrendLabel(points[2]),/2026\/10\/31 23:59 JST・記録から復元/);
   assert.match(inventoryTrendLabel(points[0]),/¥0/);assert.match(inventoryTrendLabel(points[1]),/データなし/);
-  assert.match(inventoryTrendNote(points),/11\/28時点/);assert.match(inventoryTrendNote(points),/記録あり：2026\/8・2026\/10・2026\/11/);
 });

@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line, Path, Text as SvgText } from "react-native-svg";
 import type { SalesTrendPoint } from "../../../lib/inventory/salesViewTypes";
-import { inventoryTrendLabel, inventoryTrendNote } from "../../../lib/inventory/salesInventoryTrend";
+import { inventoryTrendLabel } from "../../../lib/inventory/salesInventoryTrend";
 import { salesChart } from "../../../lib/inventory/salesChart";
 
 const yen = (value: number) => `¥${Math.round(value).toLocaleString("ja-JP")}`;
@@ -39,7 +39,6 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
         })}
       </View>
     </View>
-    <Text style={s.label}>{inventoryTrendNote(points)}</Text>
     <Text style={s.readout} accessibilityLiveRegion="polite">{selected ? pointLabel(selected) : "グラフの月をタップすると金額を表示します"}</Text>
   </View>;
 }
