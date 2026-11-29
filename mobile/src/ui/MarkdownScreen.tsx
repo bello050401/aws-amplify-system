@@ -1,11 +1,23 @@
 import {MARKDOWN_YAHOO_TERMS,MARKDOWN_YAHOO_GUIDELINES} from '../../../lib/listing/markdownTerms';
+import {previewPublicMarkdown,markdownSortOptions,sortMarkdownRows,type MarkdownSort,type MarkdownRow} from "../../../lib/listing/markdown";
 import React,{useEffect,useMemo,useState} from 'react';
 import {ActivityIndicator,Image,Linking,Modal,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {MarkdownController,channelName,markdownMoney,markdownStatus,type MarkdownPorts} from '../domain/markdown';
 import {wholesaleImageSource} from '../domain/wholesaleImage';
 import {ZoomablePhoto} from './ZoomablePhoto';
+function PublicMarkdownPreview({row}:{row:MarkdownRow}){
+ const [open,setOpen]=useState(false),[current,setCurrent]=useState(''),[yahoo,setYahoo]=useState('');
+ const result=previewPublicMarkdown(row,current,yahoo);
+ return <View style={s.actions}><Pressable accessibilityRole="button" style={s.button} onPress={()=>setOpen(!open)}><Text style={s.buttonText}>{open?'試算を閉じる':'公開価格で試算'}</Text></Pressable>
+ {open&&<View style={s.card}><Pressable accessibilityRole="link" style={s.button} onPress={()=>{if(row.mercariPublicUrl)void Linking.openURL(row.mercariPublicUrl).catch(()=>{});}}><Text style={s.buttonText}>メルカリShopsの商品ページ</Text></Pressable>
+ <Text style={s.small}>公開ページの現在価格（円）</Text><TextInput style={s.input} accessibilityLabel="公開ページの現在価格" keyboardType="number-pad" value={current} onChangeText={setCurrent}/>
+ <Text style={s.small}>ヤフオクの変更価格（円）</Text><TextInput style={s.input} accessibilityLabel="試算の変更ヤフオク価格" keyboardType="number-pad" value={yahoo} onChangeText={setYahoo}/>
+ <Text style={s.small}>試算のみ</Text>{result&&(result.valid?result.channels.filter(c=>c.newPrice!==null).map(c=><Text key={c.channel} style={s.label}>{channelName[c.channel]} {markdownMoney(c.currentPrice)} → {markdownMoney(c.newPrice)}</Text>):<Text accessibilityRole="alert" style={s.error}>{result.reason}</Text>)}</View>}
+ </View>;
+}
 export function MarkdownScreen({ports,offline,onClose,controller:retained}:{ports:MarkdownPorts;offline:boolean;onClose():void;controller?:MarkdownController}){
  const controller=useMemo(()=>retained??new MarkdownController(ports),[retained,ports]);const [state,setState]=useState(controller.state),[bulk,setBulk]=useState(''),[photo,setPhoto]=useState<string|null>(null);
+ const [sort,setSort]=useState<MarkdownSort>("default"),[sortOpen,setSortOpen]=useState(false);
  useEffect(()=>{const unsub=controller.subscribe(setState);if(!offline)void controller.load();return unsub;},[controller,offline]);
  const button=(label:string,fn:()=>void,disabled=false,primary=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={fn} style={[s.button,primary&&s.primary,disabled&&s.disabled]}><Text style={[s.buttonText,primary&&s.white]}>{label}</Text></Pressable>;
  const locked=controller.locked||offline;
@@ -20,11 +32,14 @@ export function MarkdownScreen({ports,offline,onClose,controller:retained}:{port
    {state.data&&<><Text style={s.small}>確認日時：{state.data.checkedAt?new Date(state.data.checkedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未確認'}・{state.data.items.length}件</Text>{state.data.warnings.map((w,i)=><Text key={i} style={s.error}>{w}</Text>)}<Text style={s.small}>未連携 {state.data.unlinkedCount}件・対応不明 {state.data.ambiguousCount}件は対象外</Text>{state.data.unlinked?.map(product=><View key={product.productId} style={s.card}><Text style={s.title}>{product.title}</Text>{button('eコンビニ連携を開く（'+product.productId+'）',()=>{const origin=state.data?.authenticatedImageOrigin;if(origin)void Linking.openURL(new URL('/inventory/listings?econveniProduct='+encodeURIComponent(product.productId),origin).href).catch(()=>{});},locked||!state.data?.authenticatedImageOrigin)}</View>)}{!state.data.canEdit&&<Text style={s.error}>閲覧のみの権限です。</Text>}
     <View style={s.actions}>{button('変更可能な商品を全選択',()=>controller.selectAll(),locked)}{button('選択を解除',()=>controller.clear(),locked)}</View>
     <View style={s.bulk}><Text style={s.label}>選択した商品へ一括設定</Text><TextInput accessibilityLabel="一括値下げ量" value={bulk} onChangeText={setBulk} keyboardType="number-pad" placeholder="例：1000 または 10" editable={!locked} style={s.input}/><View style={s.actions}>{button('円引きを適用',()=>controller.applyBulk(bulk,'yen'),locked||!state.selected.length)}{button('%引きを適用',()=>controller.applyBulk(bulk,'percent'),locked||!state.selected.length)}</View><Text style={s.small}>現在のヤフオク価格を基準に計算。率引きの1円未満は切り捨てます。</Text></View>
-    {state.data.items.map(row=>{const checked=state.selected.includes(row.id);return <View key={row.id} style={[s.card,checked&&s.checked]}>
+    {button("並べ替え · "+markdownSortOptions.find(option=>option.value===sort)?.label,()=>setSortOpen(!sortOpen),locked)}
+    {sortOpen&&<View style={s.actions}>{markdownSortOptions.map(option=><View key={option.value}>{button(option.label,()=>{setSort(option.value);setSortOpen(false);},locked)}</View>)}</View>}
+    {sortMarkdownRows(state.data.items,sort,row=>row.channels.YAHOO.currentPrice).map(row=>{const checked=state.selected.includes(row.id);return <View key={row.id} style={[s.card,checked&&s.checked]}>
      <View style={s.row}><Pressable accessibilityRole="checkbox" accessibilityLabel={`${row.displayId}を選択`} accessibilityState={{checked,disabled:locked||!row.eligible||!state.data?.canEdit}} disabled={locked||!row.eligible||!state.data?.canEdit} onPress={()=>controller.toggle(row.id)} style={s.check}><Text style={s.checkText}>{checked?'☑':'☐'}</Text></Pressable>{row.imageUrl?<Pressable accessibilityRole="button" accessibilityLabel={`${row.displayId}の写真を拡大`} onPress={()=>setPhoto(row.imageUrl)} style={s.photo}><Image source={wholesaleImageSource(row.imageUrl,state.data?.authenticatedImageOrigin,state.data?.imageHeaders)} style={s.photo}/></Pressable>:<View style={[s.photo,s.placeholder]}><Text style={s.small}>写真なし</Text></View>}<View style={s.item}><Text style={s.title}>{row.name}</Text><Text style={s.small}>{row.displayId}</Text></View></View>
      <View style={s.metrics}><View style={s.metric}><Text style={s.small}>購入金額＋送料 / 点</Text><Text style={s.value}>{markdownMoney(row.totalCost)}</Text></View><View style={s.metric}><Text style={s.small}>販売日数</Text><Text style={s.value}>{row.sellingDays===null?'未確認':`${row.sellingDays}日`}</Text></View></View>
      <Text style={s.label}>現在のヤフオク価格　{markdownMoney(row.channels.YAHOO.currentPrice)}</Text>
      <Text style={s.label}>変更するヤフオク販売価格（円）</Text><TextInput accessibilityLabel={`${row.displayId}の変更販売価格（円）`} value={state.prices[row.id]??''} onChangeText={value=>controller.setPrice(row.id,value)} editable={!locked&&row.eligible&&!!state.data?.canEdit} keyboardType="number-pad" placeholder="変更する価格を入力" style={s.input}/>
+     {row.mercariPublicUrl&&<PublicMarkdownPreview key={row.updatedAt+row.channels.YAHOO.currentPrice} row={row}/>}
      {!row.eligible&&<Text style={s.error}>{row.blockReason??'連携状態・現在価格を確認できないため変更できません。'}</Text>}
      {checked&&controller.plans.find(p=>p.row.id===row.id)?.plan.reason&&<Text style={s.error}>{controller.plans.find(p=>p.row.id===row.id)?.plan.reason}</Text>}
     </View>;})}{!state.data.items.length&&<Text style={s.description}>対象の商品はありません。</Text>}
