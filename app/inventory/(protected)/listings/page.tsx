@@ -1,5 +1,5 @@
+import { ListingNavigation } from "./ListingNavigation";
 import { Suspense } from "react";
-import Link from "next/link";
 import { canEditInventory, getInventoryRole } from "@/lib/amplify/requireInventoryUser";
 import { InventoryHeader } from "../../InventoryHeader";
 import { ListingsOverviewData } from "./ListingsOverviewData";
@@ -51,8 +51,8 @@ export default async function ListingsOverviewPage() {
   return (
     <div className="flex h-full flex-col">
       <InventoryHeader role={role} center={<h1 className="text-base font-bold text-gray-900">EC出品</h1>} />
+      <ListingNavigation current="listings" />
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-        <div className="mb-4 flex flex-wrap justify-end gap-2"><Link href="/inventory/listings/markdown" className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-900">値下げ一覧を開く</Link><Link href="/inventory/listings/wholesale" className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-900">業販一覧を開く</Link></div>
         <Suspense fallback={<ListingsOverviewSkeleton canEdit={canEditInventory(role)} />}>
           <ListingsOverviewData canEdit={canEditInventory(role)} />
         </Suspense>

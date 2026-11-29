@@ -1,3 +1,4 @@
+import { ListingNavigation } from "../ListingNavigation";
 import { Suspense } from "react";
 import {importWholesaleSelectionAction} from '@/app/actions/wholesaleSelection';
 import { getInventoryRole } from "@/lib/amplify/requireInventoryUser";
@@ -15,5 +16,7 @@ async function WholesaleData() {
 export default async function WholesalePage() {
   const role = await getInventoryRole();
   if (!role) return null;
-  return <div className="flex h-full flex-col"><InventoryHeader role={role} center={<h1 className="text-base font-bold text-gray-900">EC出品 · 業販</h1>}/><div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6"><Suspense fallback={<p role="status">業販一覧を読み込み中…</p>}><WholesaleData/></Suspense></div></div>;
+  return <div className="flex h-full flex-col"><InventoryHeader role={role} center={<h1 className="text-base font-bold text-gray-900">EC出品 · 業販</h1>}/>
+      <ListingNavigation current="wholesale" />
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6"><Suspense fallback={<p role="status">業販一覧を読み込み中…</p>}><WholesaleData/></Suspense></div></div>;
 }

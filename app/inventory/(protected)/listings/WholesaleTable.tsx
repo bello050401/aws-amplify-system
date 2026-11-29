@@ -132,7 +132,7 @@ export function WholesaleTable({ initialData, loadData, saveData,importSelection
 
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-xl font-bold">業販一覧</h2><p className="mt-1 text-sm text-slate-600">eコンビニで出品中の商品に連携したBELLO在庫</p></div>
-      <div className="flex flex-wrap gap-2"><Link href="/inventory/listings" className={button}>EC出品へ戻る</Link><button className={button} disabled={busy} onClick={() => void reload()}>{busy ? "処理中…" : "再読込"}</button></div>
+      <div className="flex flex-wrap gap-2"><button className={button} disabled={busy} onClick={() => void reload()}>{busy ? "処理中…" : "再読込"}</button></div>
     </div>
     {data && <details className="rounded-lg border border-slate-200 bg-white p-2 text-sm"><summary className="cursor-pointer py-1 text-slate-600">表示・連携情報（対象 {data.items.length}件）</summary><div className="space-y-2 pt-2">
       <p>確認日時: {data.checkedAt ? new Date(data.checkedAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }) + "（日本時間）" : "未取得"} · {data.items.length}件</p>
