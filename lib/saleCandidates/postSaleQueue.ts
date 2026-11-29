@@ -7,6 +7,7 @@ import {candidateStore,candidateConfig} from './store';
 import {PostSaleError} from './postSaleCore';
 import {approvedPostSaleJob,postSaleJobId} from './postSaleQueueCore';
 import type {PostSalePlan} from './postSaleModel';
+import {reconcilePostSaleStatusView} from './postSaleStatusView';
 
 export async function readPostSaleStatus(id:string):Promise<PostSalePlan|undefined>{
  return (await db.send(new GetCommand({TableName:table,Key:{pk:'SALE_EC#'+id},ConsistentRead:true}))).Item as PostSalePlan|undefined;
@@ -33,9 +34,11 @@ export async function enqueuePostSale(id:string,actor:string,token:string,confir
  if(fn)try{await new LambdaClient({region:process.env.AWS_REGION||'us-west-2',maxAttempts:1}).send(new InvokeCommand({FunctionName:fn,InvocationType:'Event',Payload:Buffer.from(JSON.stringify({mode:'POST_SALE'}))}),{abortSignal:AbortSignal.timeout(1200)});}catch{console.warn('POST_SALE_SCHEDULED_FALLBACK');}
  return approval.plan;
 }
-export async function postSaleJobStatus(ids:string[]){
+export async function postSaleJobStatus(ids:string[],automation:Record<string,{state?:string;updatedAt?:string;completedAt?:string}>={}){
  if(!ids.length)return {};
  const t=candidateConfig().tableName,keys=[...new Set(ids)].slice(0,80).map(id=>({id:postSaleJobId(id)}));
  const r=await db.send(new BatchGetCommand({RequestItems:{[t]:{Keys:keys,ConsistentRead:true,ProjectionExpression:'candidateId,#s,reason,updatedAt',ExpressionAttributeNames:{'#s':'state'}}}}));
- return Object.fromEntries((r.Responses?.[t]??[]).map(x=>[x.candidateId,x]));
+ const receipts=await db.send(new BatchGetCommand({RequestItems:{[table]:{Keys:[...new Set(ids)].slice(0,80).map(id=>({pk:'SALE_EC#'+id})),ConsistentRead:true,ProjectionExpression:'candidateId,#s,updatedAt',ExpressionAttributeNames:{'#s':'state'}}}}));
+ if(Object.keys(r.UnprocessedKeys??{}).length||Object.keys(receipts.UnprocessedKeys??{}).length)throw new PostSaleError('販売先の最新状態を取得できませんでした。');
+ return reconcilePostSaleStatusView(Object.fromEntries((r.Responses?.[t]??[]).map(x=>[x.candidateId,x])),receipts.Responses?.[table]??[],automation);
 }

@@ -22,7 +22,8 @@ export async function GET(request:Request){
   const u=new URL(request.url),state=u.searchParams.get('state')==='DONE'?'DONE':'PENDING';
   const store=candidateStore(),[page,fees,status,baseStatus]=await Promise.all([store.list(state,u.searchParams.get('cursor')||undefined),store.config(),store.status(),store.baseStatus()]);
   const items=await withCurrentSaleSummary(page.items);
-  const [automation,postSaleJobs]=await Promise.all([automationStatus(items.map(x=>x.id)),postSaleJobStatus(items.map(x=>x.id))]);
+  const automation=await automationStatus(items.map(x=>x.id));
+  const postSaleJobs=await postSaleJobStatus(items.map(x=>x.id),automation.jobs);
   return reply({items,cursor:page.cursor,fees,status,baseStatus,automation,postSaleJobs});
  }catch{return reply({error:'売却候補を取得できませんでした。'},503);}
 }

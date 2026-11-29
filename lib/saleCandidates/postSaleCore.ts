@@ -65,6 +65,17 @@ async function context(candidateId:string){
 const key=(id:string)=>({pk:'SALE_EC#'+id});
 export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,actor:string,packSizes:Partial<Record<EcChannel,number>>={}):Promise<PostSalePlan>{
  const old=(await db.send(new GetCommand({TableName:table,Key:key(candidateId),ConsistentRead:true}))).Item as (PostSalePlan&{pk:string})|undefined;
+ // A detail read must never replace an empty completed receipt with a new review.
+ if(old?.state==='COMPLETE'&&old.rows.length===0){
+  const current=await context(candidateId);
+  if(old.withoutEconveniListing)await verifyUnlistedSale(current.source.id);
+  const catalog=old.withoutEconveniListing?null:await ports.catalog(current.source.id);
+  const ids=Object.fromEntries(channels.map(channel=>[channel,catalog?.channels[channel]?.[current.source.id]?.externalId??null]));
+  const sameIds=old.listingIds?channels.every(channel=>(old.listingIds?.[channel]??null)===ids[channel]):channels.every(channel=>channel===current.soldChannel||!ids[channel]);
+  if(catalog?.errors.length||old.candidateId!==candidateId||old.sourceId!==current.source.id||old.sourceVersion!==current.source.updatedAt||old.remaining!==current.c.result!.remainingQuantity||old.soldChannel!==current.soldChannel||!sameIds)throw new PostSaleError('完了後の商品・数量・出品先を再確認してください。保存済みの完了記録は変更していません。');
+  return old;
+ }
+
  if(old&&(old.state==='QUEUED'||old.state==='EXECUTING'&&!!old.queuedAt||old.state==='COMPLETE'&&old.rows.length>0||old.state==='EXECUTING'&&old.expiresAt>Date.now())){
   if(old.state==='COMPLETE'&&!old.quantityDeferred)await ports.releaseStock?.(old.sourceId,candidateId);
   // An already completed EC confirmation must not keep showing 'stock unchanged'
@@ -152,7 +163,7 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
    rows.push({channel,externalId:linked.externalId,operation:'STOCK',state:remote.hasVariations?'BLOCKED':adjustment?'READY':remote.quantity===target&&stockCountTitle(remote.title,c.result!.remainingQuantity)===remote.title?'DONE':'READY',message:remote.hasVariations?'バリエーション別の在庫はBASEで確認してください。':adjustment?'eコンビニの保存情報を揃えてからBASEの数量を変更します。':'BASEの在庫数量を変更します。',beforeQuantity:remote.quantity,beforeTitle:remote.title,targetTitle:stockCountTitle(remote.title,c.result!.remainingQuantity),targetQuantity:target,unitsPerListing:pack,adjustment:adjustment??undefined,currentState:remote.visible?'出品中':'停止中'});
   }else rows.push({channel,externalId:linked.externalId,operation:'MANUAL',state:'BLOCKED',targetQuantity:c.result!.remainingQuantity,message:channel==='MERCARI_SHOPS'?'メルカリShopsで残り数量を手動変更してください。出品の削除は行いません。':'出品中のヤフオクは、残り在庫に合わせて手動で確認してください。売却済みページの再出品とは別の操作です。',currentState:'出品中'});
  }
- const plan:PostSalePlan={id:candidateId,candidateId,sourceId:source.id,sourceVersion:source.updatedAt,soldChannel,remaining:c.result!.remainingQuantity,quantityDeferred:c.result!.quantityDeferred===true,actor,expiresAt:Date.now()+600000,rows,state:'REVIEW',token:randomUUID(),updatedAt:new Date().toISOString(),title:String(source.name),productId:remote?.productId??old?.productId,checkedAt:new Date().toISOString()};
+ const plan:PostSalePlan={listingIds:Object.fromEntries(channels.map(channel=>[channel,catalog.channels[channel]?.[source.id]?.externalId??null])),id:candidateId,candidateId,sourceId:source.id,sourceVersion:source.updatedAt,soldChannel,remaining:c.result!.remainingQuantity,quantityDeferred:c.result!.quantityDeferred===true,actor,expiresAt:Date.now()+600000,rows,state:'REVIEW',token:randomUUID(),updatedAt:new Date().toISOString(),title:String(source.name),productId:remote?.productId??old?.productId,checkedAt:new Date().toISOString()};
  await db.send(new PutCommand({TableName:table,Item:{pk:key(candidateId).pk,...plan},ConditionExpression:old?'#state=:state AND #token=:token':'attribute_not_exists(pk)',...(old?{ExpressionAttributeNames:{'#state':'state','#token':'token'},ExpressionAttributeValues:{':state':old.state,':token':old.token}}:{})}));return plan;
 }
 export async function executePostSaleCore(ports:PostSalePorts,candidateId:string,actor:string,token:string,confirmed:boolean,terms=false):Promise<PostSalePlan>{
