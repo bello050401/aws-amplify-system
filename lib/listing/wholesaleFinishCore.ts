@@ -40,7 +40,7 @@ export async function finishWholesale(identity:WholesaleFinishIdentity,targets:W
    receipt=await p.commit(receipt,{...receipt,targets:next});
   }
   for(let index=0;index<receipt.targets.length;index++){
-   let target=receipt.targets[index];await p.check(receipt);
+   const target=receipt.targets[index];await p.check(receipt);
    // A previously completed target is checked read-only. If it was resumed,
    // this immutable operation never authorizes another stop.
    const reconcileOnly=!!target.attempted||!!target.done;

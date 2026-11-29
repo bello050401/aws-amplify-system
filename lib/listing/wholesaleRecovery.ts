@@ -7,7 +7,12 @@ export interface WholesaleRecoveryStorage {
   removeItem(key:string):void|Promise<void>;
 }
 export const wholesaleRecoveryKey=(owner:string)=>'bello:wholesale-pending:v1:'+encodeURIComponent(owner);
-const validRequest=(v:any):v is WholesaleSaveRequest=>!!v&&typeof v.mutationId==='string'&&!!v.mutationId&&typeof v.snapshotVersion==='string'&&!!v.snapshotVersion&&Array.isArray(v.items)&&v.items.length>0&&v.items.length<=100&&new Set(v.items.map((i:any)=>i?.id)).size===v.items.length&&v.items.every((i:any)=>i&&typeof i.id==='string'&&!!i.id&&typeof i.expectedUpdatedAt==='string'&&!!i.expectedUpdatedAt&&Number.isSafeInteger(i.quantity)&&i.quantity>0);
+const record=(value:unknown):value is Record<string,unknown>=>typeof value==='object'&&value!==null;
+const validRequest=(v:unknown):v is WholesaleSaveRequest=>{
+  if(!record(v)||typeof v.mutationId!=='string'||!v.mutationId||typeof v.snapshotVersion!=='string'||!v.snapshotVersion||!Array.isArray(v.items)||v.items.length===0||v.items.length>100)return false;
+  const items:unknown[]=v.items;
+  return items.every(i=>record(i)&&typeof i.id==='string'&&!!i.id&&typeof i.expectedUpdatedAt==='string'&&!!i.expectedUpdatedAt&&typeof i.quantity==='number'&&Number.isSafeInteger(i.quantity)&&i.quantity>0)&&new Set(items.map(i=>(i as Record<string,unknown>).id)).size===items.length;
+};
 export function parseWholesaleRecovery(raw:string|null,owner:string):WholesaleRecovery|null {
   if(raw===null)return null;
   const v=JSON.parse(raw) as WholesaleRecovery;

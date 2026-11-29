@@ -13,12 +13,13 @@ test('wholesale runtime policy grants exact resources and transaction-only write
   const policies = Template.fromStack(stack).findResources('AWS::IAM::ManagedPolicy');
   const statements = Object.values(policies)[0].Properties.PolicyDocument.Statement;
   assert.equal(statements.length, 3);
-  assert.deepEqual(statements[0].Action, ['dynamodb:UpdateItem', 'dynamodb:ConditionCheckItem']);
+  assert.equal(statements[0].Action, 'dynamodb:UpdateItem');
   assert.equal(statements[0].Resource, arns[0]);
   assert.equal(statements[1].Action, 'dynamodb:GetItem');
   assert.equal(statements[1].Resource, arns[1]);
   assert.equal(statements[1].Condition, undefined);
   assert.equal(statements[2].Action, 'dynamodb:ConditionCheckItem');
-  assert.deepEqual(statements[2].Resource, [arns[1], arns[2]]);
-  for (const i of [0, 2]) assert.deepEqual(statements[i].Condition, { StringEquals: { 'dynamodb:EnclosingOperation': 'TransactWriteItems' } });
+  assert.deepEqual(statements[2].Resource, arns);
+  assert.equal(statements[2].Condition, undefined);
+  for (const i of [0]) assert.deepEqual(statements[i].Condition, { StringEquals: { 'dynamodb:EnclosingOperation': 'TransactWriteItems' } });
 });

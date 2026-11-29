@@ -15,7 +15,7 @@ test('empty, duplicate, oversized, malformed selection rejected; selected-only r
 test('portable Japanese multipage PDF embeds actual PNG bytes, fallback, long title and unit',async()=>{
  const item=wholesaleListItem(stock,categories)!;
  const items=Array.from({length:11},(_,i)=>({...item,id:'pdf-'+i,name:i===0?'日本語の長い商品名・椅子と家具'.repeat(20).slice(0,240):`写真付き商品 ${i+1}`,managementNumber:i===0?'管理番号'.repeat(20):'A-'+i,quantity:i+1}));
- const photo=await readFile('public/bello-system-icon.png');let calls:string[]=[];
+ const photo=await readFile('public/bello-system-icon.png');const calls:string[]=[];
  const bytes=await createWholesaleListPdf(items,async id=>{calls.push(id);if(id==='pdf-2')throw Error('missing');return id==='pdf-1'?null:photo;});
  assert.deepEqual(calls,items.map(i=>i.id));const pdf=await PDFDocument.load(bytes);assert.equal(pdf.getPageCount(),3);assert.equal(pdf.getTitle(),'BELLO 業者間商品リスト');
  await mkdir('artifacts/wholesale-share',{recursive:true});await writeFile('artifacts/wholesale-share/wholesale-list-fixture.pdf',bytes);assert.ok(bytes.length>30000);
