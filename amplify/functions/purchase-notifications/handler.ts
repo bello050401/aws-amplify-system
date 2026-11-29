@@ -13,6 +13,15 @@ export async function handler(){
   const p=JSON.parse(result.SecretString??'{}');return p.configured&&p.clientId&&p.clientSecret?{clientId:p.clientId,clientSecret:p.clientSecret}:null;
  }));
  const mail=await importPurchases(db,table);
- if(process.env.YAHOO_PAYMENT_FUNCTION)await new LambdaClient({}).send(new InvokeCommand({FunctionName:process.env.YAHOO_PAYMENT_FUNCTION,InvocationType:'Event'}));
+ // Import receipts are durable before waking either consumer. A failed payment
+ // wake must not prevent delisting; their schedules recover a lost invocation.
+ const wakes=await Promise.allSettled([
+  process.env.YAHOO_PAYMENT_FUNCTION,
+  process.env.SALE_AUTOMATION_FUNCTION,
+ ].map(async functionName=>{
+  if(!functionName)return;
+  await new LambdaClient({maxAttempts:1}).send(new InvokeCommand({FunctionName:functionName,InvocationType:'Event'}),{abortSignal:AbortSignal.timeout(1200)});
+ }));
+ for(const [index,result] of wakes.entries())if(result.status==='rejected')console.warn(index===0?'YAHOO_PAYMENT_SCHEDULED_FALLBACK':'SALE_AUTOMATION_SCHEDULED_FALLBACK');
  return {...mail,base};
 }

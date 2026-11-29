@@ -175,6 +175,10 @@ const saleAutomation=new NodejsFunction(saleStack,'SaleAutomation',{
   BASE_MANUAL_LISTING_ENABLED:'1',EXTERNAL_WRITES_ENABLED:'BASE',BASE_REQUEST_READ_ORDERS:'1',BASE_REQUEST_WRITE_ITEMS:'1',
   BELLO_SYSTEM_ERRORS_RELEASE:/^[a-f0-9]{7,40}$/.test(process.env.AWS_COMMIT_ID||'')?process.env.AWS_COMMIT_ID!:'unknown',
  }});
+// Wake the existing private worker as soon as notification import has persisted.
+// Scope invocation to this function; no inventory or EC permissions on the importer.
+saleAutomation.grantInvoke(backend.purchaseNotifications.resources.lambda);
+backend.purchaseNotifications.addEnvironment('SALE_AUTOMATION_FUNCTION',saleAutomation.functionName);
 purchaseTable.grantReadWriteData(saleAutomation);
 saleAutomation.addToRolePolicy(new PolicyStatement({actions:['cognito-idp:AdminGetUser','cognito-idp:AdminListGroupsForUser'],resources:[backend.auth.resources.userPool.userPoolArn]}));
 grantInventoryHistoryReferences(saleAutomation);
