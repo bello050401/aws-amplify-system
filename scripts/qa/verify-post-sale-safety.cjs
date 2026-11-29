@@ -26,6 +26,35 @@ const mods={
 };
 mods['./store']=mods['@/lib/saleCandidates/store'];const module={exports:{}};vm.runInNewContext(built.outputFiles[0].text,{module,exports:module.exports,require:k=>{if(!(k in mods))throw Error('Unexpected dependency '+k);return mods[k];},Date,Map,Set,console});
 const {reviewPostSale,executePostSale}=module.exports;const reset=()=>{blankFromSync=false;soldCategory=false;plans.clear();calls=[];stock=5;title='【在庫5】椅子';version='v1';sourceCount=null;soldCount=2;saleIdentity=true;fullSale=false;soldOrder='order';soldVersion=null;selling=false;deleted=false;remoteFailure=false;observation={remote:null,reviews:{}};reviewFailure=false;};
+// Resuming a BASE receipt suppresses the shared live read. Yahoo still gets its own preflight.
+{
+  const adapter=mods['@/lib/listing/econveni/saleAdjustment'];
+  const originalReview=adapter.reviewSaleAdjustment;
+  const originalStarted=adapter.saleAdjustmentStarted;
+  let verified=0;
+  adapter.saleAdjustmentStarted=async request=>request.channel==='BASE';
+  adapter.reviewSaleAdjustment=async request=>{
+    assert.equal(request.channel,'YAHOO');
+    assert.equal(request.listingId,'order');
+    assert.equal(request.remaining,3);
+    verified++;
+    return {...request,quantity:1};
+  };
+  market='YAHOO';
+  const originalGet=mods['./store'].candidateStore;
+  mods['./store'].candidateStore=()=>({get:async()=>({...candidate(),externalListingId:'order'})});
+  plans.set('SALE_EC#c',{state:'REVIEW',token:'prior',rows:[{channel:'BASE',state:'VERIFY_REQUIRED',operation:'STOCK',adjustment:{channel:'BASE'}}]});
+  const resumed=await reviewPostSale('c','owner');
+  assert.equal(resumed.rows.find(row=>row.channel==='YAHOO').state,'READY');
+  assert.equal(resumed.rows.find(row=>row.channel==='YAHOO').targetQuantity,1);
+  assert.equal(verified,1);
+  assert.equal(calls.length,0);
+  mods['./store'].candidateStore=originalGet;
+  adapter.reviewSaleAdjustment=originalReview;
+  adapter.saleAdjustmentStarted=originalStarted;
+  reset();
+  market='MERCARI';
+}
 let p=await reviewPostSale('c','owner',{BASE:2});assert(p.rows.filter(r=>r.channel==='MERCARI_SHOPS').every(r=>r.operation==='MANUAL'));assert.equal(p.rows.find(r=>r.channel==='BASE').targetQuantity,1);assert.equal(calls.length,0);
 await assert.rejects(()=>executePostSale('c','owner',p.token,false));assert.equal(calls.length,0);
 await assert.rejects(()=>executePostSale('c','different',p.token,true));assert.equal(calls.length,0);

@@ -124,9 +124,11 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
     const soldId=c.externalListingId||(c.identifierType==='AUCTION'?c.orderId:'');
     const current=remote?.channels.YAHOO;
    if(prior?.adjustment&&started.has(channel)){if(packSizes.YAHOO!==undefined&&packSizes.YAHOO!==prior.unitsPerListing)throw new PostSaleError('処理開始後は点数を変更できません。');rows.push({...prior,state:'READY'});continue;}
-    if(!soldId||current?.listingId!==soldId){rows.push({channel,externalId:soldId,operation:'RELIST',state:'BLOCKED',message:'売れたオークションIDとeコンビニの紐付けを確認してください。別のページは変更しません。'});continue;}
+    if(!soldId||(current && current.listingId!==soldId)){rows.push({channel,externalId:soldId,operation:'RELIST',state:'BLOCKED',message:'売れたオークションIDとeコンビニの紐付けを確認してください。別のページは変更しません。'});continue;}
     const pack=packSizes.YAHOO??prior?.unitsPerListing??soldPack;if(!Number.isSafeInteger(pack)||pack<1||pack>10000)throw new PostSaleError('出品1個あたりの点数を確認してください。');
     if(c.result!.remainingQuantity<pack){rows.push({channel,externalId:soldId,operation:'MANUAL',state:'BLOCKED',message:'残り在庫が1セット分に足りません。セット内容を手動で確認してください。',unitsPerListing:pack});continue;}
+    // While resuming another channel, the shared observation is deliberately absent.
+    // The Yahoo-specific review still checks the live listing against the sold ID.
     const adjustment=await reviewSaleAdjustment({candidateId,inventoryId:source.id,channel,listingId:soldId,remaining:c.result!.remainingQuantity,pack,inventoryVersion:source.updatedAt});
     rows.push({channel,externalId:soldId,operation:'RELIST',state:adjustment?'READY':'BLOCKED',message:adjustment?'eコンビニの「消」で古いIDを解除し、残り在庫を新しい商品ページとして出品します。売却済みページは残ります。':'先にeコンビニと商品を紐付けてください。',adjustment:adjustment??undefined,requiresTerms:true,targetQuantity:adjustment?.quantity,beforeQuantity:adjustment?.beforeQuantity,unitsPerListing:pack,currentState:'売却済み'});
    }else if(channel==='MERCARI_SHOPS'&&c.result!.remainingQuantity>0)rows.push({channel,externalId:c.externalListingId??'',operation:'MANUAL',state:'BLOCKED',targetQuantity:c.result!.remainingQuantity,message:'売れたページを残し、メルカリShopsで残り数量を手動変更してください。',currentState:'売却先・ページ保持'});
