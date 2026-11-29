@@ -17,7 +17,7 @@ import {yahooPaymentPlan} from '../../../lib/saleCandidates/yahooPaymentModel';
 import {parseBaseOrder} from '../../../lib/saleCandidates/baseOrders';
 import {getAccessToken} from '../../../lib/base/oauth';
 import type {SaleCandidate} from '../../../lib/saleCandidates/model';
-import {shouldSeedAutomation} from '../../../lib/saleCandidates/automationEligibility';
+import {canReclassifyRecordedSale,canRecoverMissingBinding,shouldSeedAutomation} from '../../../lib/saleCandidates/automationEligibility';
 import {runPostSaleJob,postSaleJobSaveRequest,type PostSaleJob} from '../../../lib/saleCandidates/postSaleQueueCore';
 import type {PostSalePlan} from '../../../lib/saleCandidates/postSaleModel';
 import {ECONVENI_WORKFLOW_TABLE} from '../../../lib/listing/econveni/runtimeStore';
@@ -32,12 +32,14 @@ import {createRecordedMercariSaleGuard,MERCARI_RECORDED_SALE_REASON} from '../..
 import {completeYahooSaleFacts} from '../../../lib/saleCandidates/yahooSaleFactsServer';
 import {reportSaleAutomationFailure} from '../../../lib/saleCandidates/errorReporting';
 
+import {createRecordedChannelSaleGuard,CHANNEL_RECORDED_SALE_REASON} from '../../../lib/saleCandidates/recordedChannelSale';
+
 const required=(name:string)=>{const v=process.env[name];if(!v)throw Error('SALE_CONFIGURATION_MISSING');return v;};
 const table=()=>required('SALE_CANDIDATES_TABLE');
 const actor='BELLO_SALE_AUTOMATION';
 const ec:PostSalePorts={automatic:true,automaticYahooStop,releaseStock:(id,candidate)=>releaseAutomationStock(db,table(),id,candidate),desktopMercari:postSaleMercari,desktopMercariComplete:postSaleMercariComplete,catalog:id=>getEcListingCatalogCore('ADMIN',id),reviewStop:stopListing,executeStop:(r,a)=>stopListing(r.inventoryId,r.channel,a,r.token)};
 const confirmedEc:PostSalePorts={...ec,automatic:false,background:true};
-const machineErrors=new Set(['MERCARI_ORDER_ALREADY_RECORDED','MERCARI_RECORDED_SALE_CHECK_UNAVAILABLE','BASE_ORDER_VERIFY_FAILED','BASE_ORDER_CHANGED','YAHOO_SALE_AUTH_REQUIRED','YAHOO_SALE_ACCESS_DENIED','YAHOO_SALE_RATE_LIMITED','YAHOO_SALE_FORM_CHANGED','YAHOO_SALE_READ_UNAVAILABLE','SALE_RESULT_UNCONFIRMED','SALE_SKU_FAILED','SALE_CONFIGURATION_MISSING','AUTH_REQUIRED','ADDITIONAL_AUTH','SESSION_EXPIRED','RATE_LIMITED','VERIFY_REQUIRED','STATE_UNAVAILABLE','WAIT_INTERVAL','BUSY_OR_STOPPED']);
+const machineErrors=new Set(['MERCARI_ORDER_ALREADY_RECORDED','MERCARI_RECORDED_SALE_CHECK_UNAVAILABLE','CHANNEL_ORDER_ALREADY_RECORDED','CHANNEL_RECORDED_SALE_CHECK_UNAVAILABLE','BASE_ORDER_VERIFY_FAILED','BASE_ORDER_CHANGED','YAHOO_SALE_AUTH_REQUIRED','YAHOO_SALE_ACCESS_DENIED','YAHOO_SALE_RATE_LIMITED','YAHOO_SALE_FORM_CHANGED','YAHOO_SALE_READ_UNAVAILABLE','SALE_RESULT_UNCONFIRMED','SALE_SKU_FAILED','SALE_CONFIGURATION_MISSING','AUTH_REQUIRED','ADDITIONAL_AUTH','SESSION_EXPIRED','RATE_LIMITED','VERIFY_REQUIRED','STATE_UNAVAILABLE','WAIT_INTERVAL','BUSY_OR_STOPPED']);
 const safeCode=(e:unknown)=>{const error=e as {code?:string;name?:string;message?:string};if(error?.message&&machineErrors.has(error.message))return error.message;const v=error?.code||error?.name;return v&&/^[A-Za-z0-9_]{1,64}$/.test(v)?v:'UNCONFIRMED';};
 async function get(id:string){return (await db.send(new GetCommand({TableName:table(),Key:{id},ConsistentRead:true}))).Item;}
 async function freshBase(c:SaleCandidate):Promise<SaleCandidate>{
@@ -56,7 +58,9 @@ export async function handler(event?:{mode?:string}){
  if(event?.mode==='CATALOG_MAINTENANCE')return runCatalogMaintenance();
  const started=Date.now(),config=await get('AUTOMATION_CONFIG');
  const recordedMercariSale=createRecordedMercariSaleGuard(db,inventoryTable('Inventory'));
+ const recordedChannelSale=createRecordedChannelSaleGuard(db,inventoryTable('Inventory'),table());
  const recordedSale=async(c:SaleCandidate,beforeMutation=false)=>{
+  if(await recordedChannelSale(c,beforeMutation))return true;
   if(!await recordedMercariSale(c,beforeMutation))return false;
   await holdRecordedMercariIdentification(c);return true;
  };
@@ -66,7 +70,7 @@ export async function handler(event?:{mode?:string}){
   const page=await db.send(new QueryCommand({TableName:table(),IndexName:'ByState',KeyConditionExpression:'#s=:s',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':s':'PENDING'},Limit:20}));
   const rows=[];
   for(const row of page.Items??[]){try{const c=await freshBase(row as SaleCandidate),ids=c.channel!=='DIRECT'?await exactListingInventoryIds(c.channel==='MERCARI'?'MERCARI_SHOPS':c.channel,c.externalListingId??''):[];
-   const decision=await recordedMercariSale(c)?{kind:'REVIEW' as const,reason:MERCARI_RECORDED_SALE_REASON}:automaticSaleDecision(c,ids,ids.length===1?(await getInventoryRaw(ids[0])??null):null,fees,config?.enabledAt??new Date().toISOString());
+   const decision=await recordedChannelSale(c)?{kind:'REVIEW' as const,reason:CHANNEL_RECORDED_SALE_REASON}:await recordedMercariSale(c)?{kind:'REVIEW' as const,reason:MERCARI_RECORDED_SALE_REASON}:automaticSaleDecision(c,ids,ids.length===1?(await getInventoryRaw(ids[0])??null):null,fees,config?.enabledAt??new Date().toISOString());
    rows.push({candidateId:c.id,channel:c.channel,matches:ids.length,decision:decision.kind,reason:'reason'in decision?decision.reason:null});
   }catch(e){rows.push({candidateId:row.id,error:safeCode(e)});}}
   return {mode:'PREVIEW',enabled:config?.enabled===true,rows,more:!!page.LastEvaluatedKey,photoStorageConfigured:!!process.env.PHOTO_REGISTRATION_TABLE_NAME&&!!process.env.PHOTO_REGISTRATION_BUCKET_NAME};
@@ -120,7 +124,19 @@ export async function handler(event?:{mode?:string}){
      const now=new Date().toISOString(),job:AutomationJob={id,candidateId:row.id,state:'SALE_AUTO_ACTIVE',phase:'IDENTIFY',createdAt:now,updatedAt:now,receivedAt:row.receivedAt,attempts:0,version:randomUUID()};
      try{await db.send(new PutCommand({TableName:table(),Item:job,ConditionExpression:'attribute_not_exists(id)'}));jobs.set(job.id,job);}catch(e){if((e as Error).name!=='ConditionalCheckFailedException')throw e;}
     }else if(state==='SALE_AUTO_ACTIVE')jobs.set(row.id,row as AutomationJob);
-    else {const c=await store.get(row.candidateId);if(c?.state==='DONE'&&c.completedAt&&(row.phase==='REVIEW'&&!row.saleAt||row.retryRequested)){jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0} as AutomationJob);}}
+    else {
+     const c=await store.get(row.candidateId);
+     if(c?.state==='DONE'&&c.completedAt&&(row.phase==='REVIEW'&&!row.saleAt||row.retryRequested))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0} as AutomationJob);
+     else if(c&&canReclassifyRecordedSale(c,row as AutomationJob,config.enabledAt)){
+      // Only schedule the existing guard's metadata hold; no ID repair or sale retry.
+      try{if(await recordedChannelSale(c))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,bindingRecoveryVersion:1} as AutomationJob);}
+      catch(e){console.error('SALE_RECORDED_RECHECK_FAILED',{code:safeCode(e)});}
+     }
+     else if(c&&canRecoverMissingBinding(c,row as AutomationJob,config.enabledAt)){
+      const ids=await exactListingInventoryIds(c.channel==='MERCARI'?'MERCARI_SHOPS':c.channel as 'BASE'|'YAHOO',c.externalListingId!);
+      if(ids.length===1)jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,bindingRecoveryVersion:1} as AutomationJob);
+     }
+    }
    }
   }
   for(const job of jobs.values()){
@@ -139,7 +155,7 @@ export async function handler(event?:{mode?:string}){
     }
     const result=await runAutomaticSale(job,{now:Date.now,candidate:()=>store.get(job.candidateId),save,decide:async current=>{
      let c=await freshBase(current);
-     if(await recordedSale(c))return {kind:'REVIEW',reason:MERCARI_RECORDED_SALE_REASON};
+     if(await recordedSale(c))return {kind:'REVIEW',reason:c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON};
      if(c.channel==='YAHOO'&&Date.parse(c.yahooAuthenticatedWonAt??'')>=Date.parse(config.enabledAt))c=await completeYahooSaleFacts(c,db,table());
      const ids=c.channel!=='DIRECT'?await exactListingInventoryIds(c.channel==='MERCARI'?'MERCARI_SHOPS':c.channel,c.externalListingId??''):[];
      if(c.yahooSaleEvidence?.source==='TRUSTED_NOTICE_LINKED_CLOSED_LISTING'){
@@ -148,7 +164,7 @@ export async function handler(event?:{mode?:string}){
      }
      return automaticSaleDecision(c,ids,ids.length===1?(await getInventoryRaw(ids[0])??null):null,fees,config.enabledAt);
     },identify:resolveMercariSale,prepare:async(c,request)=>{
-     if(await recordedSale(c,true))return {status:'REVIEW',reason:MERCARI_RECORDED_SALE_REASON};
+     if(await recordedSale(c,true))return {status:'REVIEW',reason:c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON};
      if(!await claimAutomationStock(db,table(),request.inventoryId,c.id))return {status:'WAIT',reason:'PREVIOUS_SALE_PENDING'};
      job.inventoryId=request.inventoryId;await save(job);
      const channel=c.channel==='MERCARI'?'MERCARI_SHOPS':c.channel;
@@ -157,13 +173,13 @@ export async function handler(event?:{mode?:string}){
      if(!inventory||inventory.updatedAt!==request.expectedUpdatedAt)return {status:'REVIEW',reason:'STOCK_CHANGED'};
      if(c.channel==='MERCARI'){const verified=await verifyMercariSale(c,inventory);return {...verified,reason:verified.status==='DONE'?undefined:'MERCARI_DESKTOP_VERIFICATION'};}
      return {status:'DONE'};
-    },sell:async(c,request)=>{if(await recordedSale(c,true))throw Error(MERCARI_RECORDED_SALE_REASON);return createSoldOutService({db,table:inventoryTable,...stock,yahooPayment:yahooPaymentPlan(c),saleCommit:(result,now)=>[...automationStockGuard(table(),request.inventoryId,c.id),...store.commit(c,actor,result,now)]})(request,actor);},review:id=>reviewPostSaleCore(ec,id,actor),execute:p=>executePostSaleCore(ec,p.candidateId,actor,p.token,true,config.yahooRelistTerms===true)});
+    },sell:async(c,request)=>{if(await recordedSale(c,true))throw Error(c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON);return createSoldOutService({db,table:inventoryTable,...stock,yahooPayment:yahooPaymentPlan(c),saleCommit:(result,now)=>[...automationStockGuard(table(),request.inventoryId,c.id),...store.commit(c,actor,result,now)]})(request,actor);},review:id=>reviewPostSaleCore(ec,id,actor),execute:p=>executePostSaleCore(ec,p.candidateId,actor,p.token,true,config.yahooRelistTerms===true)});
     if(result.state==='SALE_AUTO_COMPLETE'&&result.inventoryId)await releaseAutomationStock(db,table(),result.inventoryId,result.candidateId);
     if(result.state==='SALE_AUTO_ATTENTION'&&result.reason)await reportSaleAutomationFailure(result.candidateId,result.phase,result.reason);
     processed++;if(result.state==='SALE_AUTO_COMPLETE')complete++;if(result.state==='SALE_AUTO_ATTENTION')attention++;
    }catch(e){
     job.attempts++;job.reason=safeCode(e);job.updatedAt=new Date().toISOString();
-    job.state=job.reason===MERCARI_RECORDED_SALE_REASON||job.attempts>=3?'SALE_AUTO_ATTENTION':'SALE_AUTO_ACTIVE';if(job.reason===MERCARI_RECORDED_SALE_REASON)job.phase='REVIEW';job.nextAt=Date.now()+300000;
+    job.state=[MERCARI_RECORDED_SALE_REASON,CHANNEL_RECORDED_SALE_REASON].includes(job.reason)||job.attempts>=3?'SALE_AUTO_ATTENTION':'SALE_AUTO_ACTIVE';if([MERCARI_RECORDED_SALE_REASON,CHANNEL_RECORDED_SALE_REASON].includes(job.reason))job.phase='REVIEW';job.nextAt=Date.now()+300000;
     await save(job);await reportSaleAutomationFailure(job.candidateId,job.phase,job.reason);attention++;
    }
   }

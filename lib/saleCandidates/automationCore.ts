@@ -2,7 +2,7 @@ import type {SaleCandidate} from './model';
 import type {SoldOutRequest,SoldOutResult} from '../inventory/soldOutInput';
 import type {AutomaticDecision} from './automationPolicy';
 import type {PostSalePlan} from './postSaleModel';
-export type AutomationJob={id:string;candidateId:string;inventoryId?:string;state:'SALE_AUTO_ACTIVE'|'SALE_AUTO_ATTENTION'|'SALE_AUTO_COMPLETE';phase:'IDENTIFY'|'WAITING'|'REVIEW'|'SALE'|'EC'|'COMPLETE';reason?:string;createdAt:string;updatedAt:string;receivedAt:string;nextAt?:number;saleAt?:string;completedAt?:string;attempts:number;elapsedMs?:number;version:string};
+export type AutomationJob={id:string;candidateId:string;inventoryId?:string;bindingRecoveryVersion?:number;state:'SALE_AUTO_ACTIVE'|'SALE_AUTO_ATTENTION'|'SALE_AUTO_COMPLETE';phase:'IDENTIFY'|'WAITING'|'REVIEW'|'SALE'|'EC'|'COMPLETE';reason?:string;createdAt:string;updatedAt:string;receivedAt:string;nextAt?:number;saleAt?:string;completedAt?:string;attempts:number;elapsedMs?:number;version:string};
 export type AutomationPorts={
  now:()=>number;
  candidate:()=>Promise<SaleCandidate|undefined>;

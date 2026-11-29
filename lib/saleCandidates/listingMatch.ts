@@ -36,6 +36,11 @@ export async function exactListingInventoryIds(channel:'BASE'|'YAHOO'|'MERCARI_S
   // A stale baseline cannot identify an order after the remote listing ID changed.
   if(observed===externalListingId&&(!baseline||baseline===observed))ids.add(link.inventoryId);
  }
- if(channel==='MERCARI_SHOPS')for(const workflow of await readEconveniCatalog())if(workflow.channels.MERCARI_SHOPS.listingId===externalListingId)ids.add(workflow.inventoryId);
+ // BASE is not a workflow channel: its immutable item ID lives on the saved product.
+ // Join only the recorded product owner to the observed exact listing, preserving conflicts.
+ for(const workflow of await readEconveniCatalog()){
+  const product=manual.snapshot?.products.find(p=>p.productId===workflow.save.productId);
+  if((channel==='MERCARI_SHOPS'&&workflow.channels.MERCARI_SHOPS.listingId===externalListingId)||(product?.channels[channel]?.listingId===externalListingId&&(!product.inventoryMarker||product.inventoryMarker===workflow.inventoryId)))ids.add(workflow.inventoryId);
+ }
  return [...ids];
 }
