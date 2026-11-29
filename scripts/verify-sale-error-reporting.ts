@@ -2,23 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {SystemErrorQueue} from '../lib/systemErrors/queue';
 import {saleFailureSignal,saleErrorReceipt,saleDiagnosticRelease} from '../lib/saleCandidates/errorReporting';
+import {GetCommand,TransactWriteCommand} from '@aws-sdk/lib-dynamodb';
+
+type StoredRow=Record<string,unknown>&{id?:string;pk?:string;sk?:string;count?:number;eventId?:string};
 const signal=saleFailureSignal('EC','EC_RESULT_UNCONFIRMED')!;
 class AtomicStore {
- rows=new Map<string,any>();fail=false;
- key(table:string,key:any){return table+'|'+(key.id||key.pk+'|'+key.sk);}
- async send(command:any){
+ rows=new Map<string,StoredRow>();fail=false;
+ key(table:string|undefined,key:Record<string,unknown>|undefined){assert(table&&key);return table+'|'+(key.id||key.pk+'|'+key.sk);}
+ async send(command:GetCommand|TransactWriteCommand){
+  if(command instanceof GetCommand)return {Item:this.rows.get(this.key(command.input.TableName,command.input.Key))};
   const i=command.input;
-  if(command.constructor.name==='GetCommand')return {Item:this.rows.get(this.key(i.TableName,i.Key))};
-  if(command.constructor.name!=='TransactWriteCommand')throw Error('Unexpected operation');
   if(this.fail)throw Error('Network unavailable');
   const cancel=()=>{throw Object.assign(Error('Conditional failure'),{name:'TransactionCanceledException'});};
-  for(const p of i.TransactItems){
+  for(const p of i.TransactItems??[]){
    if(p.Put&&this.rows.has(this.key(p.Put.TableName,p.Put.Item)))cancel();
-   if(p.Update&&Number(this.rows.get(this.key(p.Update.TableName,p.Update.Key))?.count||0)>=p.Update.ExpressionAttributeValues[':max'])cancel();
-   if(p.ConditionCheck&&this.rows.get(this.key(p.ConditionCheck.TableName,p.ConditionCheck.Key))?.eventId!==p.ConditionCheck.ExpressionAttributeValues[':event'])cancel();
+   if(p.Update&&Number(this.rows.get(this.key(p.Update.TableName,p.Update.Key))?.count||0)>=Number(p.Update.ExpressionAttributeValues?.[':max']))cancel();
+   if(p.ConditionCheck&&this.rows.get(this.key(p.ConditionCheck.TableName,p.ConditionCheck.Key))?.eventId!==p.ConditionCheck.ExpressionAttributeValues?.[':event'])cancel();
   }
-  for(const p of i.TransactItems){
-   if(p.Put)this.rows.set(this.key(p.Put.TableName,p.Put.Item),structuredClone(p.Put.Item));
+  for(const p of i.TransactItems??[]){
+   if(p.Put)this.rows.set(this.key(p.Put.TableName,p.Put.Item),structuredClone(p.Put.Item!));
    if(p.Update){const k=this.key(p.Update.TableName,p.Update.Key);this.rows.set(k,{...p.Update.Key,count:Number(this.rows.get(k)?.count||0)+1});}
   }
   return {};

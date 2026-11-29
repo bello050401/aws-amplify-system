@@ -21,12 +21,12 @@ test('binding recovery only once for post-enable pending notification; no comple
 });
 test('managed DONE sibling with exact sold row proof does not block another BASE line; legacy or same line holds',async()=>{
  const current={...c,id:'candidate-b',orderLineId:'line-b'};
- let managed:any={id:'candidate-a',orderLineId:'line-a',channel:'BASE',orderId:'order',state:'DONE',result:{soldId:'sold-a'}};
+ const managed={id:'candidate-a',orderLineId:'line-a',channel:'BASE',orderId:'order',state:'DONE',result:{soldId:'sold-a'}};
  const guard=createRecordedChannelSaleGuard({send:async cmd=>({Items:cmd.input.TableName==='inventory'?[{id:'sold-a',market:'ベイス',externalProductId:'order',saleEndDate:'2026-11-28'}]:[managed]})},'inventory','candidates');
  assert.equal(await guard(current),false);managed.orderLineId='line-b';assert.equal(await guard(current,true),true);managed.orderLineId='';assert.equal(await guard(current,true),true);managed.orderLineId='line-a';managed.result.soldId='different';assert.equal(await guard(current,true),true);
 });
 test('fresh sell-boundary read catches a manual sale appearing after prepare',async()=>{
- let rows:any[]=[];const guard=createRecordedChannelSaleGuard({send:async()=>({Items:rows})},'inventory');
+ let rows:Record<string,unknown>[]=[];const guard=createRecordedChannelSaleGuard({send:async()=>({Items:rows})},'inventory');
  assert.equal(await guard(c,true),false);rows=[{id:'manual-split',market:'ベイス',externalProductId:'order',saleEndDate:'2026-11-28'}];assert.equal(await guard(c,true),true);
 });
 test('Yahoo same-order split/reservation with no sale date blocks replay and leaves DONE continuation available',async()=>{
@@ -38,7 +38,7 @@ test('Yahoo same-order split/reservation with no sale date blocks replay and lea
 });
 test('WAITING Yahoo source reservation holds exact auction without changed market/order/date; unrelated active listing does not',async()=>{
  const yahoo={...c,channel:'YAHOO' as const,orderId:'h1253851506'};
- let row:any={id:'source',customFields:JSON.stringify({__belloYahooPayment:{auctionId:'h1253851506',candidateId:'candidate',state:'WAITING',quantityDeferred:true}})};
+ let row:Record<string,unknown>={id:'source',customFields:JSON.stringify({__belloYahooPayment:{auctionId:'h1253851506',candidateId:'candidate',state:'WAITING',quantityDeferred:true}})};
  const guard=createRecordedChannelSaleGuard({send:async()=>({Items:[row]})},'inventory');assert.equal(await guard(yahoo,true),true);
  row={id:'source',customFields:{__belloYahooPayment:{auctionId:'h1253851506',state:'WAITING'}}};assert.equal(await guard(yahoo,true),true);
  row={id:'source',customFields:JSON.stringify({auctionId:'h1253851506'})};assert.equal(await guard(yahoo,true),false);
