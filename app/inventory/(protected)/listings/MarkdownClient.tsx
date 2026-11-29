@@ -7,7 +7,7 @@ const load=async(refreshCatalog?:boolean)=>{
  if(!refreshCatalog)return markdownDataView(await loadMarkdownAction());
  const result=await refreshMarkdownAction();
  if(!result.ok)throw Error(result.message);
- return markdownDataView(result.data);
+ return markdownDataView(await loadMarkdownAction());
 };
 const jobs=async()=>(await markdownJobsAction()).map(markdownJobView);
 const status=async(id:string)=>{const job=await markdownJobStatusAction(id);if(!job)throw Error('処理を確認できません。');return markdownJobView(job);};

@@ -30,6 +30,10 @@ const targetKey=(b:MarkdownBinding)=>({pk:'ECONVENI#NATIVE_TARGET#'+b.productId+
 const sharedTargetKey=(b:MarkdownBinding)=>({pk:'EC_MUTATION_TARGET#'+b.channel+'#'+b.listingId});
 const observe=(c:MarkdownChannel,id:string,listing:string,reconcile?:{actor:string;price:number;fingerprint:string})=>c==='YAHOO'?observeMarkdownYahoo(id,listing):c==='BASE'?observeMarkdownBase(id,listing):observeMarkdownMercari(id,listing,reconcile);
 const execute=(c:MarkdownChannel,b:MarkdownObservation,p:number,reserve:MarkdownReserve,actor:string,jobId:string)=>c==='YAHOO'?executeMarkdownYahoo(b,p,reserve,jobId):c==='BASE'?executeMarkdownBase(b,p,reserve):executeMarkdownMercari(b,p,reserve,actor);
+const priceReadError=(error:unknown,channel:MarkdownChannel)=>{
+ if(channel==='MERCARI_SHOPS'&&error instanceof Error&&error.message==='メルカリ接続期限を確認してください。')return 'メルカリShopsのサーバー接続の再認証が必要です。';
+ return safeError(error);
+};
 const safeError=(e:unknown)=>e instanceof Error&&/^[A-Za-z0-9_: -]{1,100}$/.test(e.message)?e.message:'販売先の情報を確認できません。';
 export async function markdownBindingContext(){
  const [manual,flows]=await Promise.all([readManualSync(),readEconveniCatalog()]);
@@ -164,8 +168,8 @@ export async function processMarkdownQueue(deadline=Date.now()+35000){
  const ctx=await markdownBindingContext();
  for(let offset=0;offset<(readers.Items?.length??0)&&Date.now()<deadline;offset++)await Promise.all((readers.Items??[]).slice(offset,offset+1).map(async indexed=>{
   const reader=(await db.send(new GetCommand({TableName:queueTable(),Key:{id:indexed.id},ConsistentRead:true}))).Item as ReadJob|undefined;if(!reader||reader.state!=='MARKDOWN_READ_ACTIVE')return;
-  const observations:PriceCache['observations']={};let error:string|undefined;
-  try{if(hash(ctx.bindings.get(reader.inventoryId)??[])!==reader.fingerprint)throw Error('紐付けが更新されました。');for(const b of reader.bindings)observations[b.channel]=await observe(b.channel,reader.inventoryId,b.listingId);}catch(e){error=safeError(e);}
+  const observations:PriceCache['observations']={};let error:string|undefined,channel:MarkdownChannel='YAHOO';
+  try{if(hash(ctx.bindings.get(reader.inventoryId)??[])!==reader.fingerprint)throw Error('紐付けが更新されました。');for(const b of reader.bindings){channel=b.channel;observations[channel]=await observe(channel,reader.inventoryId,b.listingId);}}catch(e){error=priceReadError(e,channel);}
   await db.send(new PutCommand({TableName:table,Item:{...cacheKey(reader.inventoryId),binding:reader.fingerprint,observations,checkedAt:new Date().toISOString(),error}}));
   await db.send(new UpdateCommand({TableName:queueTable(),Key:{id:reader.id},UpdateExpression:'SET #s=:done',ConditionExpression:'#s=:active AND fingerprint=:f',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':done':'MARKDOWN_READ_DONE',':active':'MARKDOWN_READ_ACTIVE',':f':reader.fingerprint}}));processed++;
  }));await db.send(new PutCommand({TableName:queueTable(),Item:{id:'MARKDOWN_READ_CURSOR',...(readers.LastEvaluatedKey?{cursor:readers.LastEvaluatedKey}:{})}}));return processed;

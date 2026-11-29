@@ -1,11 +1,11 @@
 'use server';
 import {getInventoryRole,getVerifiedInventoryAccess} from '@/lib/amplify/requireInventoryUser';
-import {loadMarkdown,validMarkdownRequest} from '@/lib/listing/markdownServer';
+import {loadMarkdown,refreshMarkdownCatalog,validMarkdownRequest} from '@/lib/listing/markdownServer';
 import type {MarkdownQueueRequest,MarkdownJob} from '@/lib/listing/markdown';
 import {enqueueMarkdown,markdownJobForActor,markdownJobsForActor,MarkdownRequestRejected} from '@/lib/listing/markdownQueue';
 async function access(){const a=await getVerifiedInventoryAccess();if(a.kind!=='authorized')throw Error('ログインしてください。');return a;}
 export async function loadMarkdownAction(){const role=await getInventoryRole();if(!role)throw Error('ログインしてください。');return loadMarkdown(role);}
-export async function refreshMarkdownAction(){const a=await access();try{return {ok:true as const,data:await loadMarkdown(a.role,true)};}catch{return {ok:false as const,message:"eコンビニの出品情報を取得できませんでした。少し待ってから再試行してください。"};}}
+export async function refreshMarkdownAction(){const a=await access();try{await refreshMarkdownCatalog(a.role);return {ok:true as const};}catch{return {ok:false as const,message:"eコンビニの出品情報を取得できませんでした。少し待ってから再試行してください。"};}}
 export async function queueMarkdownAction(request:MarkdownQueueRequest):Promise<MarkdownJob|{kind:'rejected';message:string}>{
  const a=await access();if(a.role!=='ADMIN'&&a.role!=='EDITOR')return {kind:'rejected',message:'編集権限がありません。'};
  if(!validMarkdownRequest(request))return {kind:'rejected',message:'1円以上の整数価格で、一度に50件まで選択してください。'};

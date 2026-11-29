@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import {requireMobileFeature} from '@/lib/mobile/session';
-import {loadMarkdown,validMarkdownRequest} from '@/lib/listing/markdownServer';
+import {loadMarkdown,refreshMarkdownCatalog,validMarkdownRequest} from '@/lib/listing/markdownServer';
 import {enqueueMarkdown,markdownJobForActor,markdownJobsForActor,MarkdownRequestRejected} from '@/lib/listing/markdownQueue';
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store',Vary:'Cookie'};
@@ -26,7 +26,7 @@ export async function POST(request:Request){
   body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
  }catch{return NextResponse.json({error:'入力内容を確認してください。'},{status:422,headers});}
  if(body&&typeof body==='object'&&'refreshCatalog'in body&&body.refreshCatalog===true){
-  try{return NextResponse.json(await loadMarkdown(session.role,true),{headers});}
+  try{await refreshMarkdownCatalog(session.role);return NextResponse.json({ok:true},{headers});}
   catch{return NextResponse.json({error:'eコンビニの出品情報を取得できませんでした。少し待ってから再試行してください。'},{status:503,headers});}
  }
  if(!validMarkdownRequest(body))return NextResponse.json({error:'一度に50件まで選択してください。'},{status:422,headers});

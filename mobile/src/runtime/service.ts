@@ -46,7 +46,7 @@ async function markdownRequest(query='',body?:MarkdownQueueRequest|{refreshCatal
 }
 export const markdownPorts:MarkdownPorts={
  newMutationId:()=>{throw Error('Mutation ID must be provided by the app');},
- load:async refreshCatalog=>{const {value,cookie}=await markdownRequest('',refreshCatalog?{refreshCatalog:true}:undefined),data=value as MarkdownData;if(!Array.isArray(data?.items)||typeof data.canEdit!=='boolean'||!Array.isArray(data.warnings))throw Error('値下げ一覧の形式を確認できません。');return {...data,authenticatedImageOrigin:API_ORIGIN,items:data.items.map(row=>({...row,imageUrl:row.imageUrl?new URL(row.imageUrl,API_ORIGIN).href:null})),...(cookie?{imageHeaders:{Cookie:cookie}}:{})};},
+ load:async refreshCatalog=>{if(refreshCatalog)await markdownRequest('',{refreshCatalog:true});const {value,cookie}=await markdownRequest(),data=value as MarkdownData;if(!Array.isArray(data?.items)||typeof data.canEdit!=='boolean'||!Array.isArray(data.warnings))throw Error('値下げ一覧の形式を確認できません。');return {...data,authenticatedImageOrigin:API_ORIGIN,items:data.items.map(row=>({...row,imageUrl:row.imageUrl?new URL(row.imageUrl,API_ORIGIN).href:null})),...(cookie?{imageHeaders:{Cookie:cookie}}:{})};},
  queue:async request=>{if(!mobileWritesEnabled())throw new MarkdownRejectedError('このアプリの保存機能は現在利用できません。');const {value}=await markdownRequest('',request);return value as MarkdownJob;},
  jobs:async()=>{const {value}=await markdownRequest('?jobs=1');if(!Array.isArray(value))throw Error('処理履歴を確認できません。');return value as MarkdownJob[];},
  status:async id=>(await markdownRequest('?jobId='+encodeURIComponent(id))).value as MarkdownJob|null,

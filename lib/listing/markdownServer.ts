@@ -12,14 +12,15 @@ export function validMarkdownRequest(value:unknown):value is MarkdownQueueReques
  Array.isArray(r.items)&&r.items.length>0&&r.items.length<=50&&new Set(r.items.map(v=>v?.id)).size===r.items.length&&r.items.every(v=>v&&typeof v.id==='string'&&/^[a-zA-Z0-9-]{8,80}$/.test(v.id)&&typeof v.expectedUpdatedAt==='string'&&Number.isFinite(Date.parse(v.expectedUpdatedAt))&&Number.isSafeInteger(v.yahooPrice)&&v.yahooPrice>0);
 }
 
-/** The catalog proves linkage and activity only; its shared price is not a verified marketplace price. */
-export async function loadMarkdown(role:InventoryRole,refresh=false):Promise<MarkdownData>{
- if(refresh){
+export async function refreshMarkdownCatalog(role:InventoryRole){
   if(role!=='ADMIN'&&role!=='EDITOR')throw Error('編集権限がありません。');
   const {snapshot}=await readManualSync();
   const age=snapshot?Date.now()-Date.parse(snapshot.checkedAt):NaN;
   if(!(age>=0&&age<60000))await refreshManualSync();
- }
+}
+
+/** The catalog proves linkage and activity only; its shared price is not a verified marketplace price. */
+export async function loadMarkdown(role:InventoryRole):Promise<MarkdownData>{
  const [wholesale,ctx]=await Promise.all([loadWholesale(role),markdownBindingContext()]);const {manual}=ctx;
  if(wholesale.snapshotVersion!==(manual.snapshot?.version??null))throw Error('同期情報が更新されました。再読み込みしてください。');
  const [caches,busy]=await Promise.all([readMarkdownPriceCaches(wholesale.items.map(i=>i.id)),readMarkdownBusyInventory(ctx.bindings)]);let pending=0;
