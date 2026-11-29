@@ -24,13 +24,14 @@ export function activeWholesaleBindings(manual:ManualSyncData,flows:EconveniWork
  manual.links.filter(l=>!l.disabled).forEach(l=>add(l.productId,l.inventoryId));
  flows.forEach(w=>{if(w.save.productId)add(w.save.productId,w.inventoryId);});
  const active=(manual.snapshot?.products??[]).filter(p=>Object.values(p.channels).some(c=>c.state==='ACTIVE'));
- let unlinkedCount=0,ambiguousCount=0;
+ const unlinked: typeof active=[];
+ let ambiguousCount=0;
  const bindings=new Map<string,{productIds:string[];imageUrl:string|null}>();
  for(const p of active){const ids=[...(owners.get(p.productId)??[])];
-  if(!ids.length){unlinkedCount++;continue;}if(ids.length>1){ambiguousCount++;continue;}
+  if(!ids.length){unlinked.push(p);continue;}if(ids.length>1){ambiguousCount++;continue;}
   const prior=bindings.get(ids[0]);bindings.set(ids[0],{productIds:[...(prior?.productIds??[]),p.productId],imageUrl:prior?.imageUrl??p.imageUrl});
  }
- return {bindings,unlinkedCount,ambiguousCount};
+ return {bindings,unlinked,unlinkedCount:unlinked.length,ambiguousCount};
 }
 export function wholesaleRow(item:Stock,imageUrl:string|null,wholesaleId:string|undefined,now=Date.now()):WholesaleRow|null{
  if(item.isDeleted||item.deletedAt||item.listingPartition==='MERGED'||amount(item.quantity)===0||item.saleEndDate)return null;

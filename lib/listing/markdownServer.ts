@@ -3,6 +3,7 @@ import {loadWholesale} from './wholesaleServer';
 import type {InventoryRole} from '@/lib/amplify/requireInventoryUser';
 import {MARKDOWN_CHANNELS,type MarkdownData,type MarkdownQueueRequest} from './markdown';
 import {markdownBindingContext,readMarkdownPriceCaches,requestMarkdownPriceRead,markdownBindingFingerprint,readMarkdownBusyInventory} from './markdownQueue';
+import {readManualSync,refreshManualSync} from './econveni/manualSync';
 import {wakeMarkdown} from './markdownWake';
 
 export function validMarkdownRequest(value:unknown):value is MarkdownQueueRequest{
@@ -12,9 +13,15 @@ export function validMarkdownRequest(value:unknown):value is MarkdownQueueReques
 }
 
 /** The catalog proves linkage and activity only; its shared price is not a verified marketplace price. */
-export async function loadMarkdown(role:InventoryRole):Promise<MarkdownData>{
+export async function loadMarkdown(role:InventoryRole,refresh=false):Promise<MarkdownData>{
+ if(refresh){
+  if(role!=='ADMIN'&&role!=='EDITOR')throw Error('編集権限がありません。');
+  const {snapshot}=await readManualSync();
+  const age=snapshot?Date.now()-Date.parse(snapshot.checkedAt):NaN;
+  if(!(age>=0&&age<60000))await refreshManualSync();
+ }
  const [wholesale,ctx]=await Promise.all([loadWholesale(role),markdownBindingContext()]);const {manual}=ctx;
- if(wholesale.snapshotVersion!==manual.snapshot?.version)throw Error('同期情報が更新されました。再読み込みしてください。');
+ if(wholesale.snapshotVersion!==(manual.snapshot?.version??null))throw Error('同期情報が更新されました。再読み込みしてください。');
  const [caches,busy]=await Promise.all([readMarkdownPriceCaches(wholesale.items.map(i=>i.id)),readMarkdownBusyInventory(ctx.bindings)]);let pending=0;
  const stale=!manual.snapshot||!Number.isFinite(Date.parse(manual.snapshot.checkedAt))||Date.parse(manual.snapshot.checkedAt)>Date.now()+1000||Date.now()-Date.parse(manual.snapshot.checkedAt)>30*60000;
  const reads:Promise<void>[]=[];
@@ -24,11 +31,11 @@ export async function loadMarkdown(role:InventoryRole):Promise<MarkdownData>{
   const channels=Object.fromEntries(MARKDOWN_CHANNELS.map(channel=>{
    const matching=bindings.filter(p=>p.channel===channel),observed=fresh?cache?.observations[channel]:undefined;
    return [channel,{currentPrice:observed?.price??null,active:matching.length===1,listingId:matching[0]?.listingId??null,
-    reason:observed?undefined:cache?.error??'販売先の現在価格を確認中です。'}];
+    reason:observed?undefined:matching.length?cache?.error??'販売先の現在価格を確認中です。':undefined}];
   })) as MarkdownData['items'][number]['channels'];
   const eligible=!busy.has(row.id)&&!stale&&!!fresh&&!cache?.error&&channels.YAHOO.active&&MARKDOWN_CHANNELS.every(c=>!channels[c].active||channels[c].currentPrice!==null);
-  return {...row,channels,eligible,blockReason:eligible?undefined:busy.has(row.id)?'販売先の変更処理中、または前回の送信結果が未確定です。':stale?'eコンビニの同期が古いため、EC出品で状態を取得してください。':cache?.error??'販売先の現在価格を確認中です。しばらくして再読み込みしてください。'};
+  return {...row,channels,eligible,blockReason:eligible?undefined:busy.has(row.id)?'販売先の変更処理中、または前回の送信結果が未確定です。':stale?'eコンビニの出品情報を更新してください。':!bindings.length?'連携先の出品番号が未確認か重複しています。':!channels.YAHOO.active?'出品中のヤフオク商品がありません。':cache?.error??'販売先の現在価格を確認中です。しばらくして再読み込みしてください。'};
  });
  await Promise.all(reads);if(pending)await wakeMarkdown();
- return {...wholesale,items,canEdit:role==='ADMIN'||role==='EDITOR',warnings:[...wholesale.warnings.filter(w=>!w.includes('業者間カテゴリー')),...(pending?[`${pending}件の販売先価格をバックグラウンドで確認しています。再読み込みすると確認済みの価格を表示します。`]:[])]};
+ return {...wholesale,items,unlinked:ctx.unlinked.map(({productId,title})=>({productId,title})),canEdit:role==='ADMIN'||role==='EDITOR',warnings:[...wholesale.warnings.filter(w=>!w.includes('業者間カテゴリー')).map(w=>w.replace('追加対象','値下げ対象')),...(pending?[`${pending}件の販売先価格をバックグラウンドで確認しています。再読み込みすると確認済みの価格を表示します。`]:[])]};
 }

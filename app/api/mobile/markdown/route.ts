@@ -25,6 +25,10 @@ export async function POST(request:Request){
   finally{reader.releaseLock();}
   body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
  }catch{return NextResponse.json({error:'入力内容を確認してください。'},{status:422,headers});}
+ if(body&&typeof body==='object'&&'refreshCatalog'in body&&body.refreshCatalog===true){
+  try{return NextResponse.json(await loadMarkdown(session.role,true),{headers});}
+  catch{return NextResponse.json({error:'eコンビニの出品情報を取得できませんでした。少し待ってから再試行してください。'},{status:503,headers});}
+ }
  if(!validMarkdownRequest(body))return NextResponse.json({error:'一度に50件まで選択してください。'},{status:422,headers});
  try{return NextResponse.json(await enqueueMarkdown(session.owner,body,(await loadMarkdown(session.role)).items),{headers});}
  catch(error){return NextResponse.json({error:error instanceof Error?error.message:'保存できませんでした。'},{status:error instanceof MarkdownRequestRejected?422:503,headers});}

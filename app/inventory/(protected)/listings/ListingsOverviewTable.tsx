@@ -91,9 +91,11 @@ export function ListingsOverviewTable({
     action: EcDialogAction;
     items: ListingOverviewRow[];
   } | null>(null);
+  const [manualProduct, setManualProduct] = useState("");
   const [manualOpen, setManualOpen] = useState(false),
     [selected, setSelected] = useState<Set<string>>(new Set()),
     [bulkChannel, setBulkChannel] = useState<EcChannel>("BASE");
+  useEffect(()=>{const id=new URLSearchParams(window.location.search).get("econveniProduct");if(id&&/^\d{1,15}$/.test(id)){setManualProduct(id);setManualOpen(true);}},[]);
   const authRetry = useRef(false);
   useEffect(
     () => setState(loadStateFromInitialRows(initialResult)),
@@ -926,9 +928,10 @@ export function ListingsOverviewTable({
       </div>
       {manualOpen && (
         <EconveniManualDialog
+          initialProductId={manualProduct}
           rows={rows}
           run={econveniManualSyncAction}
-          onClose={() => setManualOpen(false)}
+          onClose={() => {setManualOpen(false);setManualProduct("");}}
           onChanged={() => void loadCatalog()}
           renderPhoto={(row) => (
             <div className="h-full w-full [&_img]:!h-full [&_img]:!w-full [&_div]:max-h-full">

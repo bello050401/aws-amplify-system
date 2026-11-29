@@ -35,9 +35,9 @@ export async function markdownBindingContext(){
  const [manual,flows]=await Promise.all([readManualSync(),readEconveniCatalog()]);
  const active=activeWholesaleBindings(manual,flows),bindings=new Map<string,MarkdownBinding[]>();
  for(const [id,binding]of active.bindings){const products=(manual.snapshot?.products??[]).filter(p=>binding.productIds.includes(p.productId));const selected:MarkdownBinding[]=[];let ambiguous=false;
-  for(const channel of MARKDOWN_CHANNELS){const found=products.filter(p=>p.channels[channel].state==='ACTIVE');if(found.length>1){ambiguous=true;break;}if(found.length===1&&found[0].channels[channel].listingId)selected.push({channel,productId:found[0].productId,listingId:found[0].channels[channel].listingId!});}bindings.set(id,ambiguous?[]:selected);
+  for(const channel of MARKDOWN_CHANNELS){const found=products.filter(p=>p.channels[channel].state==='ACTIVE');if(found.length>1||found.some(p=>!p.channels[channel].listingId)){ambiguous=true;break;}if(found.length===1&&found[0].channels[channel].listingId)selected.push({channel,productId:found[0].productId,listingId:found[0].channels[channel].listingId!});}bindings.set(id,ambiguous?[]:selected);
  }
- return {manual,flows,bindings};
+ return {manual,flows,bindings,unlinked:active.unlinked};
 }
 export async function readMarkdownPriceCaches(ids:string[]){
  const result=new Map<string,PriceCache>();for(let i=0;i<ids.length;i+=100){const keys=ids.slice(i,i+100).map(cacheKey);if(!keys.length)continue;

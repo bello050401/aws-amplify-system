@@ -1,6 +1,6 @@
 import {planMarkdownRow,type MarkdownData as SharedData,type MarkdownJob,type MarkdownQueueRequest} from '../../../lib/listing/markdown';
 export type MarkdownData=SharedData&{imageHeaders?:Record<string,string>;authenticatedImageOrigin?:string};
-export interface MarkdownPorts{load():Promise<MarkdownData>;queue(request:MarkdownQueueRequest):Promise<MarkdownJob>;jobs():Promise<MarkdownJob[]>;status(id:string):Promise<MarkdownJob|null>;newMutationId():string;}
+export interface MarkdownPorts{load(refreshCatalog?:boolean):Promise<MarkdownData>;queue(request:MarkdownQueueRequest):Promise<MarkdownJob>;jobs():Promise<MarkdownJob[]>;status(id:string):Promise<MarkdownJob|null>;newMutationId():string;}
 export class MarkdownRejectedError extends Error{}
 export const markdownMoney=(value:number|null)=>value===null?'未確認':`${value.toLocaleString('ja-JP')}円`;
 export const channelName={YAHOO:'ヤフオク',BASE:'BASE',MERCARI_SHOPS:'メルカリShops'};
@@ -11,7 +11,7 @@ export class MarkdownController{
  constructor(private ports:MarkdownPorts){}
  subscribe(fn:(state:MarkdownController['state'])=>void){this.listeners.add(fn);return()=>{this.listeners.delete(fn);};}
  private change(change:Partial<MarkdownController['state']>){this.state={...this.state,...change};this.listeners.forEach(fn=>fn(this.state));}
- async load(){if(this.state.loading||this.state.busy||this.state.unknown)return;this.change({loading:true,error:''});try{const data=await this.ports.load();this.change({data,selected:[],prices:{},confirm:false,termsAccepted:false});await this.refreshJobs();}catch(error){this.change({error:error instanceof Error?error.message:'一覧を取得できませんでした。'});}finally{this.change({loading:false});}}
+ async load(refreshCatalog=false){if(this.state.loading||this.state.busy||this.state.unknown)return;this.change({loading:true,error:''});try{const data=await this.ports.load(refreshCatalog);this.change({data,selected:[],prices:{},confirm:false,termsAccepted:false});await this.refreshJobs();}catch(error){this.change({error:error instanceof Error?error.message:'一覧を取得できませんでした。'});}finally{this.change({loading:false});}}
  toggle(id:string){if(this.locked||!this.state.data?.canEdit||!this.state.data.items.find(i=>i.id===id)?.eligible)return;const selected=this.state.selected.includes(id)?this.state.selected.filter(i=>i!==id):[...this.state.selected,id];if(selected.length>50){this.change({error:'一度に選択できるのは50件までです。'});return;}this.change({selected,confirm:false,termsAccepted:false,error:''});}
  selectAll(){if(this.locked||!this.state.data?.canEdit)return;this.change({selected:this.state.data.items.filter(i=>i.eligible).slice(0,50).map(i=>i.id),confirm:false,termsAccepted:false});}
  clear(){if(!this.locked)this.change({selected:[],confirm:false,termsAccepted:false});}
