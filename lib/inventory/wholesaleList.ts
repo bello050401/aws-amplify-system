@@ -1,11 +1,12 @@
 import { eligibleStage, publicCatalogItem, type CatalogCategories, type Row } from './partnerCatalog/policy';
 export interface WholesaleListItem { id:string; name:string; managementNumber:string; quantity:number; dimensions:{width:string|null;depth:string|null;height:string|null}; imageUrl:string|null }
-export interface WholesaleListPorts { load():Promise<{items:WholesaleListItem[];imageHeaders?:Record<string,string>}>; export(ids:string[]):Promise<void> }
+export type PdfScope = "catalog";
+export interface WholesaleListPorts { load(scope?:PdfScope):Promise<{items:WholesaleListItem[];imageHeaders?:Record<string,string>}>; export(ids:string[],scope?:PdfScope):Promise<void> }
 /** Same sold/deleted/merged/positive-stock policy as external catalog; only the stage changes. */
-export function wholesaleListItem(row:Row,categories:CatalogCategories):WholesaleListItem|null {
+export function wholesaleListItem(row:Row,categories:CatalogCategories,scope?:PdfScope):WholesaleListItem|null {
  if(!eligibleStage(row,categories))return null;
  const item=publicCatalogItem(row,categories,'wholesale');if(!item)return null;
- return {id:item.id,name:item.name,managementNumber:item.managementNumber,quantity:item.quantity,dimensions:item.dimensions,imageUrl:item.imageUrl?`/api/inventory/partner-catalog/wholesale/image?id=${encodeURIComponent(item.id)}`:null};
+ return {id:item.id,name:item.name,managementNumber:item.managementNumber,quantity:item.quantity,dimensions:item.dimensions,imageUrl:item.imageUrl?`/api/inventory/partner-catalog/wholesale/image?id=${encodeURIComponent(item.id)}${scope?"&scope=catalog":""}`:null};
 }
 export function wholesaleListSelection(value:unknown):string[]{
  const ids=(value as {ids?:unknown})?.ids;

@@ -6,15 +6,16 @@ import sharp from 'sharp';
 import type {WholesaleListItem} from './wholesaleList';
 function lines(text:string,font:PDFFont,size:number,width:number){const out:string[]=[];let line='';for(const char of text){if(font.widthOfTextAtSize(line+char,size)>width&&line){out.push(line);line='';}line+=char;}if(line)out.push(line);return out;}
 /** Receives only an explicit public DTO. No source rows, prices, notes or suppliers. */
-export async function createWholesaleListPdf(items:WholesaleListItem[],photo:(id:string)=>Promise<Uint8Array|null>){
+export async function createWholesaleListPdf(items:WholesaleListItem[],photo:(id:string)=>Promise<Uint8Array|null>,scope?:"catalog"){
+ const title=scope?"BELLO 商品リスト":"BELLO 業者間商品リスト";
  if(!items.length||items.length>100)throw Error('1〜100件の商品を選択してください。');
  // Full static TrueType embedding is intentional: fontkit subsets dropped Japanese glyphs in rendered QA.
  const pdf=await PDFDocument.create();pdf.registerFontkit(fontkit);const font=await pdf.embedFont(await readFile(path.join(process.cwd(),'public/fonts/NotoSansJP-Regular.ttf')),{subset:false});
- pdf.setTitle('BELLO 業者間商品リスト');pdf.setProducer('BELLO');
+ pdf.setTitle(title);pdf.setProducer('BELLO');
  const pageCount=Math.ceil(items.length/5),date=new Date().toLocaleDateString('ja-JP',{timeZone:'Asia/Tokyo'});
  for(let index=0;index<items.length;index+=5){
   const page=pdf.addPage([595.28,841.89]);const text=(s:string,x:number,y:number,size=11)=>page.drawText(s,{x,y,size,font,color:rgb(.12,.23,.2)});
-  text('BELLO 業者間商品リスト',36,800,19);text(`${date} 作成  /  ${items.length}商品`,36,778,9);
+  text(title,36,800,19);text(`${date} 作成  /  ${items.length}商品`,36,778,9);
   for(let offset=0;offset<Math.min(5,items.length-index);offset++){
    const item=items[index+offset],top=751-offset*137;
    page.drawLine({start:{x:36,y:top},end:{x:559,y:top},thickness:.5,color:rgb(.8,.85,.82)});

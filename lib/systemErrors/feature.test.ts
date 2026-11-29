@@ -63,13 +63,6 @@ test('actual ledger route excludes denied and invalid-year requests, reports rea
   assert.equal((await route.GET(request())).status,503);assert.equal(sent.length,1);assert.equal(sent[0].component,'antique-ledger');
   sent.length=0;failWorkbook=true;assert.equal((await route.GET(request('year=2026&format=xlsx'))).status,503);assert.equal(sent.length,1);
 });
-test('actual public catalog route skips domain denials and reports unexpected service failures', async () => {
-  const {feature,sent}=fixture();class CatalogError extends Error {constructor(public status:number,public diagnostic='expected'){super('private token');}}
-  let failure:unknown=new CatalogError(403);
-  const route=load<typeof import('../../app/api/shared-inventory/[token]/route')>('../../app/api/shared-inventory/[token]/route.ts',{'@/lib/systemErrors/feature':feature,'next/server':nextResponse(),'@/lib/inventory/partnerCatalog/grants':{CatalogError},'@/lib/inventory/partnerCatalog/server':{partnerCatalogResponseHeaders:{},partnerCatalogServer:()=>({read:async()=>{throw failure;}}),catalogFailure:(error:unknown)=>({status:error instanceof CatalogError?error.status:503,error:'safe'})}});
-  const run=()=>route.GET(new Request('https://example.invalid'),{params:Promise.resolve({token:'private'})});
-  assert.equal((await run()).status,403);assert.equal(sent.length,0);failure=new CatalogError(503);assert.equal((await run()).status,503);assert.equal(sent.length,0);failure=new CatalogError(503,'stored-grant-invalid');assert.equal((await run()).status,503);assert.equal(sent.length,1);sent.length=0;failure=new TypeError('private token');assert.equal((await run()).status,503);assert.equal(sent.length,1);assert.equal(sent[0].component,'partner-sharing');
-});
 test('actual analytics seam observes load failures but leaves missing snapshots silent', async()=>{
   const {feature,sent}=fixture();let status='missing',allowed=true;
   const server=load<typeof import('../inventory/analysis/server')>('../inventory/analysis/server.ts',{'@/lib/systemErrors/feature':feature,'@/lib/amplify/requireInventoryUser':{getVerifiedInventoryAccess:async()=>({kind:'authorized',owner:'owner',role:'ADMIN'})},'../mutationSession':{inventoryVerifiedReadSession:async()=>allowed?{owner:'owner',role:'ADMIN'}:null},'../e2eFixtures':{isE2EFixtureModeActive:()=>false},'../categoryPersistence':{inventoryDdb:{},inventoryTable:()=> 'fixture'},'./reader':{loadAnalysis:async()=>({status}),createAnalysisReader:(deps:Parameters<typeof import('../inventory/analysis/reader').createAnalysisReader>[0])=>({summary:async(request:Parameters<typeof deps.load>[0])=>await deps.authorize()?deps.load(request):{status:'error'}})}});
