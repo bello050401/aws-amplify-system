@@ -2,6 +2,23 @@ import {candidateKey} from './mailParser';
 import {allocateFee,type SaleCandidate} from './model';
 
 const integer=(value:unknown)=>{const n=Number(value);if(value==null||value===''||!Number.isSafeInteger(n)||n<0)throw Error('BASE_ORDER_FORMAT');return n;};
+/** BASE emits zero discounts as named objects, and coin payment details are
+ * payment transactions rather than price adjustments. Unknown forms stay held. */
+const adjustmentPresent=(key:string,value:unknown):boolean=>{
+ if(value==null||value===0||value==='0')return false;
+ if(value&&typeof value==='object'&&!Array.isArray(value)){
+  const v=value as Record<string,unknown>,fields=Object.keys(v);
+  if(key==='coin_payment_transaction')return fields.length!==2||!fields.includes('collected_fee')||!fields.includes('status')||v.collected_fee!==null||v.status!==null;
+  if(key==='order_discount'||key==='order_header_coin'){
+   const allowed=key==='order_discount'?['discount','note','is_allocate_user_balance_log']:['discount','note'];
+   if(fields.some(field=>!allowed.includes(field))||!fields.includes('discount')||v.discount!==0&&v.discount!=='0')return true;
+   if(v.note!=null&&v.note!=='')return true;
+   if('is_allocate_user_balance_log'in v&&v.is_allocate_user_balance_log!==0&&v.is_allocate_user_balance_log!=='0'&&v.is_allocate_user_balance_log!==false)return true;
+   return false;
+  }
+ }
+ return true;
+};
 const record=(v:unknown):Record<string,unknown> => v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 /** Project the official response immediately: buyer details never enter storage or logs. */
 export function parseBaseOrder(payload:unknown,now=new Date().toISOString()):SaleCandidate[]{
@@ -12,7 +29,7 @@ export function parseBaseOrder(payload:unknown,now=new Date().toISOString()):Sal
  if(!lines.length||lines.length>90)return [];
  const ordered=integer(o.ordered),date=new Date(ordered*1000);if(!Number.isFinite(date.getTime()))throw Error('BASE_ORDER_FORMAT');
  const route=o.fee_type==='base'?'WEB':o.fee_type==='payid_app'?'PAY_ID_APP':'UNKNOWN';
- const adjusted=Object.entries(o).some(([k,v])=>/discount|coupon|coin/i.test(k)&&v!=null&&v!==0&&v!=='0');
+ const adjusted=Object.entries(o).some(([k,v])=>/discount|coupon|coin/i.test(k)&&adjustmentPresent(k,v));
  const amounts=lines.map(x=>integer(x.price)*integer(x.amount));
  const transactions=Object.entries(o).filter(([k])=>k.endsWith('_payment_transaction')&&!k.startsWith('order_group_')).map(([,v])=>record(v)).filter(v=>v.collected_fee!=null);
  const feeParts=[record(o.order_charge),...transactions,...(Array.isArray(o.additional_charges)?o.additional_charges.map(record):[])].filter(v=>v&&v.collected_fee!=null);
