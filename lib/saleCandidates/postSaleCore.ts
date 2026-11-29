@@ -1,8 +1,8 @@
 import 'server-only';
 import {randomUUID} from 'node:crypto';
-import {GetCommand,PutCommand,UpdateCommand} from '@aws-sdk/lib-dynamodb';
+import {GetCommand,PutCommand,ScanCommand,UpdateCommand} from '@aws-sdk/lib-dynamodb';
 import {candidateStore} from '@/lib/saleCandidates/store';
-import {getInventoryRaw} from '@/lib/inventory/categoryPersistence';
+import {getInventoryRaw, inventoryDdb, inventoryTable} from '@/lib/inventory/categoryPersistence';
 import {econveniDatabase as db,ECONVENI_WORKFLOW_TABLE as table} from '@/lib/listing/econveni/runtimeStore';
 import type {EcCatalog,EcReview} from '@/lib/listing/ecManagement';
 
@@ -25,10 +25,37 @@ export class PostSaleError extends Error { constructor(message:string){super(mes
 const channels=['BASE','MERCARI_SHOPS','YAHOO'] as const;
 const yahooFeeHold='ヤフオクの手数料なし取消を確認できないため、自動停止を保留しています。ヤフオクで入札状況・手数料・停止結果を確認してください。売却登録は保存済みです。';
 const fromMarket=(market:string):EcChannel|null=>market==='ベイス'?'BASE':market==='メルカリSHOP'?'MERCARI_SHOPS':market==='ヤフオク'?'YAHOO':null;
+async function findYahooSoldInventory(auctionId: string, sourceId: string) {
+ const ids: string[] = [];
+ let cursor: Record<string, unknown> | undefined;
+ for (let page = 0; page < 30; page++) {
+  const result = await inventoryDdb.send(new ScanCommand({
+   TableName: inventoryTable('Inventory'), ConsistentRead: true, Limit: 1000,
+   ExclusiveStartKey: cursor, ProjectionExpression: 'id',
+   FilterExpression: 'externalProductId = :auction AND market = :market AND id <> :source AND (attribute_not_exists(deletedAt) OR deletedAt = :empty) AND (attribute_not_exists(isDeleted) OR isDeleted = :no OR isDeleted = :empty)',
+   ExpressionAttributeValues: {':auction': auctionId, ':market': 'ヤフオク', ':source': sourceId, ':no': false, ':empty': null},
+  }));
+  for (const row of result.Items ?? []) if (typeof row.id === 'string') ids.push(row.id);
+  if (ids.length > 1) return undefined;
+  cursor = result.LastEvaluatedKey;
+  if (!cursor) return ids.length === 1 ? getInventoryRaw(ids[0]) : undefined;
+ }
+ throw new PostSaleError('ヤフオクの売却記録を最後まで照合できませんでした。');
+}
+
 async function context(candidateId:string){
  const c=await candidateStore().get(candidateId);if(c?.state!=='DONE'||!c.result)throw new PostSaleError('売却登録を先に完了してください。');
  const sourceRead=getInventoryRaw(c.result.sourceId);
- const [source,sold]=await Promise.all([sourceRead,c.result.sourceId===c.result.soldId?sourceRead:getInventoryRaw(c.result.soldId)]);
+ const [source,storedSold]=await Promise.all([sourceRead,c.result.sourceId===c.result.soldId?sourceRead:getInventoryRaw(c.result.soldId)]);
+ const auctionId = c.channel === 'YAHOO' && c.identifierType === 'AUCTION' &&
+  c.orderId && (!c.externalListingId || c.externalListingId === c.orderId) ? c.orderId : undefined;
+ const replacement = !storedSold && auctionId && source && !source.deletedAt && !source.isDeleted &&
+  c.yahooPaymentState === 'APPLIED' && !c.result.quantityDeferred &&
+  c.result.sourceId !== c.result.soldId && c.result.remainingQuantity > 0 &&
+  source.quantity === c.result.remainingQuantity
+  ? await findYahooSoldInventory(auctionId, source.id)
+  : undefined;
+ const sold = storedSold ?? replacement;
  if(!source||!sold||source.isDeleted||source.deletedAt||sold.isDeleted||sold.deletedAt)throw new PostSaleError('売却した商品の状態を確認できません。');
  const soldChannel:EcChannel|null=c.channel==='MERCARI'?'MERCARI_SHOPS':c.channel==='BASE'?'BASE':c.channel==='YAHOO'?'YAHOO':fromMarket(String(sold.market??''));
  if(c.result.quantityDeferred){
@@ -41,21 +68,25 @@ async function context(candidateId:string){
  try{const value=typeof sold.customFields==='string'?JSON.parse(sold.customFields):sold.customFields;sale=value?.__belloSale;}catch{}
  if(c.result.withoutEconveniListing===true&&(c.channel!=='DIRECT'||sale?.withoutEconveniListing!==true||sale.sourceInventoryId!==c.result.sourceId||sale.physicalQuantity!==c.result.soldQuantity||!(UNLISTED_SALE_MARKETS as readonly string[]).includes(String(sold.market??''))))throw new PostSaleError('eコンビニに出品しない売却記録を確認できません。');
  const expectedSource=c.result.sourceId===c.result.soldId?c.result.soldQuantity:c.result.remainingQuantity;
- const changed=source.updatedAt!==c.result.updatedAt||sold.updatedAt!==c.result.updatedAt;
- const identityMatches=sale?.sourceInventoryId===c.result.sourceId&&sale?.physicalQuantity===c.result.soldQuantity&&
+ const changed=!!replacement||source.updatedAt!==c.result.updatedAt||sold.updatedAt!==c.result.updatedAt;
+ const exactYahooSale = !!auctionId && sold.market === 'ヤフオク' && sold.externalProductId === auctionId;
+ if (replacement && (!exactYahooSale || typeof sold.saleEndDate !== 'string' ||
+  sold.saleEndDate.slice(0, 10) !== c.saleDate ||
+  (sale?.sourceInventoryId != null && sale.sourceInventoryId !== c.result.sourceId) ||
+  (sale?.physicalQuantity != null && sale.physicalQuantity !== c.result.soldQuantity))) {
+  throw new PostSaleError('出品IDに一致した売却記録の販売日または在庫との対応を確認してください。');
+ }
+ const identityMatches=(!!replacement && exactYahooSale)||sale?.sourceInventoryId===c.result.sourceId&&sale?.physicalQuantity===c.result.soldQuantity&&
   (c.channel==='DIRECT'||!!c.orderId&&sold.externalProductId===c.orderId);
  const categoryIds=inventoryCategoryIds(sold);
- const masters=changed||source.quantity==null||sold.quantity==null?await listCategories():[];
+ const masters=changed?await listCategories():[];
  const hasSellingCategory=masters.some(m=>categoryIds.includes(m.id)&&['販売中','出品中'].includes(m.name));
- // ZAICO permits an empty quantity on a sold page. This does not erase the immutable
- // sale receipt. Permit only a complete sale with its exact order and sold category;
- // never infer a partial-sale remainder or change inventory to make an EC action pass.
- const syncedSoldBlank=c.result.remainingQuantity===0&&c.result.sourceId===c.result.soldId&&
-  source.quantity==null&&source.updatedBy==='ZAICO暫定同期'&&identityMatches&&!hasSellingCategory&&
-  masters.some(m=>categoryIds.includes(m.id)&&m.name==='売り切れ');
  // A note/price/category edit must not permanently strand a completed sale. Rebuild the review
  // against the latest version, but only while the original sale identity and both quantities agree.
- if(!syncedSoldBlank&&(source.quantity!==expectedSource||sold.quantity!==c.result.soldQuantity)||changed&&!identityMatches)throw new PostSaleError('売却後に数量または注文の対応が変更されています。最新の在庫と注文をEC出品画面で確認してください。');
+ const rawSoldQuantity: unknown = sold.quantity;
+ const soldQuantity = rawSoldQuantity == null || rawSoldQuantity === '' ? 1 : rawSoldQuantity;
+ const sourceQuantity = source.id === sold.id ? soldQuantity : source.quantity;
+ if(sourceQuantity!==expectedSource||soldQuantity!==c.result.soldQuantity||changed&&!identityMatches)throw new PostSaleError('売却後に数量または注文の対応が変更されています。最新の在庫と注文をEC出品画面で確認してください。');
  if(changed){
   if(hasSellingCategory)throw new PostSaleError('売却した在庫が販売中に戻っています。売却の取り消しや再販売ではないか確認してください。');
  }

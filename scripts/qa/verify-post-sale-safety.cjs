@@ -9,7 +9,7 @@ const candidate=()=>({id:'c',state:'DONE',yahooPaymentState:paymentState,channel
 const db={send:async c=>{const x=c.input,k=x.Key?.pk??x.Item?.pk;if(c.kind==='GetCommand')return{Item:plans.has(k)?structuredClone(plans.get(k)):undefined};if(c.kind==='PutCommand'){plans.set(k,structuredClone(x.Item));return{};}const old=plans.get(k);if(old.state!==x.ExpressionAttributeValues[':review']||old.token!==x.ExpressionAttributeValues[':token'])throw Error('Concurrent');old.state='EXECUTING';return{};}};
 const make=k=>class{constructor(input){this.input=input;this.kind=k;}};
 const mods={
- './yahooSettlementContinuationServer':{settledYahooContinuation:async()=>false},'server-only':{},'node:crypto':require('node:crypto'),'@aws-sdk/lib-dynamodb':Object.fromEntries(['GetCommand','PutCommand','UpdateCommand'].map(k=>[k,make(k)])),
+ './yahooSettlementContinuationServer':{settledYahooContinuation:async()=>false},'server-only':{},'node:crypto':require('node:crypto'),'@aws-sdk/lib-dynamodb':Object.fromEntries(['GetCommand','PutCommand','ScanCommand','UpdateCommand'].map(k=>[k,make(k)])),
  '@/lib/inventory/soldOutInput':inputModule.exports,
  '@/lib/inventory/unlistedSaleGuard':{verifyUnlistedSale:async()=>{unlistedChecks++;if(unlistedGuardFailure)throw Error('local EC evidence remains');return []; }},
  '@/lib/saleCandidates/store':{candidateConfig:()=>({tableName:'candidates'}),candidateStore:()=>({get:async()=>candidate()})},
@@ -55,6 +55,38 @@ const {reviewPostSale,executePostSale}=module.exports;const reset=()=>{blankFrom
   reset();
   market='MERCARI';
 }
+// A shipping-side replacement has a different record ID and title, but the same auction.
+{
+  const store=mods['./store'];
+  const persistence=mods['@/lib/inventory/categoryPersistence'];
+  const getStore=store.candidateStore, getInventory=persistence.getInventoryRaw;
+  const oldDb=persistence.inventoryDdb;
+  const originalAdapter=mods['@/lib/listing/econveni/saleAdjustment'].reviewSaleAdjustment;
+  let matches=['replacement'], soldQuantity=null;
+  market='YAHOO'; soldCount=1; paymentState='APPLIED';
+  store.candidateStore=()=>({get:async()=>({...candidate(),identifierType:'AUCTION',externalListingId:'order',saleDate:'2026-11-29',result:{...candidate().result,soldQuantity:1}})});
+  persistence.inventoryTable=()=> 'Inventory';
+  persistence.inventoryDdb={send:async command=>{
+    assert.equal(command.input.ExpressionAttributeValues[':auction'],'order');
+    return {Items:matches.map(id=>({id}))};
+  }};
+  persistence.getInventoryRaw=async id=>id==='sold'?undefined:id==='replacement'?{
+    id, name:'【配送情報確認中】 renamed', market:'ヤフオク',externalProductId:'order',quantity:soldQuantity,saleEndDate:'2026-11-29',updatedAt:'v2',
+  }:getInventory(id);
+  observation={remote:{productId:'bound',channels:{BASE:{listingId:'BASE-id',state:'ACTIVE'},MERCARI_SHOPS:{listingId:'MERCARI_SHOPS-id',state:'ACTIVE'},YAHOO:{listingId:'order',state:'INACTIVE'}}},reviews:{}};
+  mods['@/lib/listing/econveni/saleAdjustment'].reviewSaleAdjustment=async request=>({...request,quantity:1});
+  const revived=await reviewPostSale('c','owner');
+  assert.equal(revived.rows.find(r=>r.channel==='YAHOO').targetQuantity,1);
+  plans.clear(); soldQuantity=0;
+  await assert.rejects(()=>reviewPostSale('c','owner'),/数量または注文/);
+  soldQuantity=null; matches.push('duplicate');
+  await assert.rejects(()=>reviewPostSale('c','owner'),/状態を確認/);
+  store.candidateStore=getStore;
+  persistence.getInventoryRaw=getInventory;
+  persistence.inventoryDdb=oldDb;
+  mods['@/lib/listing/econveni/saleAdjustment'].reviewSaleAdjustment=originalAdapter;
+  reset(); market='MERCARI'; paymentState=undefined;
+}
 let p=await reviewPostSale('c','owner',{BASE:2});assert(p.rows.filter(r=>r.channel==='MERCARI_SHOPS').every(r=>r.operation==='MANUAL'));assert.equal(p.rows.find(r=>r.channel==='BASE').targetQuantity,1);assert.equal(calls.length,0);
 await assert.rejects(()=>executePostSale('c','owner',p.token,false));assert.equal(calls.length,0);
 await assert.rejects(()=>executePostSale('c','different',p.token,true));assert.equal(calls.length,0);
@@ -96,7 +128,7 @@ p=await reviewPostSale('c','owner');assert.equal(p.rows.find(r=>r.channel==='BAS
 sourceCount=4;plans.clear();await assert.rejects(()=>reviewPostSale('c','owner'),/数量/);deferred=false;
 
 reset();deferred=false;remaining=0;fullSale=true;version='v2';blankFromSync=true;soldCategory=true;market='MERCARI';
-p=await reviewPostSale('c','owner');assert.equal(p.remaining,0);assert.equal(p.rows.map(r=>r.channel).join(','),'BASE,YAHOO');assert.equal(calls.length,0);
+await assert.rejects(()=>reviewPostSale('c','owner'),/数量または注文/);assert.equal(calls.length,0);
 reset();remaining=0;fullSale=true;version='v2';blankFromSync=true;await assert.rejects(()=>reviewPostSale('c','owner'),/数量または注文/);
 reset();remaining=3;version='v2';blankFromSync=true;soldCategory=true;await assert.rejects(()=>reviewPostSale('c','owner'),/数量または注文/);
 reset();remaining=0;fullSale=true;version='v2';blankFromSync=true;soldCategory=true;soldOrder='different';await assert.rejects(()=>reviewPostSale('c','owner'),/数量または注文/);
