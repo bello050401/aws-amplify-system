@@ -41,5 +41,5 @@ export async function loadMarkdown(role:InventoryRole):Promise<MarkdownData>{
   return {...row,channels,eligible,mercariPublicUrl,blockReason:eligible?undefined:busy.has(row.id)?'販売先の変更処理中、または前回の送信結果が未確定です。':stale?'eコンビニの出品情報を更新してください。':!bindings.length?'連携先の出品番号が未確認か重複しています。':!channels.YAHOO.active?'出品中のヤフオク商品がありません。':cache?.error??'販売先の現在価格を確認中です。しばらくして再読み込みしてください。'};
  });
  await Promise.all(reads);if(pending)await wakeMarkdown();
- return {...wholesale,items,unlinked:ctx.unlinked.map(({productId,title})=>({productId,title})),canEdit:role==='ADMIN'||role==='EDITOR',warnings:[...wholesale.warnings.filter(w=>!w.includes('業者間カテゴリー')).map(w=>w.replace('追加対象','値下げ対象')),...(pending?[`${pending}件の販売先価格をバックグラウンドで確認しています。再読み込みすると確認済みの価格を表示します。`]:[])]};
+ return {...wholesale,items,catalogStale:stale,unlinked:ctx.unlinked.map(({productId,title})=>({productId,title})),canEdit:role==='ADMIN'||role==='EDITOR',warnings:[...wholesale.warnings.filter(w=>!w.includes('業者間カテゴリー')).map(w=>w.replace('追加対象','値下げ対象')),...(pending?[`${pending}件の販売先価格をバックグラウンドで確認しています。再読み込みすると確認済みの価格を表示します。`]:[])]};
 }
