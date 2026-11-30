@@ -2,12 +2,19 @@ import {NextResponse} from 'next/server';
 import {requireMobileFeature} from '@/lib/mobile/session';
 import {loadMarkdown,refreshMarkdownCatalog,validMarkdownRequest} from '@/lib/listing/markdownServer';
 import {enqueueMarkdown,markdownJobForActor,markdownJobsForActor,MarkdownRequestRejected} from '@/lib/listing/markdownQueue';
+import {readPublicMarkdownPrice} from '@/lib/listing/markdownPublicPriceServer';
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store',Vary:'Cookie'};
 const writesEnabled=()=>process.env.BELLO_MOBILE_WRITES_ENABLED==='true';
 export async function GET(request:Request){
  const session=await requireMobileFeature('ecListing');
  if(!session.ok)return NextResponse.json({error:session.error},{status:session.status,headers});
+ const publicId=new URL(request.url).searchParams.get('publicPrice');
+ if(publicId!==null){
+  if(!session.owner||request.headers.get('sec-fetch-site')==='cross-site')return NextResponse.json({error:'ログインしてください。'},{status:403,headers});
+  try{return NextResponse.json(await readPublicMarkdownPrice(session.owner,publicId),{headers});}
+  catch(error){return NextResponse.json({error:error instanceof Error?error.message:'公開価格を取得できませんでした。'},{status:422,headers});}
+ }
  try{const url=new URL(request.url);if(url.searchParams.has('jobs'))return NextResponse.json(await markdownJobsForActor(session.owner),{headers});const jobId=url.searchParams.get('jobId');if(jobId){if(!/^[-a-zA-Z0-9_]{8,110}$/.test(jobId))return NextResponse.json({error:'受付番号を確認してください。'},{status:422,headers});return NextResponse.json(await markdownJobForActor(session.owner,jobId),{headers});}const data=await loadMarkdown(session.role);return NextResponse.json({...data,canEdit:data.canEdit&&writesEnabled()},{headers});}
  catch{return NextResponse.json({error:'値下げ一覧を取得できませんでした。再読み込みしてください。'},{status:503,headers});}
 }

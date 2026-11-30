@@ -1,15 +1,19 @@
 import {MARKDOWN_YAHOO_TERMS,MARKDOWN_YAHOO_GUIDELINES} from '../../../lib/listing/markdownTerms';
 import {previewPublicMarkdown,markdownSortOptions,sortMarkdownRows,type MarkdownSort,type MarkdownRow} from "../../../lib/listing/markdown";
-import React,{useEffect,useMemo,useState} from 'react';
+import React,{useEffect,useMemo,useState,useRef} from 'react';
 import {ActivityIndicator,Image,Linking,Modal,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {MarkdownController,channelName,markdownMoney,markdownStatus,type MarkdownPorts} from '../domain/markdown';
 import {wholesaleImageSource} from '../domain/wholesaleImage';
 import {ZoomablePhoto} from './ZoomablePhoto';
-function PublicMarkdownPreview({row}:{row:MarkdownRow}){
+function PublicMarkdownPreview({row,readPrice,offline}:{row:MarkdownRow;readPrice?:MarkdownPorts['readPublicPrice'];offline:boolean}){
  const [open,setOpen]=useState(false),[current,setCurrent]=useState(''),[yahoo,setYahoo]=useState('');
+ const [reading,setReading]=useState(false),[message,setMessage]=useState('');const attempted=useRef(false);
+ async function read(){if(!readPrice||attempted.current||offline)return;attempted.current=true;setReading(true);try{const result=await readPrice(row.id);setCurrent(String(result.price));setMessage('公開ページで確認した価格を試算に入力しました。');}catch(error){setMessage(error instanceof Error?error.message:'公開価格を取得できませんでした。');}finally{setReading(false);}}
  const result=previewPublicMarkdown(row,current,yahoo);
  return <View style={s.actions}><Pressable accessibilityRole="button" style={s.button} onPress={()=>setOpen(!open)}><Text style={s.buttonText}>{open?'試算を閉じる':'公開価格で試算'}</Text></Pressable>
  {open&&<View style={s.card}><Pressable accessibilityRole="link" style={s.button} onPress={()=>{if(row.mercariPublicUrl)void Linking.openURL(row.mercariPublicUrl).catch(()=>{});}}><Text style={s.buttonText}>メルカリShopsの商品ページ</Text></Pressable>
+ {readPrice&&<Pressable accessibilityRole="button" disabled={reading||attempted.current||offline} style={s.button} onPress={()=>void read()}><Text style={s.buttonText}>{reading?'公開価格を取得中…':'この商品の公開価格を取得'}</Text></Pressable>}
+ {!!message&&<Text accessibilityRole="alert" style={s.small}>{message}</Text>}
  <Text style={s.small}>公開ページの現在価格（円）</Text><TextInput style={s.input} accessibilityLabel="公開ページの現在価格" keyboardType="number-pad" value={current} onChangeText={setCurrent}/>
  <Text style={s.small}>ヤフオクの変更価格（円）</Text><TextInput style={s.input} accessibilityLabel="試算の変更ヤフオク価格" keyboardType="number-pad" value={yahoo} onChangeText={setYahoo}/>
  <Text style={s.small}>試算のみ</Text>{result&&(result.valid?result.channels.filter(c=>c.newPrice!==null).map(c=><Text key={c.channel} style={s.label}>{channelName[c.channel]} {markdownMoney(c.currentPrice)} → {markdownMoney(c.newPrice)}</Text>):<Text accessibilityRole="alert" style={s.error}>{result.reason}</Text>)}</View>}
@@ -39,7 +43,7 @@ export function MarkdownScreen({ports,offline,onClose,controller:retained}:{port
      <View style={s.metrics}><View style={s.metric}><Text style={s.small}>購入金額＋送料 / 点</Text><Text style={s.value}>{markdownMoney(row.totalCost)}</Text></View><View style={s.metric}><Text style={s.small}>販売日数</Text><Text style={s.value}>{row.sellingDays===null?'未確認':`${row.sellingDays}日`}</Text></View></View>
      <Text style={s.label}>現在のヤフオク価格　{markdownMoney(row.channels.YAHOO.currentPrice)}</Text>
      <Text style={s.label}>変更するヤフオク販売価格（円）</Text><TextInput accessibilityLabel={`${row.displayId}の変更販売価格（円）`} value={state.prices[row.id]??''} onChangeText={value=>controller.setPrice(row.id,value)} editable={!locked&&row.eligible&&!!state.data?.canEdit} keyboardType="number-pad" placeholder="変更する価格を入力" style={s.input}/>
-     {row.mercariPublicUrl&&<PublicMarkdownPreview key={row.updatedAt+row.channels.YAHOO.currentPrice} row={row}/>}
+     {row.mercariPublicUrl&&<PublicMarkdownPreview key={row.updatedAt+row.channels.YAHOO.currentPrice} row={row} readPrice={ports.readPublicPrice} offline={offline}/>}
      {!row.eligible&&<Text style={s.error}>{row.blockReason??'連携状態・現在価格を確認できないため変更できません。'}</Text>}
      {checked&&controller.plans.find(p=>p.row.id===row.id)?.plan.reason&&<Text style={s.error}>{controller.plans.find(p=>p.row.id===row.id)?.plan.reason}</Text>}
     </View>;})}{!state.data.items.length&&<Text style={s.description}>対象の商品はありません。</Text>}

@@ -1,6 +1,6 @@
 import {planMarkdownRow,type MarkdownData as SharedData,type MarkdownJob,type MarkdownQueueRequest} from '../../../lib/listing/markdown';
 export type MarkdownData=SharedData&{imageHeaders?:Record<string,string>;authenticatedImageOrigin?:string};
-export interface MarkdownPorts{load(refreshCatalog?:boolean):Promise<MarkdownData>;queue(request:MarkdownQueueRequest):Promise<MarkdownJob>;jobs():Promise<MarkdownJob[]>;status(id:string):Promise<MarkdownJob|null>;newMutationId():string;}
+export interface MarkdownPorts{load(refreshCatalog?:boolean):Promise<MarkdownData>;queue(request:MarkdownQueueRequest):Promise<MarkdownJob>;jobs():Promise<MarkdownJob[]>;status(id:string):Promise<MarkdownJob|null>;newMutationId():string;readPublicPrice?:(id:string)=>Promise<import('../../../lib/listing/markdownPublicPrice').PublicMarkdownPrice>;}
 export class MarkdownRejectedError extends Error{}
 export const markdownMoney=(value:number|null)=>value===null?'未確認':`${value.toLocaleString('ja-JP')}円`;
 export const channelName={YAHOO:'ヤフオク',BASE:'BASE',MERCARI_SHOPS:'メルカリShops'};
