@@ -40,11 +40,12 @@ async function markdownRequest(query='',body?:MarkdownQueueRequest|{refreshCatal
  try{
   const response=await monitoredFetch(API_ORIGIN+'/api/mobile/markdown'+query,{method:body?'POST':'GET',credentials:'same-origin',redirect:'error',signal:controller.signal,headers:{Accept:'application/json',...(session.cookie?{Cookie:session.cookie}:{}),...(body?{'Content-Type':'application/json','X-Bello-Mobile':'1'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   if(response.status===401||response.status===403)throw new StaffSessionError('値下げ機能の利用権限を確認してください。');
-  if(!response.ok){if(body&&("refreshCatalog" in body||response.status>=400&&response.status<500)){const error=await response.json().catch(()=>null);throw new MarkdownRejectedError(typeof error?.error==='string'?error.error:'受け付けられませんでした。最新情報と権限を確認してください。');}throw Error('値下げ情報を取得できませんでした。');}
+  if(!response.ok){if(query.startsWith('?publicPrice=')||body&&("refreshCatalog" in body||response.status>=400&&response.status<500)){const error=await response.json().catch(()=>null);throw new MarkdownRejectedError(typeof error?.error==='string'?error.error:'受け付けられませんでした。最新情報と権限を確認してください。');}throw Error('値下げ情報を取得できませんでした。');}
   return {value:await response.json(),cookie:session.cookie};
  }finally{clearTimeout(timer);}
 }
 export const markdownPorts:MarkdownPorts={
+ readPublicPrice:async id=>(await markdownRequest('?publicPrice='+encodeURIComponent(id))).value as import('../../../lib/listing/markdownPublicPrice').PublicMarkdownPrice,
  newMutationId:()=>{throw Error('Mutation ID must be provided by the app');},
  load:async refreshCatalog=>{if(refreshCatalog)await markdownRequest('',{refreshCatalog:true});const {value,cookie}=await markdownRequest(),data=value as MarkdownData;if(!Array.isArray(data?.items)||typeof data.canEdit!=='boolean'||!Array.isArray(data.warnings))throw Error('値下げ一覧の形式を確認できません。');return {...data,authenticatedImageOrigin:API_ORIGIN,items:data.items.map(row=>({...row,imageUrl:row.imageUrl?new URL(row.imageUrl,API_ORIGIN).href:null})),...(cookie?{imageHeaders:{Cookie:cookie}}:{})};},
  queue:async request=>{if(!mobileWritesEnabled())throw new MarkdownRejectedError('このアプリの保存機能は現在利用できません。');const {value}=await markdownRequest('',request);return value as MarkdownJob;},
