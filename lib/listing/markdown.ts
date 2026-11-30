@@ -6,7 +6,7 @@ export type MarkdownRow=WholesaleRow & {
  channels:Record<MarkdownChannel,{currentPrice:number|null;active:boolean;listingId:string|null;reason?:string}>;
  eligible:boolean;blockReason?:string;mercariPublicUrl?:string;
 };
-export type MarkdownData={items:MarkdownRow[];checkedAt:string|null;snapshotVersion:string|null;canEdit:boolean;unlinkedCount:number;ambiguousCount:number;unlinked?:{productId:string;title:string}[];warnings:string[]};
+export type MarkdownData={items:MarkdownRow[];checkedAt:string|null;snapshotVersion:string|null;canEdit:boolean;catalogStale?:boolean;unlinkedCount:number;ambiguousCount:number;unlinked?:{productId:string;title:string}[];warnings:string[]};
 export type MarkdownQueueRequest={mutationId:string;snapshotVersion:string;termsAccepted:true;items:{id:string;expectedUpdatedAt:string;yahooPrice:number}[]};
 export type MarkdownChannelResult={channel:MarkdownChannel;status:'queued'|'running'|'succeeded'|'failed'|'unknown'|'skipped';currentPrice:number|null;newPrice:number|null;message?:string};
 export type MarkdownJob={id:string;status:'queued'|'running'|'complete'|'attention';createdAt:string;updatedAt:string;items:{id:string;name:string;channels:MarkdownChannelResult[]}[]};

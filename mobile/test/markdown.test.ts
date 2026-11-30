@@ -11,3 +11,16 @@ test('initial empty prices and blocked records never enter a request',async()=>{
 test('bulk changes selected rows only, percent floors yen and preserves channel differences',async()=>{const c=setup();await c.load();c.selectAll();c.applyBulk('11','percent');assert.equal(c.state.prices.one,'8900');assert.equal(c.state.prices.blocked,undefined);assert.equal(c.plans[0].plan.channels[1].newPrice,10900);c.applyBulk('10000','yen');c.review();assert.equal(c.state.confirm,false);});
 test('unknown acceptance locks changes and reconciles identical mutation without duplicate intent',async()=>{const requests:MarkdownQueueRequest[]=[];const c=setup(async request=>{requests.push(request);if(requests.length===1)throw Error('timeout');return job;});await c.load();c.selectAll();c.setPrice('one','9000');c.review();c.acceptTerms(true);await c.submit();assert.equal(c.state.unknown,true);c.setPrice('one','1');c.clear();assert.equal(c.state.prices.one,'9000');assert.deepEqual(c.state.selected,['one']);await c.submit();assert.deepEqual(requests[0],requests[1]);assert.equal(c.state.unknown,false);assert.equal(c.state.jobs[0].status,'queued');assert.deepEqual(c.state.prices,{});});
 test('explicit rejection permits correction; missing job status never claims success',async()=>{const c=setup(async()=>{throw new MarkdownRejectedError('競合しました');});await c.load();c.selectAll();c.setPrice('one','9000');c.review();c.acceptTerms(true);await c.submit();assert.equal(c.state.unknown,false);assert.equal(c.state.error,'競合しました');await c.refreshJob('absent');assert.match(c.state.error,/成功とは確認できていません/);});
+
+test('stale catalog refreshes once for editors and never queues a price change', async()=>{
+ for(const canEdit of [true,false]){
+  const reads:boolean[]=[];
+  const controller=new MarkdownController({
+   load:async(refresh=false)=>{reads.push(refresh);return {...data,canEdit,catalogStale:true};},
+   queue:async()=>assert.fail('unexpected write'),jobs:async()=>[],status:async()=>null,newMutationId:()=> 'unused',
+  });
+  await controller.load();
+  await controller.load();
+  assert.deepEqual(reads,canEdit?[false,true,false]:[false,false]);
+ }
+});
