@@ -25,19 +25,19 @@ async function run(){
  await expect(elux).toBeEnabled();await elux.scrollIntoViewIfNeeded();const b=await elux.boundingBox();assert(b.width>=44&&b.height>=44,'44px touch target');await page.mouse.click(b.x+b.width/2,b.y+b.height/2);
  await expect(elux).toHaveAttribute('aria-checked','true');await expect(other).toHaveAttribute('aria-checked','true');
  const quantity=page.getByLabel('【業者間】ELUX B005003の業者間数量',{exact:true});await expect(quantity).toHaveValue('1');
- await quantity.fill('33');await expect(page.getByRole('button',{name:'業者間行きにする（2件）',exact:true})).toBeDisabled();await quantity.fill('1');
+ await quantity.fill('33');await expect(page.getByText('設定済みの商品は一部分割のみです。1〜32点の整数を入力してください。',{exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'業者間行きにする（2件）',exact:true})).toBeDisabled();await quantity.fill('1');
  await title.click();await expect(title).toHaveAttribute('aria-checked','true');await title.click();
  await expect(box('業者間単品')).toBeDisabled();await expect(box('数量反映待ち')).toBeDisabled();
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'390px no horizontal overflow');
  const save=page.getByRole('button',{name:'業者間行きにする（2件）',exact:true});await save.click();
- await expect(page.getByText('業者間への移動を最終確認',{exact:true})).toBeVisible();await expect(page.getByText(/業者間 1点 \/ 販売用 32点/)).toBeVisible();
+ await expect(page.getByText('業者間への移動を最終確認',{exact:true})).toBeVisible();await expect(page.getByText(/業者間 1点 \/ 元の在庫の残数 32点/)).toBeVisible();
  await page.getByRole('button',{name:'キャンセル',exact:true}).click();assert.equal(await page.evaluate(()=>window.calls.length),0,'cancel does not save');
  await expect(elux).toHaveAttribute('aria-checked','true');await expect(other).toHaveAttribute('aria-checked','true');
  await save.click();await page.getByRole('button',{name:'この内容で確定',exact:true}).click();
  await expect(page.getByRole('button',{name:'業者間行きにする（0件）',exact:true})).toBeVisible();
  await expect(page.getByText('業者間への移動を最終確認',{exact:true})).toBeHidden();
  const calls=await page.evaluate(()=>window.calls);assert.equal(calls.length,1);assert.deepEqual(calls[0].items.map(i=>({id:i.id,quantity:i.quantity})),[{id:'B005003',quantity:1},{id:'OTHER',quantity:1}]);
- await expect(elux).toBeDisabled();assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+ await expect(elux).toBeEnabled();await expect(quantity).toHaveValue('1');assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
  await fs.mkdir('artifacts/wholesale-selection-review',{recursive:true});await page.screenshot({path:'artifacts/wholesale-selection-review/mobile-390.png',fullPage:true});
  // A mixed result can refresh and leave after its original request is durable.
  await page.reload();await expect(box('別の商品')).toBeEnabled();
@@ -45,7 +45,7 @@ async function run(){
  await box('別の商品').click();await box('【業者間】ELUX B005003').click();await page.getByRole('button',{name:'業者間行きにする（2件）',exact:true}).click();await page.getByRole('button',{name:'この内容で確定',exact:true}).click();
  await expect(page.getByText(/5件・選択中 1件/)).toBeVisible();await expect(page.getByRole('button',{name:'ホームへ戻る',exact:true})).toBeEnabled();const reload=page.getByRole('button',{name:'最新情報を再読み込み',exact:true});await expect(reload).toBeEnabled();await reload.click();await expect(page.getByText(/5件・選択中 1件/)).toBeVisible();await expect(box('別の商品')).toHaveAttribute('aria-checked','false');await expect(box('【業者間】ELUX B005003')).toHaveAttribute('aria-checked','true');assert.equal(await page.evaluate(()=>window.calls.length),1);await expect(page.getByRole('button',{name:'同じ操作の結果を再確認',exact:true})).toBeEnabled();
  await page.screenshot({path:'artifacts/wholesale-selection-review/mobile-mixed-390.png',fullPage:true});assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
- const result={passed:true,viewport:'390x844',checks:['44px real hit target','tagged33 partial1 and mixed selection','full33 invalid','title-only selectable','tagged single blocked','pending blocked','cancel retains selection no save','confirm exact quantities','parent32 pending after split','no overflow','no external calls','mixed result successful row unselected','read-only refresh while unknown','home enabled with durable receipt','refresh does not save again'],nativeDeviceVerified:false,productionMutation:false};
+ const result={passed:true,viewport:'390x844',checks:['44px real hit target','tagged33 partial1 and mixed selection','full33 invalid','title-only selectable','tagged single blocked','pending blocked','cancel retains selection no save','confirm exact quantities','parent32 selectable after internal split','no overflow','no external calls','mixed result successful row unselected','read-only refresh while unknown','home enabled with durable receipt','refresh does not save again'],nativeDeviceVerified:false,productionMutation:false};
  await fs.writeFile('artifacts/wholesale-selection-review/result.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result));
  }finally{await browser.close();if(server)await new Promise(resolve=>server.close(resolve));}
 }
