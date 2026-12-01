@@ -11,6 +11,7 @@ export interface WholesaleFinishPorts {
  check(receipt:WholesaleFinishReceipt):Promise<void>;
  commit(old:WholesaleFinishReceipt|null,next:WholesaleFinishReceipt):Promise<WholesaleFinishReceipt>;
  review(target:WholesaleFinishTarget,receipt:WholesaleFinishReceipt,reconcileOnly?:boolean,beforeSend?:()=>Promise<void>):Promise<EcReview>;
+ refreshPrepared?(target:WholesaleFinishTarget,receipt:WholesaleFinishReceipt):Promise<EcReview|null>;
  finish(receipt:WholesaleFinishReceipt):Promise<string>;
 }
 export class WholesaleFinishUnconfirmed extends Error {}
@@ -36,9 +37,10 @@ export async function finishWholesale(identity:WholesaleFinishIdentity,targets:W
   // Prepare every marketplace before sending the first STOP. Authentication,
   // identity and bid refusal therefore leave stock and categories intact.
   for(let index=0;index<receipt.targets.length;index++){
-   const target=receipt.targets[index];if(target.token||target.done)continue;
+   const target=receipt.targets[index];if(target.done||target.attempted||target.claimToken)continue;
    await p.check(receipt);
-   const review=await p.review(target,receipt);
+   const review=target.token?await p.refreshPrepared?.(target,receipt):await p.review(target,receipt);
+   if(!review)continue;
    if(review.status!=='DONE'&&(review.status!=='READY'||!review.token))throw Error(target.channel+'：'+review.message);
    const next=receipt.targets.map((t,i)=>i===index?{...t,...(review.status==='DONE'?{done:true}:{token:review.token})}:t);
    receipt=await p.commit(receipt,{...receipt,targets:next});

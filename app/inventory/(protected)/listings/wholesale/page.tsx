@@ -3,11 +3,13 @@ import { getInventoryRole } from "@/lib/amplify/requireInventoryUser";
 import { loadWholesaleAction, saveWholesaleAction } from "@/app/actions/wholesale";
 import { InventoryHeader } from "../../../InventoryHeader";
 import { WholesaleTable } from "../WholesaleTable";
+import {WholesalePendingReceipts} from '../WholesalePendingReceipts';
+import {loadWholesaleResumptionsAction,resumeWholesaleReceiptAction} from '@/app/actions/wholesaleResume';
 
 export const metadata = { title: "業販一覧 | BELLO 在庫管理" };
 async function WholesaleData() {
-  const data = await loadWholesaleAction().catch(() => null);
-  return <WholesaleTable initialData={data} loadData={loadWholesaleAction} saveData={saveWholesaleAction}/>;
+  const [data,pending]=await Promise.all([loadWholesaleAction().catch(()=>null),loadWholesaleResumptionsAction().catch(()=>null)]);
+  return <><WholesalePendingReceipts initialData={pending} loadData={loadWholesaleResumptionsAction} resume={resumeWholesaleReceiptAction}/><WholesaleTable initialData={data} loadData={loadWholesaleAction} saveData={saveWholesaleAction}/></>;
 }
 export default async function WholesalePage() {
   const role = await getInventoryRole();

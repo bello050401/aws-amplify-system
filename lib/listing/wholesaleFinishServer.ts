@@ -10,12 +10,13 @@ import {stopReceiptKey,type StopReceipt} from './econveni/manualStopCore';
 import {readEconveniCatalog} from './econveni/runtimeStore';
 import {getChannelListing} from './service';
 import {stopListing} from './stopService';
+import {manualLinkedStop} from './econveni/manualStop';
 import {readBaseItem,finishBaseManual} from './base/manualLifecycle';
 import {stopWholesaleYahoo} from './wholesaleYahooStop';
 import {automaticYahooStopKey} from '@/lib/saleCandidates/automaticYahooStopCore';
 import {createHash,randomUUID} from 'node:crypto';
 import {wholesaleOnlyCategories} from './wholesaleCategories';
-import {finishWholesale,wholesaleFinishKey,type WholesaleFinishIdentity,type WholesaleFinishReceipt,type WholesaleFinishTarget} from './wholesaleFinishCore';
+import {finishWholesale,wholesaleFinishKey,WholesaleFinishUnconfirmed,type WholesaleFinishIdentity,type WholesaleFinishReceipt,type WholesaleFinishTarget} from './wholesaleFinishCore';
 
 export const readWholesaleFinish=async(identity:Pick<WholesaleFinishIdentity,'inventoryId'|'inventoryVersion'>)=>(await inventoryDdb.send(new GetCommand({TableName:table,Key:{pk:wholesaleFinishKey(identity)},ConsistentRead:true}))).Item as WholesaleFinishReceipt|undefined;
 const get=async(pk:string)=>(await inventoryDdb.send(new GetCommand({TableName:table,Key:{pk},ConsistentRead:true}))).Item;
@@ -68,6 +69,20 @@ export async function finishWholesaleStock(identity:WholesaleFinishIdentity,targ
   read:async()=>await readWholesaleFinish(identity)??null,
   check:async receipt=>{await check(receipt);},
   commit,
+  refreshPrepared:async(target,receipt)=>{
+   // Only an unused manual READY preview can expire. Native/Yahoo tokens keep
+   // their own execution rules. Never replace a pending or completed send.
+   if(!target.token?.startsWith('MSTOP.')||target.attempted||target.done||target.claimToken)return null;
+   await check(receipt);
+   const manual=await get(stopReceiptKey(identity.inventoryId,target.channel)) as StopReceipt|undefined;
+   if(!manual||manual.state!=='READY'||'MSTOP.'+manual.token!==target.token||manual.actor!==identity.actor||manual.inventoryId!==identity.inventoryId||manual.inventoryVersion!==identity.inventoryVersion||manual.productId!==target.productId||manual.listingId!==target.listingId||manual.channel!==target.channel||target.linkRevision!==undefined&&manual.linkRevision!==target.linkRevision)throw new WholesaleFinishUnconfirmed(target.channel+'：前回の停止受付が更新されています。停止は再送せず、元の受付の結果を確認してください。');
+   if(manual.expiresAt>Date.now()+30000)return null;
+   const review=await manualLinkedStop(identity.inventoryId,target.channel,identity.actor,undefined,undefined,{productId:target.productId,listingId:target.listingId},undefined,false,{token:manual.token,revision:manual.revision,actor:manual.actor});
+   await check(receipt);
+   if(!review)throw new WholesaleFinishUnconfirmed(target.channel+'：停止対象の紐付けが変わっています。元の受付を確認してください。');
+   if(review.status!=='READY'&&review.status!=='DONE')throw new WholesaleFinishUnconfirmed(target.channel+'：'+review.message+' 元の受付を保持しています。');
+   return review;
+  },
   review:async(target,receipt,reconcileOnly,beforeSend)=>{
    if(target.channel==='YAHOO')return stopWholesaleYahoo(target,receipt,reconcileOnly,authorize,beforeSend);
    if(target.channel==='BASE'){

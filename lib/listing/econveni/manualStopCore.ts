@@ -14,9 +14,10 @@ export type ManualStopPorts={
 export const stopReceiptKey=(id:string,channel:EcChannel)=>`ECONVENI#MANUAL_STOP#${id}#${channel}`;
 export const stopFingerprint=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 /** A later status check never repeats an uncertain external write. Only an explicit fresh approval can send. */
-export async function runManualStop(binding:StopBinding,channel:EcChannel,actor:string,ports:ManualStopPorts,token?:string,reconcileOnly=false):Promise<EcReview>{
+export async function runManualStop(binding:StopBinding,channel:EcChannel,actor:string,ports:ManualStopPorts,token?:string,reconcileOnly=false,expectedReady?:{token:string;revision:number;actor:string}):Promise<EcReview>{
  const base:EcReview={inventoryId:binding.inventoryId,channel,operation:'STOP',title:binding.title,status:'BLOCKED',message:'停止対象が変わりました。対象商品を確認し直してください。'};
  let receipt=await ports.read();
+ if(expectedReady&&(!receipt||receipt.state!=='READY'||receipt.token!==expectedReady.token||receipt.revision!==expectedReady.revision||receipt.actor!==expectedReady.actor||receipt.actor!==actor||receipt.inventoryId!==binding.inventoryId||receipt.productId!==binding.productId||receipt.listingId!==binding.listingId||receipt.linkRevision!==binding.linkRevision||receipt.inventoryVersion!==binding.inventoryVersion||receipt.channel!==channel))return base;
  const same=receipt&&receipt.productId===binding.productId&&receipt.linkRevision===binding.linkRevision&&receipt.listingId===binding.listingId;
  if(receipt&&receipt.state!=='READY'&&!same)return base;
  if(token&&(!same||receipt?.token!==token||receipt.actor!==actor))return base;
@@ -33,7 +34,9 @@ export async function runManualStop(binding:StopBinding,channel:EcChannel,actor:
  if(!observed.active||observed.listingId!==binding.listingId)return base;
  if(!token){
   await ports.preview();
-  const next:StopReceipt={...binding,pk:stopReceiptKey(binding.inventoryId,channel),channel,revision:0,updatedAt:'',state:'READY',token:randomUUID(),actor,expiresAt:Date.now()+600000,fingerprint:observed.fingerprint};
+  // A scoped renewal retains the original token. Losing the outer wholesale
+  // acknowledgement cannot strand it behind a different manual READY token.
+  const next:StopReceipt={...binding,pk:stopReceiptKey(binding.inventoryId,channel),channel,revision:0,updatedAt:'',state:'READY',token:expectedReady?receipt!.token:randomUUID(),actor,expiresAt:Date.now()+600000,fingerprint:observed.fingerprint};
   receipt=await ports.commit(receipt,next,false);
   return {...base,status:'READY',token:receipt.token,message:channel==='MERCARI_SHOPS'?'メルカリShopsの商品を削除して出品を停止します。':'この販売先の出品を停止します。',details:[`eコンビニ商品番号：${binding.productId}`,`出品ID：${binding.listingId}`,`販売先の商品名：${observed.title}`,'選択した販売先だけを停止します。BELLOの在庫・他の販売先は変更しません。']};
  }

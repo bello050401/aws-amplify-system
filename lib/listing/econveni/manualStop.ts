@@ -16,7 +16,7 @@ import type {EcChannel,EcReview,EcCatalog} from '../ecManagement';
 import {runManualStop,stopReceiptKey,stopFingerprint,type StopReceipt} from './manualStopCore';
 
 /** Dedicated STOP-only path for human-approved existing-product links. No product registration or publishing. */
-export async function manualLinkedStop(id:string,channel:EcChannel,actor:string,token?:string,preflight?:{session:EconveniHttpSession;remote:ExternalProduct},pinnedTarget?:{productId:string;listingId:string},beforeSend?:()=>Promise<void>,reconcileOnly=false):Promise<EcReview|null>{
+export async function manualLinkedStop(id:string,channel:EcChannel,actor:string,token?:string,preflight?:{session:EconveniHttpSession;remote:ExternalProduct},pinnedTarget?:{productId:string;listingId:string},beforeSend?:()=>Promise<void>,reconcileOnly=false,expectedReady?:{token:string;revision:number;actor:string}):Promise<EcReview|null>{
  // Internal read-only batch context. An execution token must always acquire its own lease and read afresh.
  if(preflight&&token)throw Error('PREFLIGHT_ONLY');
  let link:ManualLink|undefined;
@@ -64,7 +64,7 @@ export async function manualLinkedStop(id:string,channel:EcChannel,actor:string,
    preview:async()=>{if(channel!=='BASE')command=await session.manualStopPreview(link.productId,channel);},
    send:async()=>{if(channel==='BASE'){await beforeSend?.();await setManualBaseVisibility(listingId,false);return true;}if(!command)throw Error('NO_PREVIEW');return econveniCommandCompleted(await session.executeCommand(command,beforeSend),channel,'STOP');},
    commit:(old,next,reserve)=>store.commitManualStop(old,next,checks,reserve),
-  },token?.startsWith('MSTOP.')?token.slice(6):token,reconcileOnly);
+  },token?.startsWith('MSTOP.')?token.slice(6):token,reconcileOnly,expectedReady);
   const result=preflight?await review():await withEconveniAccount(store,session,()=>econveniCredentialStore.credentials(),review);
   return {...result,token:result.token?'MSTOP.'+result.token:undefined};
  }catch(e){
