@@ -5,12 +5,12 @@ import { loadWholesaleAction, saveWholesaleAction } from "@/app/actions/wholesal
 import { InventoryHeader } from "../../../InventoryHeader";
 import { WholesaleTable } from "../WholesaleTable";
 import {WholesalePendingReceipts} from '../WholesalePendingReceipts';
-import {loadWholesaleResumptionsAction,resumeWholesaleReceiptAction} from '@/app/actions/wholesaleResume';
+import {loadWholesaleResumptionsAction} from '@/app/actions/wholesaleResume';
 
 export const metadata = { title: "業販一覧 | BELLO 在庫管理" };
 async function WholesaleData() {
   const [data,pending]=await Promise.all([loadWholesaleAction().catch(()=>null),loadWholesaleResumptionsAction().catch(()=>null)]);
-  return <><WholesalePendingReceipts initialData={pending} loadData={loadWholesaleResumptionsAction} resume={resumeWholesaleReceiptAction}/><WholesaleTable initialData={data} loadData={loadWholesaleAction} saveData={saveWholesaleAction} importSelection={importWholesaleSelectionAction}/></>;
+  return <><WholesalePendingReceipts initialData={pending} loadData={loadWholesaleResumptionsAction}/><WholesaleTable initialData={data} loadData={loadWholesaleAction} saveData={saveWholesaleAction} importSelection={importWholesaleSelectionAction}/></>;
 }
 export default async function WholesalePage() {
   const role = await getInventoryRole();

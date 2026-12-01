@@ -66,7 +66,7 @@ export class WholesaleController {
       // Confirmed immutable receipts stay confirmed if a later receipt read is
       // unavailable. A retry must never reselect an already completed item.
       result.results=result.results.map(r=>this.results.find(prior=>prior.id===r.id&&(prior.status==='saved'||prior.status==='already'))??r);
-      const outcomes:WholesaleOutcome[]=result.results.map(r=>({id:r.id,success:r.status==='saved'||r.status==='already',unknown:r.status==='unknown',message:r.message??(r.splitId?`販売用${r.remainingQuantity}点・業者間用${request.items.find(i=>i.id===r.id)?.quantity}点に分けました。EC数量反映は処理待ちです。`:r.status==='saved'||r.status==='already'?'「業者間」を追加しました。':'追加できませんでした。')}));
+      const outcomes:WholesaleOutcome[]=result.results.map(r=>({id:r.id,success:r.status==='saved'||r.status==='already',unknown:r.status==='unknown',message:r.message??(r.splitId?`販売用${r.remainingQuantity}点・業者間用${request.items.find(i=>i.id===r.id)?.quantity}点に分けました。BELLO在庫内の分割が完了しました。販売先の出品状態・数量は変更していません。`:r.status==='saved'||r.status==='already'?'「業者間」を追加しました。':'追加できませんでした。')}));
       const ids=request.items.map(i=>i.id);
       if(outcomes.length!==ids.length||new Set(outcomes.map(i=>i.id)).size!==ids.length||outcomes.some(i=>!ids.includes(i.id)))throw Error('UNCONFIRMED_RESULT');
       const succeeded=new Set(outcomes.filter(i=>i.success).map(i=>i.id));
@@ -75,7 +75,7 @@ export class WholesaleController {
       if(!unresolved&&this.state.data.recoveryOwner)await (await this.ports.recovery!(this.state.data.recoveryOwner)).clear(request.mutationId);
       this.pending=unresolved?request:null;
       this.results=unresolved?result.results:[];
-      this.change({data:{...this.state.data,items:this.state.data.items.map(i=>succeeded.has(i.id)?(()=>{const r=result.results.find(r=>r.id===i.id)!;return r.splitId?{...i,alreadyWholesale:false,ecQuantityPending:true,quantity:r.remainingQuantity??i.quantity,updatedAt:r.updatedAt??i.updatedAt}:{...i,alreadyWholesale:true};})():i)},selected:request.items.filter(i=>!succeeded.has(i.id)).map(i=>i.id),outcomes,notice:`${succeeded.size}件に「業者間」を追加しました。${unresolved?` 未確認 ${outcomes.filter(i=>i.unknown).length}件は同じ受付で再確認してください。`:''}`,error:outcomes.some(i=>!i.success)?unresolved?'未確認の商品があります。最新情報の再読み込みはできます。保存結果は同じ操作で再確認してください。':'追加できなかった商品があります。結果を確認し、最新情報を再読み込みしてください。':''});
+      this.change({data:{...this.state.data,items:this.state.data.items.map(i=>succeeded.has(i.id)?(()=>{const r=result.results.find(r=>r.id===i.id)!;return r.splitId?{...i,alreadyWholesale:false,ecQuantityPending:false,ecQuantityMessage:undefined,quantity:r.remainingQuantity??i.quantity,updatedAt:r.updatedAt??i.updatedAt}:{...i,alreadyWholesale:true};})():i)},selected:request.items.filter(i=>!succeeded.has(i.id)).map(i=>i.id),outcomes,notice:`${succeeded.size}件に「業者間」を追加しました。${unresolved?` 未確認 ${outcomes.filter(i=>i.unknown).length}件は同じ受付で再確認してください。`:''}`,error:outcomes.some(i=>!i.success)?unresolved?'未確認の商品があります。最新情報の再読み込みはできます。保存結果は同じ操作で再確認してください。':'追加できなかった商品があります。結果を確認し、最新情報を再読み込みしてください。':''});
     }catch(error){if(error instanceof WholesaleRejectedError&&!wasPending){
       try{if(this.state.data.recoveryOwner)await (await this.ports.recovery!(this.state.data.recoveryOwner)).clear(request.mutationId);this.pending=null;this.change({error:error.message});}
       catch{this.change({error:'受付記録を更新できません。同じ操作の結果を再確認してください。'});}

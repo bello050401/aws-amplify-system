@@ -73,10 +73,16 @@ test('read-only viewers cannot select or save; reload excludes already tagged it
 });
 
 
-test('業販数量を保持して送信し、一部成功の親は残数を表示し反映待ち中は再選択を止める',async()=>{
+test('業販数量を保持して送信し、在庫内分割の親は残数を表示しEC反映待ちにしない',async()=>{
  let request:WholesaleSaveRequest|undefined;const source=data();source.items[0].quantity=3;
- const c=new WholesaleController(ports(source,async r=>{request=r;return {results:[{id:'item-0',status:'saved',splitId:'child',remainingQuantity:2,updatedAt:'v2'}]};}));await c.load();c.toggle('item-0');c.setQuantity('item-0',1);await c.save();assert.equal(request!.items[0].quantity,1);assert.equal(c.state.data!.items[0].quantity,2);assert.equal(c.state.data!.items[0].alreadyWholesale,false);assert.equal(c.state.data!.items[0].ecQuantityPending,true);c.toggle('item-0');assert.equal(c.state.selected.length,0);c.selectAll();assert(!c.state.selected.includes('item-0'));
+ const c=new WholesaleController(ports(source,async r=>{request=r;return {results:[{id:'item-0',status:'saved',splitId:'child',remainingQuantity:2,updatedAt:'v2'}]};}));await c.load();c.toggle('item-0');c.setQuantity('item-0',1);await c.save();assert.equal(request!.items[0].quantity,1);assert.equal(c.state.data!.items[0].quantity,2);assert.equal(c.state.data!.items[0].alreadyWholesale,false);assert.equal(c.state.data!.items[0].ecQuantityPending,false);assert.match(c.state.outcomes[0].message,/BELLO在庫内の分割が完了/);c.toggle('item-0');assert.equal(c.state.selected.length,1);c.clear();c.selectAll();assert(c.state.selected.includes('item-0'));
 });
 test('数量0・小数・在庫超過は送信せず、結果不明時は数量変更を止め同内容で照合',async()=>{
  const source=data();source.items[0].quantity=3;let writes=0;const c=new WholesaleController(ports(source,async r=>{writes++;return {results:r.items.map(i=>({id:i.id,status:'unknown'}))};}));await c.load();c.toggle('item-0');for(const qty of [0,1.5,4]){c.setQuantity('item-0',qty);await c.save();}assert.equal(writes,0);c.setQuantity('item-0',1);await c.save();c.setQuantity('item-0',2);assert.equal(c.quantity('item-0'),1);
+});
+
+test('旧EC保留記録は表示に保持し、新しい受付として再送信しない',async()=>{
+ const source=data(1);source.items[0]={...source.items[0],ecQuantityPending:true,ecQuantityMessage:'旧処理の保留記録です。外部処理は再開しません。'};let writes=0;
+ const c=new WholesaleController(ports(source,async()=>{writes++;return {results:[]};}));await c.load();c.toggle('item-0');c.selectAll();await c.save();
+ assert.equal(c.state.data!.items[0].ecQuantityPending,true);assert.match(c.state.data!.items[0].ecQuantityMessage!,/再開しません/);assert.equal(c.state.selected.length,0);assert.equal(writes,0);
 });
