@@ -15,14 +15,14 @@ export function WholesaleScreen({ports,offline,onClose,controller:retained}:{por
  const rows=sortWholesale(state.data?.items??[],sort.key,sort.direction);
  const button=(label:string,onPress:()=>void,disabled=false,primary=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={[s.button,primary&&s.primary,disabled&&s.disabled]}><Text style={[s.buttonText,primary&&s.white]}>{label}</Text></Pressable>;
  return <View style={s.screen}>
-  <View style={s.header}>{button('ホームへ戻る',onClose,state.saving||controller.unknown||confirming)}<Text style={s.heading}>業販</Text></View>
+  <View style={s.header}>{button('ホームへ戻る',onClose,state.saving||!controller.canLeave||confirming)}<Text style={s.heading}>業販</Text></View>
   <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
    <Text style={s.description}>現在販売中のeコンビニ連携商品です。1回に100件まで選択できます。選択内容と仕入原価TOTALを最終確認してから確定します。</Text>
    <Text style={s.small}>原価は1点あたりの送料込み金額です。未登録は0円と区別して表示します。</Text>
    {offline&&<Text accessibilityRole="alert" style={s.error}>圏外です。最新確認と保存には通信が必要です。選択は保持しています。</Text>}
    {!!state.error&&<Text accessibilityRole="alert" style={s.error}>{state.error}</Text>}
    {!!state.notice&&<Text accessibilityRole="status" style={s.notice}>{state.notice}</Text>}
-   {button(state.loading?'読み込み中…':'最新情報を再読み込み',()=>{void controller.load();},locked||offline)}
+   {button(state.loading?'読み込み中…':'最新情報を再読み込み',()=>{void controller.load();},busy||confirming||offline)}
    {state.loading&&<ActivityIndicator accessibilityLabel="業販一覧を読み込み中" color="#36746A"/>}
    {state.data&&<>
     <Text style={s.small}>連携状態の確認日時：{state.data.checkedAt??'未確認'}。販売日数は登録済みの販売開始日を基準に表示します。</Text>{state.data.warnings.map((warning,index)=><Text key={index} style={s.error}>{warning}</Text>)}<Text style={s.small}>在庫未対応 {state.data.unlinkedCount}件・対応不明 {state.data.ambiguousCount}件を除外</Text><Text style={s.count}>{rows.length}件・選択中 {state.selected.length}件</Text>

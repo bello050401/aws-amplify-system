@@ -36,7 +36,7 @@ export function WholesaleTable({ initialData, loadData, saveData }: Props) {
       try{
         const saved=await wholesaleRecoveryStore(window.localStorage,owner).read();
         if(!active)return;
-        if(saved){setPending(saved.request);setSelected(new Set(saved.request.items.map(i=>i.id)));setQuantities(Object.fromEntries(saved.request.items.map(i=>[i.id,i.quantity])));setData(current=>current?restoreWholesaleData(current,saved):current);setMessage('前回の受付を復元しました。同じ受付内容で結果を確認してください。');}
+        if(saved){setPending(saved.request);setResults(saved.results ?? []);setSelected(new Set(saved.request.items.filter(i=>!saved.results?.some(r=>r.id===i.id&&(r.status==="saved"||r.status==="already"))).map(i=>i.id)));setQuantities(Object.fromEntries(saved.request.items.map(i=>[i.id,i.quantity])));setData(current=>current?restoreWholesaleData(current,saved):current);setMessage('前回の受付を復元しました。同じ受付内容で結果を確認してください。');}
         setRecoveryReady(owner);
       }catch{if(active)setMessage('前回の受付内容を読み取れません。新しい処理は開始せず、再読込してください。');}
     })();
@@ -58,9 +58,18 @@ export function WholesaleTable({ initialData, loadData, saveData }: Props) {
     });
   }
   async function reload() {
-    if (guard.current || pending) return;
+    if (guard.current) return;
     guard.current = true; setBusy(true);
-    try { setData(await loadData()); setSelected(new Set()); setResults([]); setMessage(""); }
+    try {
+      const fresh = await loadData();
+      if (pending && fresh.recoveryOwner === data?.recoveryOwner) {
+        const retained = data?.items.filter(row => pending.items.some(item => item.id === row.id) && !fresh.items.some(item => item.id === row.id)) ?? [];
+        setData({ ...fresh, items: [...fresh.items, ...retained] });
+        setMessage("一覧を更新しました。保留中の受付は「同じ受付内容で結果を確認」から確認できます。");
+      } else {
+        setData(fresh); setSelected(new Set()); setResults([]); setMessage("");
+      }
+    }
     catch { setMessage("一覧の再取得に失敗しました。表示中の内容は前回の取得結果です。"); }
     finally { guard.current = false; setBusy(false); }
   }
@@ -71,17 +80,21 @@ export function WholesaleTable({ initialData, loadData, saveData }: Props) {
     guard.current = true; setBusy(true); setConfirming(false); setMessage("");
     let sent=false;
     try {
-      if(data.recoveryOwner)await wholesaleRecoveryStore(window.localStorage,data.recoveryOwner).write(wholesaleRecovery(next,data.items,data.recoveryOwner));
+      if(data.recoveryOwner)await wholesaleRecoveryStore(window.localStorage,data.recoveryOwner).write(wholesaleRecovery(next,data.items,data.recoveryOwner,request?results:undefined));
       setPending(next);sent=true;
       const response = await saveData(next);
       // A missing per-item response is an unknown outcome, never a success.
-      const all = next.items.map(item => response.results.find(result => result.id === item.id) ?? { id: item.id, status: "unknown" as const, message: "結果が返されませんでした。" });
+      const all = next.items.map(item => (request && results.find(result => result.id === item.id && (result.status === "saved" || result.status === "already"))) || (response.results.find(result => result.id === item.id) ?? { id: item.id, status: "unknown" as const, message: "結果が返されませんでした。" }));
       setResults(all);
       const done = new Set(all.filter(result => result.status === "saved" || result.status === "already").map(result => result.id));
       setData(previous => previous && ({ ...previous, items: previous.items.map(row => done.has(row.id) ? (()=>{const result=all.find(r=>r.id===row.id)!;return result.splitId?{...row,alreadyWholesale:false,ecQuantityPending:true,quantity:result.remainingQuantity??row.quantity,updatedAt:result.updatedAt??row.updatedAt}:{...row,alreadyWholesale:true};})() : row) }));
       setSelected(previous => new Set([...previous].filter(id => !done.has(id))));
-      const unknown = all.some(result => result.status === "unknown") || (!!request&&all.some(result=>result.status==='failed'));
-      if(!unknown&&data.recoveryOwner)await wholesaleRecoveryStore(window.localStorage,data.recoveryOwner).clear(next.mutationId);
+      const unknown = all.some(result => result.status === "unknown");
+      if(data.recoveryOwner){
+        const store=wholesaleRecoveryStore(window.localStorage,data.recoveryOwner);
+        if(unknown)await store.write(wholesaleRecovery(next,data.items,data.recoveryOwner,all));
+        else await store.clear(next.mutationId);
+      }
       setPending(unknown ? next : null);
       setMessage(`保存済み ${all.filter(result => result.status === "saved").length}件・設定済み ${all.filter(result => result.status === "already").length}件・失敗 ${all.filter(result => result.status === "failed").length}件・結果不明 ${all.filter(result => result.status === "unknown").length}件`);
     } catch {
@@ -93,7 +106,7 @@ export function WholesaleTable({ initialData, loadData, saveData }: Props) {
   return <div className="mx-auto max-w-[1600px] space-y-4 text-slate-800">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-xl font-bold">業販一覧</h2><p className="mt-1 text-sm text-slate-600">eコンビニで出品中の商品に連携したBELLO在庫</p></div>
-      <div className="flex flex-wrap gap-2"><Link href="/inventory/listings" className={button}>EC出品へ戻る</Link><button className={button} disabled={busy || !!pending} onClick={() => void reload()}>{busy ? "処理中…" : "再読込"}</button></div>
+      <div className="flex flex-wrap gap-2"><Link href="/inventory/listings" className={button}>EC出品へ戻る</Link><button className={button} disabled={busy} onClick={() => void reload()}>{busy ? "処理中…" : "再読込"}</button></div>
     </div>
     {data && <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm space-y-2">
       <p>確認日時: {data.checkedAt ? new Date(data.checkedAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }) + "（日本時間）" : "未取得"} · {data.items.length}件</p>
@@ -105,7 +118,7 @@ export function WholesaleTable({ initialData, loadData, saveData }: Props) {
     {message && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">{message}</p>}
     {results.some(result => result.status === "failed" || result.status === "unknown") && <ul className="text-sm text-red-800" aria-label="保存できなかった商品">{results.filter(result => result.status === "failed" || result.status === "unknown").map(result => <li key={result.id}>{data?.items.find(row => row.id === result.id)?.name ?? result.id}: {result.status === "unknown" ? "結果不明" : "失敗"} {result.message}</li>)}</ul>}
     {results.some(result=>result.splitId)&&<ul className="space-y-2 text-sm">{results.filter(result=>result.splitId).map(result=><li key={result.id}>{result.message??'在庫ページを分割しました。'} <a className="underline text-blue-800" href={'/inventory/'+encodeURIComponent(result.splitId!)}>業者間用の在庫ページ</a></li>)}</ul>}
-    {pending && <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm"><p>結果不明の受付があるため、新しい選択・保存・再読込を停止しています。</p><button className={button + " mt-2"} disabled={busy} onClick={() => void save(pending)}>同じ受付内容で結果を確認</button></div>}
+    {pending && <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm"><p>受付結果を確認中です。一覧を再読込しても受付内容は保持されます。</p><button className={button + " mt-2"} disabled={busy} onClick={() => void save(pending)}>同じ受付内容で結果を確認</button></div>}
     {data && <>
       <div className="flex flex-wrap items-center gap-3 text-sm"><span>選択 {selected.size}件 / 1回最大100件</span><button className={button} disabled={!editable} onClick={() => setSelected(new Set(selectable.slice(0, 100).map(row => row.id)))}>一覧の未設定商品を100件まで選択</button><button className={button} disabled={!editable || !selected.size} onClick={() => setSelected(new Set())}>選択をすべて解除</button></div>
       <p className="text-xs text-slate-500 md:hidden">表を左右にスクロールすると、すべての金額・日数・数量を確認できます。</p>

@@ -46,6 +46,24 @@ test('known pre-write rejection unlocks reload and selection',async()=>{
 test('backend unknown response remains reconcilable with original request',async()=>{
  const requests:WholesaleSaveRequest[]=[];const c=new WholesaleController(ports(data(),async request=>{requests.push(request);return {results:request.items.map(i=>({id:i.id,status:requests.length===1?'unknown':'already'}))};}));await c.load();c.toggle('item-0');await c.save();assert.equal(c.unknown,true);await c.save();assert.deepEqual(requests[0],requests[1]);assert.equal(c.unknown,false);
 });
+
+test('mixed receipt keeps three successes deselected across reload/restart and unlocks on terminal retry failures',async()=>{
+ const disk=new Map<string,string>(),storage={getItem:(key:string)=>disk.get(key)??null,setItem:(key:string,value:string)=>{disk.set(key,value);},removeItem:(key:string)=>{disk.delete(key);}};
+ const source={...data(6),recoveryOwner:'actor'},requests:WholesaleSaveRequest[]=[];let loads=0;
+ const p:WholesalePorts={load:async()=>{loads++;return source;},newMutationId:()=> 'original-request',recovery:async owner=>wholesaleRecoveryStore(storage,owner),save:async request=>{requests.push(structuredClone(request));return {results:request.items.map((item,index)=>({id:item.id,status:requests.length===1?(index<3?'saved':index===5?'failed':'unknown'):'failed',message:index<3?'追加済み':'サーバーの再認証が必要です'}))};}};
+ const first=new WholesaleController(p);await first.load();first.selectAll();await first.save();assert(first.unknown);assert.deepEqual(first.state.selected,['item-3','item-4','item-5']);assert.equal(first.state.outcomes.filter(r=>r.success).length,3);
+ await first.load();assert.equal(loads,2);assert.equal(requests.length,1);assert.deepEqual(first.state.selected,['item-3','item-4','item-5']);assert(first.state.data!.items[0].alreadyWholesale);
+ const resumed=new WholesaleController(p);source.items=[];await resumed.load();assert(resumed.unknown);assert.deepEqual(resumed.state.selected,['item-3','item-4','item-5']);assert.equal(resumed.state.outcomes.filter(r=>r.success).length,3);
+ resumed.clear();assert.equal(resumed.state.selected.length,3);await resumed.save();assert.deepEqual(requests[0],requests[1]);assert.equal(resumed.unknown,false);assert.deepEqual(resumed.state.selected,['item-3','item-4','item-5']);assert.equal(resumed.state.outcomes.filter(r=>r.success).length,3);assert.equal(disk.size,0);resumed.clear();assert.equal(resumed.state.selected.length,0);
+});
+
+test('lost response followed by confirmed failures releases recovery without another operation',async()=>{
+ let calls=0;const c=new WholesaleController(ports(data(2),async request=>{if(++calls===1)throw Error('lost response');return {results:request.items.map(i=>({id:i.id,status:'failed'}))};}));await c.load();c.selectAll();await c.save();assert(c.unknown);await c.save();assert.equal(c.unknown,false);c.clear();assert.equal(c.state.selected.length,0);
+});
+
+test('malformed result status never clears the immutable receipt',async()=>{
+ const c=new WholesaleController(ports(data(1),async request=>({results:[{id:request.items[0].id,status:'invalid' as 'saved'}]})));await c.load();c.selectAll();await c.save();assert(c.unknown);assert.equal(c.state.selected.length,1);
+});
 test('read-only viewers cannot select or save; reload excludes already tagged items',async()=>{
  let saves=0;const source=data();source.canEdit=false;const c=new WholesaleController(ports(source,async()=>{saves++;return {results:[]};}));await c.load();c.selectAll();c.toggle('item-0');await c.save();assert.equal(c.state.selected.length,0);assert.equal(saves,0);source.canEdit=true;await c.load();c.toggle('item-0');source.items[0].alreadyWholesale=true;await c.load();assert.equal(c.state.selected.length,0);
 });

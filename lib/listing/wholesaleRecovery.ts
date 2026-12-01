@@ -1,6 +1,6 @@
-import type {WholesaleData, WholesaleRow, WholesaleSaveRequest} from './wholesale';
+import type {WholesaleData, WholesaleRow, WholesaleSaveRequest,WholesaleSaveResult} from './wholesale';
 
-export type WholesaleRecovery = {schema:1; owner:string; request:WholesaleSaveRequest; rows:WholesaleRow[]};
+export type WholesaleRecovery = {schema:1; owner:string; request:WholesaleSaveRequest; rows:WholesaleRow[];results?:WholesaleSaveResult['results']};
 export interface WholesaleRecoveryStorage {
   getItem(key:string):string|null|Promise<string|null>;
   setItem(key:string,value:string):void|Promise<void>;
@@ -17,10 +17,11 @@ export function parseWholesaleRecovery(raw:string|null,owner:string):WholesaleRe
   if(raw===null)return null;
   const v=JSON.parse(raw) as WholesaleRecovery;
   if(v.schema!==1||v.owner!==owner||!validRequest(v.request)||!Array.isArray(v.rows)||v.rows.length!==v.request.items.length||v.rows.some(r=>!r||typeof r.name!=='string'||!v.request.items.some(i=>i.id===r.id))||new Set(v.rows.map(r=>r.id)).size!==v.rows.length)throw Error('保存中の業者間処理を読み取れません。新しい処理を開始せず、受付内容を確認してください。');
+  if(v.results!==undefined&&(!Array.isArray(v.results)||v.results.length!==v.request.items.length||new Set(v.results.map(r=>r?.id)).size!==v.request.items.length||v.results.some(r=>!r||!v.request.items.some(i=>i.id===r.id)||!['saved','already','failed','unknown'].includes(r.status))))throw Error('保存結果を読み取れません。同じ受付内容で結果を確認してください。');
   return v;
 }
-export function wholesaleRecovery(request:WholesaleSaveRequest,rows:WholesaleRow[],owner:string):WholesaleRecovery {
-  return {schema:1,owner,request:JSON.parse(JSON.stringify(request)),rows:request.items.map(i=>{
+export function wholesaleRecovery(request:WholesaleSaveRequest,rows:WholesaleRow[],owner:string,results?:WholesaleSaveResult['results']):WholesaleRecovery {
+  return {schema:1,owner,request:JSON.parse(JSON.stringify(request)),...(results?.length?{results:JSON.parse(JSON.stringify(results))}:{}),rows:request.items.map(i=>{
     const r=rows.find(r=>r.id===i.id);
     return {id:i.id,name:r?.name??i.id,displayId:r?.displayId??i.id,imageUrl:null,updatedAt:i.expectedUpdatedAt,purchaseAmount:null,shipping:null,totalCost:r?.totalCost??null,sellingDays:null,quantity:r?.quantity??i.quantity,saleStartDate:null,alreadyWholesale:false};
   })};
@@ -29,7 +30,11 @@ export function restoreWholesaleData(data:WholesaleData,recovery:WholesaleRecove
   // Stopped items may no longer be present in the active EC list. Keep the
   // original display rows for reconciliation, never create a new request.
   const ids=new Set(recovery.rows.map(r=>r.id));
-  return {...data,items:[...recovery.rows,...data.items.filter(r=>!ids.has(r.id))]};
+  return {...data,items:[...recovery.rows.map(row=>{
+    const result=recovery.results?.find(r=>r.id===row.id);
+    if(result?.status!=='saved'&&result?.status!=='already')return row;
+    return result.splitId?{...row,alreadyWholesale:false,ecQuantityPending:true,quantity:result.remainingQuantity??row.quantity,updatedAt:result.updatedAt??row.updatedAt}:{...row,alreadyWholesale:true};
+  }),...data.items.filter(r=>!ids.has(r.id))]};
 }
 export function wholesaleRecoveryStore(storage:WholesaleRecoveryStorage,owner:string){
   const key=wholesaleRecoveryKey(owner);
