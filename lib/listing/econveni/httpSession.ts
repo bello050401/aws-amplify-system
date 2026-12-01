@@ -506,6 +506,7 @@ export class EconveniHttpSession {
   }
   /** Retired wholesale path. Historical callers cannot send a stock update. */
   async updateWholesaleStockFields(_productId:string,_before:Record<string,string>,_after:Record<string,string>):Promise<void>{
+    void [_productId,_before,_after];
     throw new EconveniHttpError('CONTRACT_CHANGED');
   }
   /** The observed per-row 消 removes only the e-conveni Yahoo ID, never the Yahoo item itself. */

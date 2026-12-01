@@ -1,8 +1,8 @@
 import 'server-only';
 import type {EconveniHttpSession} from './econveni/httpSession';
-import {withEconveniAccount} from './econveni/accountWorkflow';
+
 import type {econveniStore} from './econveni/runtimeStore';
-import {econveniCredentialStore} from './econveni/credentials';
+
 import type {WholesaleQuantityJob,WholesaleQuantityTarget} from './wholesaleQuantityCore';
 export type WholesaleEconveniBefore={fields:Record<string,string>;listings:Record<string,string|null>};
 export function wholesaleEconveniFields(before:Record<string,string>,quantity:number,channels:('BASE'|'MERCARI_SHOPS')[]){
@@ -13,8 +13,10 @@ export function wholesaleEconveniFields(before:Record<string,string>,quantity:nu
  return result;
 }
 export async function withWholesaleEconveni<T>(_job:WholesaleQuantityJob,_operation:(session:EconveniHttpSession,store:ReturnType<typeof econveniStore>)=>Promise<T>):Promise<T>{
+ void [_job,_operation];
  throw Error('卸販売からeコンビニの数量は変更しません。');
 }
 export async function observeWholesaleEconveni(_job:WholesaleQuantityJob,_target:WholesaleQuantityTarget):Promise<{done:boolean;safe:boolean;before:WholesaleEconveniBefore}>{
+ void [_job,_target];
  throw Error('旧受付のEC数量処理は停止しています。');
 }

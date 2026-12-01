@@ -7,5 +7,6 @@ import {wholesaleFinishKey,type WholesaleFinishIdentity,type WholesaleFinishRece
 // Keep historical receipts readable without resuming any external operation.
 export const readWholesaleFinish=async(identity:Pick<WholesaleFinishIdentity,'inventoryId'|'inventoryVersion'>)=>(await inventoryDdb.send(new GetCommand({TableName:table,Key:{pk:wholesaleFinishKey(identity)},ConsistentRead:true}))).Item as WholesaleFinishReceipt|undefined;
 export async function finishWholesaleStock(_identity:WholesaleFinishIdentity,_targets:WholesaleFinishTarget[],_wholesaleId:string,_normalSaleIds:string[],_authorize:()=>Promise<boolean>):Promise<string>{
+ void [_identity,_targets,_wholesaleId,_normalSaleIds,_authorize];
  throw Error('卸販売は社内在庫のみの処理です。旧受付の販売停止・削除は再開しません。');
 }
