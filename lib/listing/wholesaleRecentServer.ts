@@ -5,7 +5,7 @@ import {ECONVENI_WORKFLOW_TABLE} from './econveni/runtimeStore';
 import {wholesaleFinishFingerprint,wholesaleFinishKey,type WholesaleFinishReceipt} from './wholesaleFinishCore';
 import type {WholesaleRow} from './wholesale';
 import type {InventoryRole} from '@/lib/amplify/requireInventoryUser';
-import type {WholesaleRecentList,WholesaleRecentRow} from './wholesaleRecent';
+import type {WholesaleRecentList,WholesaleRecentRow,WholesaleSelectionState} from './wholesaleRecent';
 import {parseWholesaleRecovery,type WholesaleRecovery} from './wholesaleRecovery';
 
 type HistoryValue={name?:unknown;quantity?:unknown;splitName?:unknown;wholesale?:unknown;result?:{splitId?:unknown;splitQuantity?:unknown};__belloWholesaleSplit?:{mutationId?:unknown}};
@@ -14,7 +14,7 @@ const json=(value:unknown):HistoryValue=>{try{const parsed=typeof value==='strin
 const quantity=(value:unknown)=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0?value:null;
 export async function loadWholesaleRecentResults(role:InventoryRole,owner:string,active:WholesaleRow[]):Promise<WholesaleRecentList>{
  if(!owner||!['ADMIN','EDITOR'].includes(role))return {items:[],hasMore:false};
- let hasMore=false,cursor:ScanCommandInput['ExclusiveStartKey'];const finishes:WholesaleFinishReceipt[]=[],recorded:RecordedResult[]=[],selections:{recovery:WholesaleRecovery;importedAt:string;submittedAt?:string;journalItems?:Record<string,any>[]}[]=[];
+ let hasMore=false,cursor:ScanCommandInput['ExclusiveStartKey'];const finishes:WholesaleFinishReceipt[]=[],recorded:RecordedResult[]=[],selections:{recovery:WholesaleRecovery;importedAt:string;submittedAt?:string;journalItems?:{id:string;state:WholesaleSelectionState;result?:{message?:string}}[]}[]=[];
  for(let page=0;page<20;page++){
   const response=await inventoryDdb.send(new ScanCommand({TableName:ECONVENI_WORKFLOW_TABLE,ConsistentRead:true,Limit:250,ExclusiveStartKey:cursor,FilterExpression:'(begins_with(pk,:prefix) OR begins_with(pk,:result) OR begins_with(pk,:selection))'+(role==='ADMIN'?'':' AND actor=:owner'),ExpressionAttributeValues:{':prefix':'ECONVENI#WHOLESALE_FINISH#',':result':'ECONVENI#WHOLESALE_RESULT#',':selection':'ECONVENI#WHOLESALE_SELECTION#',...(role==='ADMIN'?{}:{':owner':owner})},ProjectionExpression:'pk,inventoryId,inventoryVersion,mutationId,snapshotVersion,quantity,actor,fingerprint,#s,updatedAt,resultUpdatedAt,rejectionMessage,receiptKey,#n,displayId,#at,#source,recovery,importedAt,submittedAt,journalItems,journalVersion',ExpressionAttributeNames:{'#s':'state','#n':'name','#source':'source','#at':'at'}}));
   for(const raw of response.Items??[]){if(role!=='ADMIN'&&raw.actor!==owner)continue;if(String(raw.pk).startsWith('ECONVENI#WHOLESALE_SELECTION#')){try{const recovery=parseWholesaleRecovery(JSON.stringify(raw.recovery),String(raw.actor));if(recovery&&typeof raw.importedAt==='string')selections.push({recovery,importedAt:raw.importedAt,submittedAt:typeof raw.submittedAt==="string"?raw.submittedAt:undefined,journalItems:raw.journalVersion===1&&Array.isArray(raw.journalItems)?raw.journalItems:undefined});}catch{}continue;}if(String(raw.pk).startsWith('ECONVENI#WHOLESALE_RESULT#')&&typeof raw.receiptKey==='string'&&quantity(raw.quantity)&&['category','finish','split'].includes(raw.source)&&typeof raw.inventoryId==='string'&&typeof raw.at==='string'){recorded.push(raw as RecordedResult);continue;}const r=raw as WholesaleFinishReceipt;if(r.pk===wholesaleFinishKey(r)&&r.fingerprint===wholesaleFinishFingerprint(r)&&['PENDING','DONE','REJECTED'].includes(r.state))finishes.push(r);}

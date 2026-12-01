@@ -13,7 +13,7 @@ type Journal={pk:string;actor:string;fingerprint:string;recovery:WholesaleRecove
 export class WholesaleJournalUnconfirmed extends Error {}
 const sameRequest=(a:WholesaleSaveRequest,b:WholesaleSaveRequest)=>JSON.stringify([a.mutationId,a.snapshotVersion,a.items.map(i=>[i.id,i.expectedUpdatedAt,i.quantity])])===JSON.stringify([b.mutationId,b.snapshotVersion,b.items.map(i=>[i.id,i.expectedUpdatedAt,i.quantity])]);
 async function batch(tableName:string,keys:Record<string,string>[],projection:string){
- const rows:Record<string,any>[]=[];
+ const rows:Record<string,unknown>[]=[];
  for(let offset=0;offset<keys.length;offset+=100){let remaining=keys.slice(offset,offset+100);for(let attempt=0;remaining.length&&attempt<4;attempt++){
   const response=await inventoryDdb.send(new BatchGetCommand({RequestItems:{[tableName]:{Keys:remaining,ConsistentRead:true,ProjectionExpression:projection,...(projection.includes('#n')?{ExpressionAttributeNames:{'#n':'name'}}:{})}}}));
   rows.push(...response.Responses?.[tableName]??[]);remaining=(response.UnprocessedKeys?.[tableName]?.Keys??[]) as Record<string,string>[];
