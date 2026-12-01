@@ -27,3 +27,5 @@
 - Product title starts at y287; full title ends y353 at320px and y331 at390px, before any scroll. Reviewer and implementer visually inspected320px screenshot. Compact footer ~85px; one recovery message and one44px action; no page overflow.
 - Expanding details exposes29 excluded +9 ambiguous counts; original previous items remain reachable below products. Refresh/load make zero business saves; recheck submits exact original ordered request once and clears the same receipt once.
 - Reproducible synthetic test: `node scripts/qa/wholesale-product-first-ui.cjs`. Evidence `artifacts/wholesale-screenshot-independent/first-320.png`, `first-390.png`, `result.json`. Native uses react-native-web, not physical iPhone.
+
+- Final root typecheck passed after moving current web outcomes below products; targeted lint retains only the same two pre-existing warnings. Independent native screenshot gate is complete. Independent web visual follow-up runs concurrently with release; no known blocking source findings remain after outcome relocation.
