@@ -83,7 +83,7 @@ export async function saveWholesale(role:InventoryRole,actor:string,request:Whol
    const current=await getInventoryRaw(selected.id);
    if(!current)throw Error('商品が見つかりません。');
    // Reconcile unknown previous outcomes before considering any second write.
-   if(inventoryCategoryIds(current).includes(ctx.wholesaleId)){if(current.updatedAt!==selected.expectedUpdatedAt||selected.quantity!==Number(current.quantity))throw Error('別の操作で商品が更新されています。再読み込みしてください。');results.push({id:selected.id,status:'already'});continue;}
+   if(inventoryCategoryIds(current).includes(ctx.wholesaleId)){if(current.updatedAt!==selected.expectedUpdatedAt)throw Error('別の操作で商品が更新されています。再読み込みしてください。');if(selected.quantity===Number(current.quantity)){results.push({id:selected.id,status:'already'});continue;}}
    if((parseCustomFields(current.customFields)?.__belloWholesaleSplit as {state?:string}|undefined)?.state==='EC_QUANTITY_PENDING')throw Error('前回のEC数量反映が未完了です。結果を確認してください。');
    if(ctx.flows.some(f=>f.inventoryId===selected.id&&(f.save.state==='PENDING'||f.save.state==='VERIFY_REQUIRED'||Object.values(f.channels).some(c=>['PENDING','VERIFY_REQUIRED'].includes(c.state)))))throw Error('前回のEC処理の結果を先に確認してください。');
    const binding=ctx.bindings.get(selected.id);

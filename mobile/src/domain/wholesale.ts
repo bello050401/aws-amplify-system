@@ -15,6 +15,7 @@ export class WholesaleRejectedError extends Error {}
 export const MAX_WHOLESALE_SELECTION=100;
 export const sortWholesale=sortWholesaleRows;export function wholesaleAmount(value:number|null):string{return value===null?'未登録':`¥${value.toLocaleString('ja-JP')}`;}
 export interface WholesaleState { data:WholesaleData|null; quantities:Record<string,number>; selected:string[]; loading:boolean; saving:boolean; error:string; notice:string; outcomes:WholesaleOutcome[]; }
+export function canSelectWholesaleRow(row:WholesaleRow){return !row.ecQuantityPending&&Number.isSafeInteger(row.quantity)&&row.quantity!>0&&(!row.alreadyWholesale||row.quantity!>1);}
 export class WholesaleController {
   state:WholesaleState={data:null,quantities:{},selected:[],loading:false,saving:false,error:'',notice:'',outcomes:[]};
   private listeners=new Set<(state:WholesaleState)=>void>();
@@ -29,22 +30,22 @@ export class WholesaleController {
       if(data.recoveryOwner&&!this.ports.recovery)throw Error('RECOVERY_STORAGE_REQUIRED');
       const prior=data.recoveryOwner?await (await this.ports.recovery!(data.recoveryOwner)).read():null;
       if(prior){this.pending=prior.request;this.change({data:{...data,...restoreWholesaleData(data,prior)},selected:prior.request.items.map(i=>i.id),quantities:Object.fromEntries(prior.request.items.map(i=>[i.id,i.quantity])),notice:'前回の受付を復元しました。同じ操作の結果を再確認してください。'});}
-      else{const allowed=new Set(data.items.filter(i=>!i.alreadyWholesale&&!i.ecQuantityPending).map(i=>i.id));this.change({data,selected:this.state.selected.filter(id=>allowed.has(id))});}
+      else{const allowed=new Set(data.items.filter(canSelectWholesaleRow).map(i=>i.id));this.change({data,selected:this.state.selected.filter(id=>allowed.has(id))});}
     }
     catch{this.change({error:'一覧を取得できませんでした。通信を確認して再読み込みしてください。'});}
     finally{this.change({loading:false});}
   }
-  toggle(id:string){if(this.state.loading||this.state.saving||this.pending||!this.state.data?.canEdit)return;const item=this.state.data.items.find(i=>i.id===id);if(!item||item.alreadyWholesale||item.ecQuantityPending)return;if(!this.state.selected.includes(id)&&this.state.selected.length>=MAX_WHOLESALE_SELECTION){this.change({error:"1回に選択できるのは100件までです。"});return;}this.change({selected:this.state.selected.includes(id)?this.state.selected.filter(x=>x!==id):[...this.state.selected,id]});}
-  selectAll(){if(this.state.loading||this.state.saving||this.pending||!this.state.data?.canEdit)return;this.change({selected:this.state.data.items.filter(i=>!i.alreadyWholesale&&!i.ecQuantityPending).slice(0,MAX_WHOLESALE_SELECTION).map(i=>i.id)});}
+  toggle(id:string){if(this.state.loading||this.state.saving||this.pending||!this.state.data?.canEdit)return;const item=this.state.data.items.find(i=>i.id===id);if(!item||!canSelectWholesaleRow(item))return;if(!this.state.selected.includes(id)&&this.state.selected.length>=MAX_WHOLESALE_SELECTION){this.change({error:"1回に選択できるのは100件までです。"});return;}this.change({selected:this.state.selected.includes(id)?this.state.selected.filter(x=>x!==id):[...this.state.selected,id]});}
+  selectAll(){if(this.state.loading||this.state.saving||this.pending||!this.state.data?.canEdit)return;this.change({selected:this.state.data.items.filter(i=>!i.alreadyWholesale&&canSelectWholesaleRow(i)).slice(0,MAX_WHOLESALE_SELECTION).map(i=>i.id)});}
   clear(){if(this.state.loading||this.state.saving||this.pending)return;this.change({selected:[]});}
-  quantity(id:string){const row=this.state.data?.items.find(i=>i.id===id);return this.state.quantities[id]??row?.quantity??0;}
+  quantity(id:string){const row=this.state.data?.items.find(i=>i.id===id);return this.state.quantities[id]??(row?.alreadyWholesale&&row.quantity!>1?1:row?.quantity??0);}
   setQuantity(id:string,quantity:number){if(this.state.loading||this.state.saving||this.pending)return;this.change({quantities:{...this.state.quantities,[id]:quantity}});}
-  get validSelection(){return this.state.selected.every(id=>{const item=this.state.data?.items.find(i=>i.id===id),q=this.quantity(id);return !!item&&Number.isSafeInteger(q)&&q>=1&&q<=(item.quantity??0);});}
+  get validSelection(){return this.state.selected.every(id=>{const item=this.state.data?.items.find(i=>i.id===id),q=this.quantity(id);return !!item&&Number.isSafeInteger(q)&&q>=1&&q<=(item.alreadyWholesale?(item.quantity??0)-1:item.quantity??0);});}
   get unknown(){return !!this.pending;}
   async save(){
     if(this.state.saving||this.state.loading||!this.state.data?.canEdit||(!this.pending&&!this.state.data.snapshotVersion))return;
     const wasPending=!!this.pending;
-    const request=this.pending??{items:this.state.data.items.filter(i=>this.state.selected.includes(i.id)&&!i.alreadyWholesale&&!i.ecQuantityPending).map(({id,updatedAt})=>({id,expectedUpdatedAt:updatedAt,quantity:this.quantity(id)})),snapshotVersion:this.state.data.snapshotVersion!,mutationId:this.ports.newMutationId()};
+    const request=this.pending??{items:this.state.data.items.filter(i=>this.state.selected.includes(i.id)&&canSelectWholesaleRow(i)).map(({id,updatedAt})=>({id,expectedUpdatedAt:updatedAt,quantity:this.quantity(id)})),snapshotVersion:this.state.data.snapshotVersion!,mutationId:this.ports.newMutationId()};
     if(!request.items.length)return;if(!this.pending&&!this.validSelection){this.change({error:'業者間数量は在庫数以内の1以上の整数にしてください。'});return;}if(request.items.length>MAX_WHOLESALE_SELECTION){this.change({error:"1回に選択できるのは100件までです。"});return;}
     this.pending=request;this.change({saving:true,error:'',notice:'',outcomes:[]});
     let sent=false;
@@ -59,7 +60,7 @@ export class WholesaleController {
       const unresolved=outcomes.some(i=>i.unknown)||(wasPending&&outcomes.some(i=>!i.success));
       if(!unresolved&&this.state.data.recoveryOwner)await (await this.ports.recovery!(this.state.data.recoveryOwner)).clear(request.mutationId);
       this.pending=unresolved?request:null;
-      this.change({data:{...this.state.data,items:this.state.data.items.map(i=>succeeded.has(i.id)?(()=>{const r=result.results.find(r=>r.id===i.id)!;return r.splitId?{...i,ecQuantityPending:true,quantity:r.remainingQuantity??i.quantity,updatedAt:r.updatedAt??i.updatedAt}:{...i,alreadyWholesale:true};})():i)},selected:this.state.selected.filter(id=>!succeeded.has(id)),outcomes,notice:`${succeeded.size}件に「業者間」を追加しました。`,error:outcomes.some(i=>!i.success)?'追加できなかった商品があります。結果を確認し、最新情報を再読み込みしてください。':''});
+      this.change({data:{...this.state.data,items:this.state.data.items.map(i=>succeeded.has(i.id)?(()=>{const r=result.results.find(r=>r.id===i.id)!;return r.splitId?{...i,alreadyWholesale:false,ecQuantityPending:true,quantity:r.remainingQuantity??i.quantity,updatedAt:r.updatedAt??i.updatedAt}:{...i,alreadyWholesale:true};})():i)},selected:this.state.selected.filter(id=>!succeeded.has(id)),outcomes,notice:`${succeeded.size}件に「業者間」を追加しました。`,error:outcomes.some(i=>!i.success)?'追加できなかった商品があります。結果を確認し、最新情報を再読み込みしてください。':''});
     }catch(error){if(error instanceof WholesaleRejectedError&&!wasPending){
       try{if(this.state.data.recoveryOwner)await (await this.ports.recovery!(this.state.data.recoveryOwner)).clear(request.mutationId);this.pending=null;this.change({error:error.message});}
       catch{this.change({error:'受付記録を更新できません。同じ操作の結果を再確認してください。'});}

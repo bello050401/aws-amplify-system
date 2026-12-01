@@ -10,11 +10,11 @@ function fixture(quantity=5) {
  const owner=randomUUID(),id=randomUUID(),time='2026-10-24T01:00:00Z';
  const source={id,sku:'QA-SOURCE',name:'元の商品',barcode:'SAME',quantity,updatedAt:time,createdAt:'2026-01-01T00:00:00Z',categoryIds:['sale','other'],categoryId:'sale',locationId:'office',purchasePrice:1200,transactionDate:'2026-01-01',salePrice:4000,damageNotes:'元のメモ',sourceSystem:'ZAICO',sourceInventoryId:'123',images:[{storageKey:'inventory/source.jpg',type:'NORMAL'}],customFields:JSON.stringify({material:'木',__belloEditedFields:['note']})};
  let rows=new Map<string,any>([[`Inventory/${id}`,structuredClone(source)],['Category/sale',{id:'sale'}],['Category/other',{id:'other'}],['Category/wholesale',{id:'wholesale'}]]);
- const state={fail:false,lost:false,copyFailure:false,copies:0,deleted:0,transactions:0};
+ const state={fail:false,lost:false,copyFailure:false,copies:0,deleted:0,transactions:0,writes:[] as any[]};
  const db={send:async(c:any)=>{
   const p=c.input;if(c instanceof GetCommand)return {Item:structuredClone(rows.get(p.TableName+'/'+p.Key.id))};
   if(c instanceof BatchGetCommand)return {Responses:Object.fromEntries(Object.entries(p.RequestItems).map(([table,request]:[string,any])=>[table,request.Keys.map((key:any)=>structuredClone(rows.get(`${table}/${key.id}`))).filter(Boolean)]))};
-  assert.ok(c instanceof TransactWriteCommand);state.transactions++;const staged=new Map(rows);
+  assert.ok(c instanceof TransactWriteCommand);state.transactions++;state.writes=p.TransactItems;const staged=new Map(rows);
   const reject=()=>{throw Object.assign(Error('conflict'),{name:'TransactionCanceledException'});};
   for(const op of p.TransactItems){
    if(op.Update){const u=op.Update,key=u.TableName+'/'+u.Key.id,r=staged.get(key),v=u.ExpressionAttributeValues;
@@ -80,3 +80,8 @@ test('業販売却済み・全量のsplitは拒否、並行変更/条件失敗�
 test('業販0円と原価不明をそのまま継承し数量だけ分割',async()=>{for(const price of [0,null]){const f=fixture(3);f.set({...f.source,purchasePrice:price});const r=await f.run({...f.request,quantity:1},f.owner,{wholesaleCategoryId:'wholesale'});assert.equal(f.get(r.sourceId).purchasePrice,price);assert.equal(f.get(r.splitId).purchasePrice,price);}});
 
 test('業販queue事前検証拒否は写真copyより先、在庫も写真も残さない',async()=>{const f=fixture(3);await assert.rejects(f.run({...f.request,quantity:1},f.owner,{wholesaleCategoryId:'wholesale',transactionWrites:()=>{throw Error('bad quantity binding');}}));assert.equal(f.state.copies,0);assert.equal(f.state.transactions,0);assert.deepEqual(f.get(f.source.id),f.source);});
+
+test('設定済み33点の一部分割は親の業者間リンクも同一取引で外し販売を保持する',async()=>{const f=fixture(33);f.set({...f.source,categoryIds:['wholesale','sale','other'],categoryId:'wholesale'});const options={wholesaleCategoryId:'wholesale',normalSaleCategoryIds:['sale'],receiptIdentity:'v1'};const request={...f.request,quantity:1,photos:[]};const result=await f.run(request,f.owner,options),parent=f.get(result.sourceId),child=f.get(result.splitId);assert.equal(parent.quantity,32);assert.equal(child.quantity,1);assert.deepEqual(parent.categoryIds,['sale','other']);assert.equal(parent.categoryId,'sale');assert.deepEqual(child.categoryIds,['wholesale','other']);assert.equal(parent.purchasePrice*parent.quantity+child.purchasePrice*child.quantity,33*1200);assert.deepEqual(await f.run(request,f.owner,options),result);assert.equal(f.state.transactions,1);assert.equal(f.stocks().length,2);assert.ok(f.state.writes.some(w=>w.Delete?.TableName==='InventoryCategory'&&w.Delete.Key.id.includes(f.source.id)&&w.Delete.Key.id.includes('wholesale')));});
+test('販売用分類のない業者間専用在庫は一部分割を拒否し変更しない',async()=>{const f=fixture(33),source={...f.source,categoryIds:['wholesale','other'],categoryId:'wholesale'};f.set(source);await assert.rejects(f.run({...f.request,quantity:3},f.owner,{wholesaleCategoryId:'wholesale',normalSaleCategoryIds:['sale']}),/販売用/);assert.deepEqual(f.get(source.id),source);assert.equal(f.state.copies+f.state.transactions,0);});
+
+test('設定済みの同時更新拒否は数量・分類・分割を一切確定しない',async()=>{const f=fixture(33),source={...f.source,categoryIds:['sale','other','wholesale']};f.set(source);f.state.fail=true;await assert.rejects(f.run({...f.request,quantity:1},f.owner,{wholesaleCategoryId:'wholesale',normalSaleCategoryIds:['sale']}));assert.deepEqual(f.get(source.id),source);assert.equal(f.stocks().length,1);});

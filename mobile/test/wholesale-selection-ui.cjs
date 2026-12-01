@@ -1,0 +1,47 @@
+const {chromium,expect}=require('@playwright/test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+
+async function startFixture(){
+ const path=require('node:path'),http=require('node:http'),esbuild=require('esbuild'),sync=require('node:fs');
+ const root=path.resolve(__dirname,'../..'),out=path.join(root,'artifacts/wholesale-selection-review');sync.mkdirSync(out,{recursive:true});
+ sync.writeFileSync(path.join(out,'main.tsx'),"import React from 'react';\nimport {createRoot} from 'react-dom/client';\nimport {WholesaleScreen} from '../../mobile/src/ui/WholesaleScreen';\nimport {WholesaleController} from '../../mobile/src/domain/wholesale';\nconst row=(id:string,name:string,quantity:number,extra={})=>({id,name,quantity,displayId:id,updatedAt:'v1',purchaseAmount:100,shipping:0,totalCost:100,sellingDays:2,saleStartDate:null,imageUrl:null,alreadyWholesale:false,...extra});\nconst items=[row('B005003','【業者間】ELUX B005003',33,{alreadyWholesale:true}),row('OTHER','別の商品',1),row('TITLE','【業者間】タイトルのみ',3),row('SINGLE','業者間単品',1,{alreadyWholesale:true}),row('PENDING','数量反映待ち',4,{ecQuantityPending:true})];\n(window as any).calls=[];\nconst ports={load:async()=>({items,canEdit:true,snapshotVersion:'snapshot',checkedAt:null,warnings:[],unlinkedCount:0,ambiguousCount:0}),newMutationId:()=> 'qa-only',save:async(request:any)=>{(window as any).calls.push(structuredClone(request));return {results:request.items.map((i:any)=>({id:i.id,status:'saved',...(i.id==='B005003'?{splitId:'fixture-child',remainingQuantity:32,updatedAt:'v2'}:{})}))};}};\nconst controller=new WholesaleController(ports);(window as any).controller=controller;\ncreateRoot(document.getElementById('root')!).render(<WholesaleScreen ports={ports} offline={false} onClose={()=>{}} controller={controller}/>);\r\n");
+ esbuild.buildSync({entryPoints:[path.join(out,'main.tsx')],bundle:true,outfile:path.join(out,'ui.js'),platform:'browser',format:'iife',jsx:'automatic',define:{'process.env.NODE_ENV':'"development"'},alias:{'react-native':path.join(root,'mobile/node_modules/react-native-web'),'react':path.join(root,'mobile/node_modules/react'),'react-dom':path.join(root,'mobile/node_modules/react-dom')},nodePaths:[path.join(root,'mobile/node_modules')]});
+ const server=http.createServer((req,res)=>{if(req.method!=='GET'){res.writeHead(405);return res.end();}if(req.url==='/ui.js'){res.setHeader('Content-Type','text/javascript');return sync.createReadStream(path.join(out,'ui.js')).pipe(res);}res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,#root{height:100%;margin:0}</style><div id="root"></div><script src="/ui.js"></script>');});
+ await new Promise(resolve=>server.listen(43156,'127.0.0.1',resolve));return server;
+}
+
+async function run(){
+ const server=process.env.WHOLESALE_SELECTION_UI_URL?null:await startFixture();
+ const browser=await chromium.launch({headless:true});
+ const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ const errors=[],external=[];page.on('pageerror',e=>errors.push(e.message));
+ page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:43156/')&&!r.url().startsWith('data:'))external.push(r.url());});
+ try{
+ await page.goto(process.env.WHOLESALE_SELECTION_UI_URL||'http://127.0.0.1:43156/');
+ const box=name=>page.getByRole('checkbox',{name:name+'を選択',exact:true});
+ const elux=box('【業者間】ELUX B005003'),other=box('別の商品'),title=box('【業者間】タイトルのみ');
+ await expect(other).toBeEnabled();await other.click();await expect(other).toHaveAttribute('aria-checked','true');
+ await expect(elux).toBeEnabled();await elux.scrollIntoViewIfNeeded();const b=await elux.boundingBox();assert(b.width>=44&&b.height>=44,'44px touch target');await page.mouse.click(b.x+b.width/2,b.y+b.height/2);
+ await expect(elux).toHaveAttribute('aria-checked','true');await expect(other).toHaveAttribute('aria-checked','true');
+ const quantity=page.getByLabel('【業者間】ELUX B005003の業者間数量',{exact:true});await expect(quantity).toHaveValue('1');
+ await quantity.fill('33');await expect(page.getByRole('button',{name:'業者間行きにする（2件）',exact:true})).toBeDisabled();await quantity.fill('1');
+ await title.click();await expect(title).toHaveAttribute('aria-checked','true');await title.click();
+ await expect(box('業者間単品')).toBeDisabled();await expect(box('数量反映待ち')).toBeDisabled();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'390px no horizontal overflow');
+ const save=page.getByRole('button',{name:'業者間行きにする（2件）',exact:true});await save.click();
+ await expect(page.getByText('業者間への移動を最終確認',{exact:true})).toBeVisible();await expect(page.getByText(/業者間 1点 \/ 販売用 32点/)).toBeVisible();
+ await page.getByRole('button',{name:'キャンセル',exact:true}).click();assert.equal(await page.evaluate(()=>window.calls.length),0,'cancel does not save');
+ await expect(elux).toHaveAttribute('aria-checked','true');await expect(other).toHaveAttribute('aria-checked','true');
+ await save.click();await page.getByRole('button',{name:'この内容で確定',exact:true}).click();
+ await expect(page.getByRole('button',{name:'業者間行きにする（0件）',exact:true})).toBeVisible();
+ await expect(page.getByText('業者間への移動を最終確認',{exact:true})).toBeHidden();
+ const calls=await page.evaluate(()=>window.calls);assert.equal(calls.length,1);assert.deepEqual(calls[0].items.map(i=>({id:i.id,quantity:i.quantity})),[{id:'B005003',quantity:1},{id:'OTHER',quantity:1}]);
+ await expect(elux).toBeDisabled();assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+ await fs.mkdir('artifacts/wholesale-selection-review',{recursive:true});await page.screenshot({path:'artifacts/wholesale-selection-review/mobile-390.png',fullPage:true});
+ const result={passed:true,viewport:'390x844',checks:['44px real hit target','tagged33 partial1 and mixed selection','full33 invalid','title-only selectable','tagged single blocked','pending blocked','cancel retains selection no save','confirm exact quantities','parent32 pending after split','no overflow','no external calls'],nativeDeviceVerified:false,productionMutation:false};
+ await fs.writeFile('artifacts/wholesale-selection-review/result.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result));
+ }finally{await browser.close();if(server)await new Promise(resolve=>server.close(resolve));}
+}
+run().catch(error=>{console.error(error);process.exitCode=1;});
+

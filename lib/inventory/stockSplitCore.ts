@@ -39,6 +39,8 @@ export function createStockSplitService(p:StockSplitPorts) {
   options.validateSource?.(source);
   if(options.wholesaleCategoryId&&(source.isDeleted||source.saleEndDate||r.quantity>=Number(source.quantity)))throw new StockSplitError('CONFLICT','在庫数量または売却状態が変わりました。再読み込みしてください。');
   const sourceCats=inventoryCategoryIds(source);
+  const retailCats=options.wholesaleCategoryId?sourceCats.filter(id=>id!==options.wholesaleCategoryId):sourceCats;
+  if(options.wholesaleCategoryId&&sourceCats.includes(options.wholesaleCategoryId)&&!retailCats.some(id=>(options.normalSaleCategoryIds??[]).includes(id)))throw new StockSplitError('INVALID','販売用のカテゴリーを確認できません。商品詳細で販売用の区分を確認してから、一部数量を分けてください。');
   const cats=options.wholesaleCategoryId?wholesaleOnlyCategories(sourceCats,options.wholesaleCategoryId,options.normalSaleCategoryIds??[]):sourceCats;await persistence.validateCategoryIds(cats);
   const now=new Date(Math.max(Date.parse(p.now?.()??new Date().toISOString()),Date.parse(String(source.updatedAt))+1)).toISOString(),id=randomUUID();
   const sku=await p.nextSku();
@@ -52,7 +54,7 @@ export function createStockSplitService(p:StockSplitPorts) {
   const inheritedPhotos=await p.copyPhotos({...source,images:originals},id);
   const images=[...inheritedPhotos,...r.photos.map((photo,i)=>({...photo,sortOrder:inheritedPhotos.length+i,isPrimary:false}))];
 
-  const remaining={quantity:result.remainingQuantity,...(r.sourceName!==undefined?{name:r.sourceName.trim()}:{}),updatedAt:now,listUpdatedAt:now,updatedBy:actor};
+  const remaining={...(options.wholesaleCategoryId?{categoryIds:retailCats,categoryId:retailCats[0]??null}:{}),quantity:result.remainingQuantity,...(r.sourceName!==undefined?{name:r.sourceName.trim()}:{}),updatedAt:now,listUpdatedAt:now,updatedBy:actor};
   const values=managedStockTitleChange({...remaining,customFields:stringifyCustomFields(withHumanEdits(source,remaining,custom,options.wholesaleCategoryId?{...custom,__belloWholesaleSplit:{state:'EC_QUANTITY_PENDING',jobId:'WHOLESALE_QUANTITY:'+r.mutationId,remainingQuantity:result.remainingQuantity,splitInventoryId:id,mutationId:r.mutationId}}:custom??undefined))},source),entries=Object.entries(values);
   const inherited:Row={};
   for(const key of ['name','unit','statusId','locationId','note','purchasePrice','salePrice',...ALL_EXTENDED_FIELDS.map(f=>f.key)])if(source[key]!==undefined)inherited[key]=source[key];
@@ -64,6 +66,7 @@ export function createStockSplitService(p:StockSplitPorts) {
    {Update:{TableName:p.table('Inventory'),Key:{id:source.id},UpdateExpression:'SET '+entries.map((_,i)=>`#f${i}=:v${i}`).join(', '),ConditionExpression:'updatedAt=:version AND quantity=:quantity AND attribute_not_exists(deletedAt) AND attribute_not_exists(outboundBatchId) AND attribute_not_exists(outboundArrivalBatchId)',ExpressionAttributeNames:Object.fromEntries(entries.map(([key],i)=>[`#f${i}`,key])),ExpressionAttributeValues:{...Object.fromEntries(entries.map(([,value],i)=>[`:v${i}`,value])),':version':source.updatedAt,':quantity':source.quantity}}},
    {Put:{TableName:p.table('Inventory'),Item:child,ConditionExpression:'attribute_not_exists(id)'}},
    ...persistence.categoryLinkChanges(id,[],cats,now),
+   ...(options.wholesaleCategoryId?persistence.categoryLinkChanges(String(source.id),sourceCats,retailCats,now):[]),
    {Put:{TableName:p.table('InventoryHistory'),Item:{id:receiptId,inventoryId:source.id,fieldName:'在庫分け',oldValue:JSON.stringify({quantity:source.quantity,name:source.name}),newValue:JSON.stringify({hash,result,name:values.name??source.name,splitName:child.name}),changedBy:actor,changedAt:now,createdAt:now,updatedAt:now,__typename:'InventoryHistory'},ConditionExpression:'attribute_not_exists(id)'}},
    {Put:{TableName:p.table('InventoryHistory'),Item:{id:receiptId+':SPLIT',inventoryId:id,fieldName:'在庫分け',newValue:JSON.stringify({sourceInventoryId:source.id,quantity:r.quantity,name:child.name}),changedBy:actor,changedAt:now,createdAt:now,updatedAt:now,__typename:'InventoryHistory'}}}
   ];
