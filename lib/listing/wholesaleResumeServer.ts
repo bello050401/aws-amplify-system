@@ -38,7 +38,7 @@ export async function resumeWholesaleReceipt(role:InventoryRole,owner:string,key
  if(receipt.state==='PENDING'){const item=await getInventoryRaw(receipt.inventoryId);if(!item||item.updatedAt!==receipt.inventoryVersion||item.quantity!==1||item.deletedAt||item.isDeleted||item.saleEndDate)return {result:{id:receipt.inventoryId,status:'failed',message:'元の受付後に在庫が更新されたため、以前の販売停止は再開しません。現在の在庫と直近の結果を確認してください。'}};}
  // All immutable fields come from the server receipt. A different signed-in
  // administrator may authorize recovery without becoming its original actor.
- const response=await saveWholesale(role,receipt.actor,{mutationId:receipt.mutationId,snapshotVersion:receipt.snapshotVersion,items:[{id:receipt.inventoryId,expectedUpdatedAt:receipt.inventoryVersion,quantity:receipt.quantity}]},authorize);
+ const response=await saveWholesale(role,receipt.actor,{mutationId:receipt.mutationId,snapshotVersion:receipt.snapshotVersion,items:[{id:receipt.inventoryId,expectedUpdatedAt:receipt.inventoryVersion,quantity:receipt.quantity}]},authorize,{resumeOnly:true});
  const result=response.results.find(r=>r.id===receipt.inventoryId);
  if(!result)throw Error('受付の結果を確認できません。同じ受付から再確認してください。');
  return {result};

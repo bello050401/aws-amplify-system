@@ -1,2 +1,4 @@
 export type WholesaleRecentRow={key:string;inventoryId:string;inventoryPath:string;name:string;displayId:string;quantity:number|null;at:string;status:'saved'|'pending'|'failed'|'superseded';message:string;source:'category'|'finish'|'split'};
-export type WholesaleRecentList={items:WholesaleRecentRow[];hasMore:boolean;error?:string;lastSelection?:{mutationId:string;importedAt:string;items:{inventoryId:string;name:string;displayId:string;quantity:number;totalCost:number|null}[]}};
+export type WholesaleSelectionState='unsent'|'unconfirmed'|'processing'|'saved'|'already'|'failed'|'unknown';
+export const wholesaleSelectionStateLabel=(state:WholesaleSelectionState)=>({unsent:'未処理（送信なし）',unconfirmed:'過去の受付を照合前',processing:'処理結果を確認中',saved:'保存済み',already:'設定済み',failed:'未完了',unknown:'結果未確認'}[state]);
+export type WholesaleRecentList={items:WholesaleRecentRow[];hasMore:boolean;error?:string;lastSelection?:{mutationId:string;importedAt:string;submittedAt?:string;items:{inventoryId:string;name:string;displayId:string;quantity:number;totalCost:number|null;state?:WholesaleSelectionState;message?:string}[]}};

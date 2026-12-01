@@ -1,4 +1,5 @@
 import {wholesaleTotalCost} from '../../../lib/listing/wholesale';
+import {wholesaleSelectionStateLabel} from '../../../lib/listing/wholesaleRecent';
 import {wholesaleImageSource} from '../domain/wholesaleImage';
 import React,{useEffect,useMemo,useState} from 'react';
 import {ActivityIndicator,Image,Modal,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
@@ -12,7 +13,7 @@ export function WholesaleScreen({ports,offline,onClose,controller:retained,onOpe
  const [recentExpanded,setRecentExpanded]=useState(false),[opening,setOpening]=useState(false),[navigationError,setNavigationError]=useState('');
  const [previousExpanded,setPreviousExpanded]=useState(false);
  const previous=state.previousSelection;
- const previousItems=previous?previous.request.items.map(selected=>{const row=previous.rows.find(row=>row.id===selected.id);const outcome=previous.results?.find(result=>result.id===selected.id);return {inventoryId:selected.id,name:row?.name??selected.id,displayId:row?.displayId??selected.id,quantity:selected.quantity,totalCost:row?.totalCost??null,message:outcome?.message??'選択記録です。保存・送信の結果は未確認です。'};}):state.data?.recentResults?.lastSelection?.items.map(row=>({...row,message:'端末から取り込んだ選択記録です。保存結果は下のサーバー記録を確認してください。'}))??[];
+ const previousItems=previous?previous.request.items.map(selected=>{const row=previous.rows.find(row=>row.id===selected.id);const outcome=previous.results?.find(result=>result.id===selected.id);const progress=state.data?.recentResults?.lastSelection?.mutationId===previous.request.mutationId?state.data.recentResults.lastSelection.items.find(row=>row.inventoryId===selected.id):undefined;return {inventoryId:selected.id,name:row?.name??selected.id,displayId:row?.displayId??selected.id,quantity:selected.quantity,totalCost:row?.totalCost??null,state:progress?.state,message:progress?.message??(progress?.state?wholesaleSelectionStateLabel(progress.state):outcome?.message??'選択記録です。保存・送信の結果は未確認です。')};}):state.data?.recentResults?.lastSelection?.items.map(row=>({...row,message:row.message??'端末から取り込んだ選択記録です。保存結果は下のサーバー記録を確認してください。'}))??[];
  const busy=state.loading||state.saving||opening,locked=busy||controller.unknown||confirming;
  const openInventory=async(id:string)=>{if(!onOpenInventory||busy||!controller.canLeave)return;setOpening(true);setNavigationError('');try{await onOpenInventory(id);}catch{setNavigationError('商品を開けませんでした。通信を確認してもう一度お試しください。');}finally{setOpening(false);}};
  const selectedCosts=(state.data?.items??[]).filter(i=>state.selected.includes(i.id)).map(i=>wholesaleTotalCost(i,controller.quantity(i.id)));
@@ -22,7 +23,7 @@ export function WholesaleScreen({ports,offline,onClose,controller:retained,onOpe
  return <View style={s.screen}>
   <View style={s.header}>{button('ホームへ戻る',onClose,state.saving||!controller.canLeave||confirming)}<Text style={s.heading}>業販</Text></View>
   <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-   {!!previousItems.length&&<View accessibilityLabel="前回の選択内容" style={s.card}>{button(`前回選択した${previousItems.length}件を表示`,()=>setPreviousExpanded(!previousExpanded))}{previousExpanded&&<><Text style={s.small}>前回の選択内容です。この表示では在庫・カテゴリー・販売先を変更しません。</Text>{previousItems.map(row=><View key={row.inventoryId} style={s.confirmItem}><Text style={s.title}>{row.name}</Text><Text style={s.small}>{row.displayId} · 選択数量 {row.quantity}点</Text><Text style={s.description}>{row.message}</Text></View>)}</>}</View>}
+   {!!previousItems.length&&<View accessibilityLabel="前回の選択内容" style={s.card}>{button(`前回選択した${previousItems.length}件を表示`,()=>setPreviousExpanded(!previousExpanded))}{previousExpanded&&<><Text style={s.small}>前回の選択内容です。この表示では在庫・カテゴリー・販売先を変更しません。</Text>{previousItems.map(row=><View key={row.inventoryId} style={s.confirmItem}><Text style={s.title}>{row.name}</Text><Text style={s.small}>{row.displayId} · 選択数量 {row.quantity}点</Text>{row.state&&<Text style={s.label}>{wholesaleSelectionStateLabel(row.state)}</Text>}<Text style={s.description}>{row.message}</Text></View>)}</>}</View>}
    <Text style={s.description}>現在販売中のeコンビニ連携商品です。1回に100件まで選択できます。選択内容と仕入原価TOTALを最終確認してから確定します。</Text>
    <Text style={s.small}>原価は1点あたりの送料込み金額です。未登録は0円と区別して表示します。</Text>
    {offline&&<Text accessibilityRole="alert" style={s.error}>圏外です。最新確認と保存には通信が必要です。選択は保持しています。</Text>}
