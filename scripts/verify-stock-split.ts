@@ -60,7 +60,7 @@ import {importedStockTitle,STOCK_TITLE_META} from '../lib/inventory/managedStock
 test('自動在庫接頭辞: 分割5→3+2と独立タイトルを同じ取引で保存',async()=>{const f=fixture(),title=importedStockTitle('【検品】椅子',5,'脚','RESTAGE');f.set({...f.source,name:title.name,customFields:JSON.stringify({[STOCK_TITLE_META]:title.metadata})});const result=await f.run({...f.request,sourceName:title.name,splitName:'【傷あり】別個体'},f.owner);assert.equal(f.get(result.sourceId).name,'【在庫3】【検品】椅子');assert.equal(f.get(result.splitId).name,'【在庫2】【傷あり】別個体');assert.equal(JSON.parse(f.get(result.splitId).customFields)[STOCK_TITLE_META].lastQuantity,2);});
 
 
-test('業販3→2+1: 総数量・送料込み原価を保存し子だけ業者間、外部IDなし、EC確認待ち',async()=>{
+test('業販3→2+1: 総数量・送料込み原価を保存し子だけ業者間、外部IDなし、社内分割完了',async()=>{
  const f=fixture(3);f.set({...f.source,externalProductId:'EC-OLD',shippingCost:600,customFields:JSON.stringify({material:'木',__yahooPurchaseImport:{auctionId:'auction',quantity:3,shipping:600},__belloEconveni:{productId:'old'}})});
  const request={...f.request,quantity:1,photos:[],damageNotes:'',barcode:''};
  const result=await f.run(request,f.owner,{wholesaleCategoryId:'wholesale',normalSaleCategoryIds:['sale'],receiptIdentity:'snapshot'});
@@ -69,7 +69,9 @@ test('業販3→2+1: 総数量・送料込み原価を保存し子だけ業者�
  assert.deepEqual(parent.categoryIds,['sale','other']);assert.deepEqual(child.categoryIds,['wholesale','other']);assert.equal(child.categoryId,'wholesale');assert.equal(JSON.parse(child.customFields).__belloWholesaleOnly,true);assert.equal(JSON.parse(parent.customFields).__belloWholesaleOnly,undefined);
  assert.equal(parent.externalProductId,'EC-OLD');assert.equal(child.externalProductId,undefined);assert.equal(child.barcode,'');assert.equal(JSON.parse(child.customFields).__belloEconveni,undefined);
  assert.deepEqual(JSON.parse(child.customFields).__yahooPurchaseImport,{auctionId:'auction',quantity:3,shipping:600});
- assert.equal(JSON.parse(parent.customFields).__belloWholesaleSplit.state,'EC_QUANTITY_PENDING');
+ assert.equal(JSON.parse(parent.customFields).__belloWholesaleSplit.state,'INTERNAL_ONLY');
+ assert.equal(JSON.parse(parent.customFields).__belloWholesaleSplit.jobId,undefined);
+ assert.equal(f.state.writes.some(w=>w.Put?.TableName==='Candidates'),false);
  assert.deepEqual(await f.run(request,f.owner,{wholesaleCategoryId:'wholesale',normalSaleCategoryIds:['sale'],receiptIdentity:'snapshot'}),result);assert.equal(f.stocks().length,2);
  await assert.rejects(f.run(request,f.owner,{wholesaleCategoryId:'wholesale',receiptIdentity:'different'}));
 });

@@ -55,7 +55,7 @@ export function createStockSplitService(p:StockSplitPorts) {
   const images=[...inheritedPhotos,...r.photos.map((photo,i)=>({...photo,sortOrder:inheritedPhotos.length+i,isPrimary:false}))];
 
   const remaining={...(options.wholesaleCategoryId?{categoryIds:retailCats,categoryId:retailCats[0]??null}:{}),quantity:result.remainingQuantity,...(r.sourceName!==undefined?{name:r.sourceName.trim()}:{}),updatedAt:now,listUpdatedAt:now,updatedBy:actor};
-  const values=managedStockTitleChange({...remaining,customFields:stringifyCustomFields(withHumanEdits(source,remaining,custom,options.wholesaleCategoryId?{...custom,__belloWholesaleSplit:{state:'EC_QUANTITY_PENDING',jobId:'WHOLESALE_QUANTITY:'+r.mutationId,remainingQuantity:result.remainingQuantity,splitInventoryId:id,mutationId:r.mutationId}}:custom??undefined))},source),entries=Object.entries(values);
+  const values=managedStockTitleChange({...remaining,customFields:stringifyCustomFields(withHumanEdits(source,remaining,custom,options.wholesaleCategoryId?{...custom,__belloWholesaleSplit:{state:'INTERNAL_ONLY',remainingQuantity:result.remainingQuantity,splitInventoryId:id,mutationId:r.mutationId}}:custom??undefined))},source),entries=Object.entries(values);
   const inherited:Row={};
   for(const key of ['name','unit','statusId','locationId','note','purchasePrice','salePrice',...ALL_EXTENDED_FIELDS.map(f=>f.key)])if(source[key]!==undefined)inherited[key]=source[key];
   if(options.wholesaleCategoryId)delete inherited.externalProductId;

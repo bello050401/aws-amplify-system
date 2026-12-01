@@ -33,7 +33,8 @@ export function restoreWholesaleData(data:WholesaleData,recovery:WholesaleRecove
   return {...data,items:[...recovery.rows.map(row=>{
     const result=recovery.results?.find(r=>r.id===row.id);
     if(result?.status!=='saved'&&result?.status!=='already')return row;
-    return result.splitId?{...row,alreadyWholesale:false,ecQuantityPending:true,quantity:result.remainingQuantity??row.quantity,updatedAt:result.updatedAt??row.updatedAt}:{...row,alreadyWholesale:true};
+    const current=data.items.find(item=>item.id===row.id);
+    return result.splitId?{...row,alreadyWholesale:false,ecQuantityPending:current?.ecQuantityPending??row.ecQuantityPending??false,ecQuantityMessage:current?.ecQuantityMessage??row.ecQuantityMessage,quantity:result.remainingQuantity??row.quantity,updatedAt:result.updatedAt??row.updatedAt}:{...row,alreadyWholesale:true};
   }),...data.items.filter(r=>!ids.has(r.id))]};
 }
 export function wholesaleRecoveryStore(storage:WholesaleRecoveryStorage,owner:string){

@@ -21,6 +21,7 @@ const held:AutomaticYahooStopResult={status:'REVIEW',message:'ヤフオクの認
 
 /** Automatic STOP only: no eConveni cancellation, legacy writer enablement or fee acceptance. */
 export async function automaticYahooStop(request:AutomaticYahooStopRequest):Promise<AutomaticYahooStopResult>{
+ if(request.purpose==='WHOLESALE')return {status:'REVIEW',message:'卸販売は社内在庫のみの処理です。旧受付の取消は再開しません。'};
  let prior:AutomaticYahooStopReceipt|undefined;
  try{prior=await get(table,{pk:automaticYahooStopKey(request)}) as AutomaticYahooStopReceipt|undefined;}catch{return {status:'VERIFY_REQUIRED',message:'前回の取消受付を確認できません。再送せず確認してください。'};}
  const pending=!!prior&&prior.state!=='DONE'||request.reconcileOnly===true;

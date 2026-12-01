@@ -1,9 +1,9 @@
 import 'server-only';
 import {BatchGetCommand,GetCommand,ScanCommand,type ScanCommandInput} from '@aws-sdk/lib-dynamodb';
-import {inventoryDdb,inventoryTable,getInventoryRaw} from '@/lib/inventory/categoryPersistence';
+import {inventoryDdb,inventoryTable} from '@/lib/inventory/categoryPersistence';
 import {ECONVENI_WORKFLOW_TABLE} from './econveni/runtimeStore';
 import {wholesaleFinishFingerprint,wholesaleFinishKey,type WholesaleFinishReceipt} from './wholesaleFinishCore';
-import {saveWholesale} from './wholesaleServer';
+
 import type {InventoryRole} from '@/lib/amplify/requireInventoryUser';
 import type {WholesaleResumeList,WholesaleResumeResult} from './wholesaleResume';
 
@@ -35,11 +35,5 @@ export async function resumeWholesaleReceipt(role:InventoryRole,owner:string,key
  if(!owner||!['ADMIN','EDITOR'].includes(role)||typeof key!=='string'||!keyPattern.test(key))throw Error('この受付を再確認する権限がありません。');
  const receipt=(await inventoryDdb.send(new GetCommand({TableName:ECONVENI_WORKFLOW_TABLE,Key:{pk:key},ConsistentRead:true}))).Item as WholesaleFinishReceipt|undefined;
  if(!valid(receipt)||!allowed(role,owner,receipt)||!await authorize())throw Error('この受付を再確認できません。ログインと元の受付を確認してください。');
- if(receipt.state==='PENDING'){const item=await getInventoryRaw(receipt.inventoryId);if(!item||item.updatedAt!==receipt.inventoryVersion||item.quantity!==1||item.deletedAt||item.isDeleted||item.saleEndDate)return {result:{id:receipt.inventoryId,status:'failed',message:'元の受付後に在庫が更新されたため、以前の販売停止は再開しません。現在の在庫と直近の結果を確認してください。'}};}
- // All immutable fields come from the server receipt. A different signed-in
- // administrator may authorize recovery without becoming its original actor.
- const response=await saveWholesale(role,receipt.actor,{mutationId:receipt.mutationId,snapshotVersion:receipt.snapshotVersion,items:[{id:receipt.inventoryId,expectedUpdatedAt:receipt.inventoryVersion,quantity:receipt.quantity}]},authorize,{resumeOnly:true});
- const result=response.results.find(r=>r.id===receipt.inventoryId);
- if(!result)throw Error('受付の結果を確認できません。同じ受付から再確認してください。');
- return {result};
+ return {result:{id:receipt.inventoryId,status:'unknown',message:'旧受付の販売停止処理は再開しません。元の受付と現在の在庫・販売先の結果を確認してください。'}};
 }
