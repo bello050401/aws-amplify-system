@@ -7,7 +7,7 @@ const writesEnabled=()=>process.env.BELLO_MOBILE_WRITES_ENABLED==='true';
 export async function GET(){
  const session=await requireMobileFeature('ecListing');
  if(!session.ok)return NextResponse.json({error:session.error},{status:session.status,headers});
- try{const data=await loadWholesale(session.role);return NextResponse.json({...data,recoveryOwner:session.owner,canEdit:data.canEdit&&writesEnabled()},{headers});}
+ try{const data=await loadWholesale(session.role,session.owner);return NextResponse.json({...data,recoveryOwner:session.owner,canEdit:data.canEdit&&writesEnabled()},{headers});}
  catch{return NextResponse.json({error:'業販一覧を取得できませんでした。再読み込みしてください。'},{status:503,headers});}
 }
 export async function POST(request:Request){

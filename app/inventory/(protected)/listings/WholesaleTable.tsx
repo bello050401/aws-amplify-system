@@ -3,19 +3,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { wholesaleTotalCost, sortWholesaleRows, type WholesaleData, type WholesaleSaveRequest, type WholesaleSaveResult, type WholesaleSort } from "@/lib/listing/wholesale";
-import {restoreWholesaleData,wholesaleRecovery,wholesaleRecoveryStore} from '@/lib/listing/wholesaleRecovery';
+import {restoreWholesaleData,wholesaleRecovery,wholesaleRecoveryStore,type WholesaleRecovery} from '@/lib/listing/wholesaleRecovery';
+import {WholesaleRecentResults} from './WholesaleRecentResults';
 
 type Props = {
   initialData: WholesaleData | null;
   loadData: () => Promise<WholesaleData>;
   saveData: (request: WholesaleSaveRequest) => Promise<WholesaleSaveResult>;
+  importSelection?: (selection:WholesaleRecovery)=>Promise<unknown>;
 };
 const button = "rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50";
 const columns: [WholesaleSort, string][] = [["totalCost", "1点あたりの原価"], ["sellingDays", "販売日数"], ["quantity", "現在数量"]];
 const number = (value: number | null, money = false) => value === null ? "—" : `${money ? "¥" : ""}${value.toLocaleString("ja-JP")}`;
 
-export function WholesaleTable({ initialData, loadData, saveData }: Props) {
+export function WholesaleTable({ initialData, loadData, saveData,importSelection }: Props) {
   const [data, setData] = useState(initialData);
+  const [originalSelection,setOriginalSelection]=useState<WholesaleRecovery|null>(null);
   const [quantities,setQuantities]=useState<Record<string,number>>({});
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<{ key: WholesaleSort; direction: "asc" | "desc" }>({ key: "sellingDays", direction: "desc" });
@@ -36,8 +39,9 @@ export function WholesaleTable({ initialData, loadData, saveData }: Props) {
       try{
         const saved=await wholesaleRecoveryStore(window.localStorage,owner).read();
         if(!active)return;
-        if(saved){setPending(saved.request);setResults(saved.results ?? []);setSelected(new Set(saved.request.items.filter(i=>!saved.results?.some(r=>r.id===i.id&&(r.status==="saved"||r.status==="already"))).map(i=>i.id)));setQuantities(Object.fromEntries(saved.request.items.map(i=>[i.id,i.quantity])));setData(current=>current?restoreWholesaleData(current,saved):current);setMessage('前回の受付を復元しました。同じ受付内容で結果を確認してください。');}
+        if(saved){setOriginalSelection(saved);setPending(saved.request);setResults(saved.results ?? []);setSelected(new Set(saved.request.items.filter(i=>!saved.results?.some(r=>r.id===i.id&&(r.status==="saved"||r.status==="already"))).map(i=>i.id)));setQuantities(Object.fromEntries(saved.request.items.map(i=>[i.id,i.quantity])));setData(current=>current?restoreWholesaleData(current,saved):current);setMessage('前回の受付を復元しました。同じ受付内容で結果を確認してください。');}
         setRecoveryReady(owner);
+        if(saved&&importSelection)void importSelection(saved).catch(()=>setMessage("前回の選択は保持しています。サーバーへの記録は次回の読み込みで再確認します。"));
       }catch{if(active)setMessage('前回の受付内容を読み取れません。新しい処理は開始せず、再読込してください。');}
     })();
     return()=>{active=false;};
@@ -104,6 +108,7 @@ export function WholesaleTable({ initialData, loadData, saveData }: Props) {
     } finally { guard.current = false; setBusy(false); }
   }
   return <div className="mx-auto max-w-[1600px] space-y-4 text-slate-800">
+    <WholesaleRecentResults data={data} selection={originalSelection}/>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-xl font-bold">業販一覧</h2><p className="mt-1 text-sm text-slate-600">eコンビニで出品中の商品に連携したBELLO在庫</p></div>
       <div className="flex flex-wrap gap-2"><Link href="/inventory/listings" className={button}>EC出品へ戻る</Link><button className={button} disabled={busy} onClick={() => void reload()}>{busy ? "処理中…" : "再読込"}</button></div>

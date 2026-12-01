@@ -67,7 +67,7 @@ export function createStockSplitService(p:StockSplitPorts) {
    {Put:{TableName:p.table('Inventory'),Item:child,ConditionExpression:'attribute_not_exists(id)'}},
    ...persistence.categoryLinkChanges(id,[],cats,now),
    ...(options.wholesaleCategoryId?persistence.categoryLinkChanges(String(source.id),sourceCats,retailCats,now):[]),
-   {Put:{TableName:p.table('InventoryHistory'),Item:{id:receiptId,inventoryId:source.id,fieldName:'在庫分け',oldValue:JSON.stringify({quantity:source.quantity,name:source.name}),newValue:JSON.stringify({hash,result,name:values.name??source.name,splitName:child.name}),changedBy:actor,changedAt:now,createdAt:now,updatedAt:now,__typename:'InventoryHistory'},ConditionExpression:'attribute_not_exists(id)'}},
+   {Put:{TableName:p.table('InventoryHistory'),Item:{id:receiptId,inventoryId:source.id,fieldName:'在庫分け',oldValue:JSON.stringify({quantity:source.quantity,name:source.name}),newValue:JSON.stringify({hash,result,name:values.name??source.name,splitName:child.name,...(options.wholesaleCategoryId?{wholesale:true}:{})}),changedBy:actor,changedAt:now,createdAt:now,updatedAt:now,__typename:'InventoryHistory'},ConditionExpression:'attribute_not_exists(id)'}},
    {Put:{TableName:p.table('InventoryHistory'),Item:{id:receiptId+':SPLIT',inventoryId:id,fieldName:'在庫分け',newValue:JSON.stringify({sourceInventoryId:source.id,quantity:r.quantity,name:child.name}),changedBy:actor,changedAt:now,createdAt:now,updatedAt:now,__typename:'InventoryHistory'}}}
   ];
   try{await sendInventoryHistoryCommand(p.db, new TransactWriteCommand({TransactItems:writes,ClientRequestToken:randomUUID()}));}

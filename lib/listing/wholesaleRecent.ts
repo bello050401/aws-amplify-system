@@ -1,0 +1,2 @@
+export type WholesaleRecentRow={key:string;inventoryId:string;inventoryPath:string;name:string;displayId:string;quantity:number|null;at:string;status:'saved'|'pending'|'failed'|'superseded';message:string;source:'category'|'finish'|'split'};
+export type WholesaleRecentList={items:WholesaleRecentRow[];hasMore:boolean;error?:string;lastSelection?:{mutationId:string;importedAt:string;items:{inventoryId:string;name:string;displayId:string;quantity:number;totalCost:number|null}[]}};

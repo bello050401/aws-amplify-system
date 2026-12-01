@@ -1,4 +1,5 @@
 import fs from 'node:fs';import vm from 'node:vm';import ts from 'typescript';import assert from 'node:assert/strict';import test from 'node:test';import {createHash,randomUUID} from 'node:crypto';
+import {wholesaleResultWrite} from '../lib/listing/wholesaleRecentCore.ts';
 import * as core from '../lib/listing/wholesaleFinishCore.ts';import {wholesaleOnlyCategories} from '../lib/listing/wholesaleCategories.ts';
 const identity={inventoryId:'11111111-1111-4111-8111-111111111111',inventoryVersion:'2026-11-28T00:00:00Z',mutationId:'mutation-test',snapshotVersion:'snapshot-1',quantity:1,actor:'actor-1'};
 const target={channel:'BASE',productId:'p1',listingId:'101'};
@@ -17,7 +18,7 @@ function fixture(){
   './stopService':{stopListing:async(id,channel,actor,token,pinned,guard,reconcileOnly)=>{assert.equal(pinned.listingId,'101');if(!token)return {status:'READY',token:'review-token'};if(reconcileOnly)return {status:'BLOCKED',message:'read-only'};if(state.changeBeforeSend)state.item.updatedAt='changed';await guard.checks();state.native.status='PUBLISHING';state.native.lastError=guard.claimToken;await guard.beforeSend();state.sends++;state.visible=false;if(state.refreshAfterStop){state.snapshot.version='snapshot-2';state.snapshot.products[0].channels.BASE.state='INACTIVE';}if(state.lostStop){state.lostStop=false;throw Error('lost acknowledgement');}state.native.status='PAUSED';state.native.lastError=null;state.native.updatedAt='native-paused';return {status:'DONE'};}},
   './econveni/manualStop':{manualLinkedStop:async(id,channel,actor,token,preflight,pinned,beforeSend,reconcile,expected)=>{state.refreshes=(state.refreshes??0)+1;const manual=state.rows.get('STOP#'+id+'#'+channel);assert.equal(expected.token,manual.token);assert.equal(expected.revision,manual.revision);assert.equal(actor,manual.actor);assert.equal(token,undefined);if(state.refreshBlocked)return {status:'BLOCKED',message:'再認証してください。'};manual.revision++;manual.expiresAt=Date.now()+600000;return {status:'READY',token:'MSTOP.'+manual.token};}},
   './wholesaleYahooStop':{stopWholesaleYahoo:()=>{throw Error('not used');}},'@/lib/saleCandidates/automaticYahooStopCore':{automaticYahooStopKey:()=>{throw Error('not used');}},
-  './wholesaleCategories':{wholesaleOnlyCategories},'./wholesaleFinishCore':core,
+  './wholesaleRecentCore':{wholesaleResultWrite},'./wholesaleCategories':{wholesaleOnlyCategories},'./wholesaleFinishCore':core,
  };const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/listing/wholesaleFinishServer.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:n=>{if(!(n in stubs))throw Error('unstubbed '+n);return stubs[n];},console,process:{env:{}},Error,Date,Map,Set});
  return {state,run:()=>exports.finishWholesaleStock(identity,[target],'wholesale',['sale'],async()=>state.authorized)};
 }

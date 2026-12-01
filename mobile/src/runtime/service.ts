@@ -31,7 +31,7 @@ import {detailTiming} from './detailTiming';
 import {validCategoryChoices,type CategoryChoice} from '../domain/categoryFilter';
 import {WholesaleRejectedError,type WholesalePorts,type WholesaleData} from '../domain/wholesale';
 import type {WholesaleSaveRequest,WholesaleSaveResult} from '../../../lib/listing/wholesale';
-import {wholesaleRecoveryStore} from '../../../lib/listing/wholesaleRecovery';
+import {wholesaleRecoveryStore,type WholesaleRecovery} from '../../../lib/listing/wholesaleRecovery';
 import {MarkdownRejectedError,type MarkdownData,type MarkdownPorts} from '../domain/markdown';
 import type {MarkdownJob,MarkdownQueueRequest} from '../../../lib/listing/markdown';
 
@@ -52,16 +52,17 @@ export const markdownPorts:MarkdownPorts={
  status:async id=>(await markdownRequest('?jobId='+encodeURIComponent(id))).value as MarkdownJob|null,
 };
 
-async function wholesaleRequest(body?:WholesaleSaveRequest):Promise<{value:unknown;cookie?:string}>{
+async function wholesaleRequest(body?:WholesaleSaveRequest|WholesaleRecovery,suffix=''):Promise<{value:unknown;cookie?:string}>{
  const session=await authenticatedSession(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
  try{
-  const response=await monitoredFetch(API_ORIGIN+'/api/mobile/wholesale',{method:body?'POST':'GET',credentials:'same-origin',redirect:'error',signal:controller.signal,headers:{Accept:'application/json',...(session.cookie?{Cookie:session.cookie}:{}),...(body?{'Content-Type':'application/json','X-Bello-Mobile':'1'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  const response=await monitoredFetch(API_ORIGIN+'/api/mobile/wholesale'+suffix,{method:body?'POST':'GET',credentials:'same-origin',redirect:'error',signal:controller.signal,headers:{Accept:'application/json',...(session.cookie?{Cookie:session.cookie}:{}),...(body?{'Content-Type':'application/json','X-Bello-Mobile':'1'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   if(response.status===401||response.status===403)throw new StaffSessionError('業販一覧の利用権限を確認してください。');
   if(!response.ok){if(body&&response.status>=400&&response.status<500)throw new WholesaleRejectedError('保存は受け付けられませんでした。最新情報を読み込み、権限と選択内容を確認してください。');throw new Error('WHOLESALE_UNAVAILABLE');}
   return {value:await response.json(),cookie:session.cookie};
  }finally{clearTimeout(timer);}
 }
 export const wholesalePorts:WholesalePorts={
+ importSelection:async recovery=>(await wholesaleRequest(recovery,'/selection')).value,
  recovery:async owner=>{const current=await authenticatedSession();if(current.owner!==owner)throw new StaffSessionError('ログインした担当者が変わりました。');return wholesaleRecoveryStore(AsyncStorage,owner);},
  newMutationId:()=>{throw new Error('Mutation ID must be provided by the app');},
  load:async()=>{

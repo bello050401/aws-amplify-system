@@ -3,7 +3,7 @@ import test from 'node:test';
 import {WholesaleController,WholesaleRejectedError,sortWholesale,wholesaleAmount,type WholesalePorts,type WholesaleData,type WholesaleRow} from '../src/domain/wholesale';
 import type {WholesaleSaveRequest} from '../../lib/listing/wholesale';
 import {wholesaleImageSource} from '../src/domain/wholesaleImage';
-import {wholesaleRecoveryStore} from '../../lib/listing/wholesaleRecovery';
+import {wholesaleRecovery,wholesaleRecoveryStore} from '../../lib/listing/wholesaleRecovery';
 const row=(i:number):WholesaleRow=>({id:`item-${i}`,name:`商品${i}`,displayId:`SKU-${i}`,imageUrl:null,updatedAt:'v1',purchaseAmount:i,shipping:0,totalCost:i,sellingDays:i,quantity:i+1,saleStartDate:null,alreadyWholesale:false});
 const data=(count=3):WholesaleData=>({items:Array.from({length:count},(_,i)=>row(i)),canEdit:true,snapshotVersion:'snapshot',checkedAt:null,unlinkedCount:0,ambiguousCount:0,warnings:[]});
 const ports=(source:WholesaleData,save:WholesalePorts['save']):WholesalePorts=>({load:async()=>source,save,newMutationId:()=> 'mutation-one'});
@@ -64,6 +64,10 @@ test('lost response followed by confirmed failures releases recovery without ano
 test('malformed result status never clears the immutable receipt',async()=>{
  const c=new WholesaleController(ports(data(1),async request=>({results:[{id:request.items[0].id,status:'invalid' as 'saved'}]})));await c.load();c.selectAll();await c.save();assert(c.unknown);assert.equal(c.state.selected.length,1);
 });
+
+test('next open exposes and imports exact original seven selections without a business save',async()=>{const source={...data(7),recoveryOwner:'owner'},original={mutationId:'original-seven',snapshotVersion:'old-snapshot',items:source.items.map(row=>({id:row.id,expectedUpdatedAt:row.updatedAt,quantity:row.quantity!}))};let saved=JSON.stringify(wholesaleRecovery(original,source.items,'owner')),imports=0,writes=0;const c=new WholesaleController({...ports({...source,items:[],snapshotVersion:null},async()=>{writes++;return {results:[]};}),recovery:async owner=>wholesaleRecoveryStore({getItem:()=>saved,setItem:(_key,value)=>{saved=value;},removeItem:()=>{}},owner),importSelection:async envelope=>{imports++;assert.deepEqual(envelope.request,original);assert.equal(envelope.rows.length,7);}});await c.load();assert.equal(imports,1);assert.equal(writes,0);assert.equal(c.state.previousSelection?.request.items.length,7);assert.equal(c.state.previousSelection?.rows[6].name,'商品6');assert(c.unknown);});
+
+test('selection import outage keeps local original identities visible and never executes a save',async()=>{const source={...data(1),recoveryOwner:'owner'},original={mutationId:'original-one',snapshotVersion:'old',items:[{id:'item-0',expectedUpdatedAt:'v1',quantity:1}]};const saved=JSON.stringify(wholesaleRecovery(original,source.items,'owner'));let writes=0;const c=new WholesaleController({...ports(source,async()=>{writes++;return {results:[]};}),recovery:async owner=>wholesaleRecoveryStore({getItem:()=>saved,setItem:()=>{},removeItem:()=>{}},owner),importSelection:async()=>{throw Error('offline');}});await c.load();assert.equal(c.state.previousSelection?.rows[0].name,'商品0');assert.match(c.state.notice,/保持/);assert.equal(writes,0);assert(c.unknown);});
 test('read-only viewers cannot select or save; reload excludes already tagged items',async()=>{
  let saves=0;const source=data();source.canEdit=false;const c=new WholesaleController(ports(source,async()=>{saves++;return {results:[]};}));await c.load();c.selectAll();c.toggle('item-0');await c.save();assert.equal(c.state.selected.length,0);assert.equal(saves,0);source.canEdit=true;await c.load();c.toggle('item-0');source.items[0].alreadyWholesale=true;await c.load();assert.equal(c.state.selected.length,0);
 });

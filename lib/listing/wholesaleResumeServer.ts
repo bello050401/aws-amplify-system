@@ -1,6 +1,6 @@
 import 'server-only';
 import {BatchGetCommand,GetCommand,ScanCommand,type ScanCommandInput} from '@aws-sdk/lib-dynamodb';
-import {inventoryDdb,inventoryTable} from '@/lib/inventory/categoryPersistence';
+import {inventoryDdb,inventoryTable,getInventoryRaw} from '@/lib/inventory/categoryPersistence';
 import {ECONVENI_WORKFLOW_TABLE} from './econveni/runtimeStore';
 import {wholesaleFinishFingerprint,wholesaleFinishKey,type WholesaleFinishReceipt} from './wholesaleFinishCore';
 import {saveWholesale} from './wholesaleServer';
@@ -27,14 +27,15 @@ export async function loadWholesaleResumptions(role:InventoryRole,owner:string):
  const selected=receipts.slice(0,100),table=inventoryTable('Inventory');
  const ids=[...new Set(selected.map(r=>r.inventoryId))];const inventory:Record<string,unknown>[]=[];
  if(ids.length){let keys=ids.map(id=>({id}));for(let attempt=0;keys.length&&attempt<4;attempt++){
-  const response=await inventoryDdb.send(new BatchGetCommand({RequestItems:{[table]:{Keys:keys,ConsistentRead:true,ProjectionExpression:'id,#n,displayId',ExpressionAttributeNames:{'#n':'name'}}}}));inventory.push(...response.Responses?.[table]??[]);keys=(response.UnprocessedKeys?.[table]?.Keys??[]) as {id:string}[];
+  const response=await inventoryDdb.send(new BatchGetCommand({RequestItems:{[table]:{Keys:keys,ConsistentRead:true,ProjectionExpression:'id,#n,displayId,updatedAt,quantity,deletedAt,isDeleted,saleEndDate',ExpressionAttributeNames:{'#n':'name'}}}}));inventory.push(...response.Responses?.[table]??[]);keys=(response.UnprocessedKeys?.[table]?.Keys??[]) as {id:string}[];
  }if(keys.length)throw Error('保留中の商品名を取得できませんでした。再読み込みしてください。');}
- return {hasMore:!!cursor||receipts.length>100,items:selected.map(receipt=>{const item=inventory.find(r=>r.id===receipt.inventoryId);return {key:receipt.pk,inventoryId:receipt.inventoryId,name:typeof item?.name==='string'?item.name:'在庫情報を取得できない商品',displayId:typeof item?.displayId==='string'?item.displayId:receipt.inventoryId,quantity:receipt.quantity,updatedAt:receipt.updatedAt,channels:receipt.targets.map(t=>({channel:t.channel==='MERCARI_SHOPS'?'メルカリShops':t.channel==='YAHOO'?'ヤフオク':'BASE',state:t.done?'確認済み':t.attempted?'結果照合待ち':t.token?'停止前の確認済み':'準備待ち'}))};})};
+ return {hasMore:!!cursor||receipts.length>100,items:selected.filter(receipt=>{const item=inventory.find(r=>r.id===receipt.inventoryId);return item?.updatedAt===receipt.inventoryVersion&&item?.quantity===1&&!item.deletedAt&&!item.isDeleted&&!item.saleEndDate;}).map(receipt=>{const item=inventory.find(r=>r.id===receipt.inventoryId);return {key:receipt.pk,inventoryId:receipt.inventoryId,name:typeof item?.name==='string'?item.name:'在庫情報を取得できない商品',displayId:typeof item?.displayId==='string'?item.displayId:receipt.inventoryId,quantity:receipt.quantity,updatedAt:receipt.updatedAt,channels:receipt.targets.map(t=>({channel:t.channel==='MERCARI_SHOPS'?'メルカリShops':t.channel==='YAHOO'?'ヤフオク':'BASE',state:t.done?'確認済み':t.attempted?'結果照合待ち':t.token?'停止前の確認済み':'準備待ち'}))};})};
 }
 export async function resumeWholesaleReceipt(role:InventoryRole,owner:string,key:unknown,authorize:()=>Promise<boolean>):Promise<WholesaleResumeResult>{
  if(!owner||!['ADMIN','EDITOR'].includes(role)||typeof key!=='string'||!keyPattern.test(key))throw Error('この受付を再確認する権限がありません。');
  const receipt=(await inventoryDdb.send(new GetCommand({TableName:ECONVENI_WORKFLOW_TABLE,Key:{pk:key},ConsistentRead:true}))).Item as WholesaleFinishReceipt|undefined;
  if(!valid(receipt)||!allowed(role,owner,receipt)||!await authorize())throw Error('この受付を再確認できません。ログインと元の受付を確認してください。');
+ if(receipt.state==='PENDING'){const item=await getInventoryRaw(receipt.inventoryId);if(!item||item.updatedAt!==receipt.inventoryVersion||item.quantity!==1||item.deletedAt||item.isDeleted||item.saleEndDate)return {result:{id:receipt.inventoryId,status:'failed',message:'元の受付後に在庫が更新されたため、以前の販売停止は再開しません。現在の在庫と直近の結果を確認してください。'}};}
  // All immutable fields come from the server receipt. A different signed-in
  // administrator may authorize recovery without becoming its original actor.
  const response=await saveWholesale(role,receipt.actor,{mutationId:receipt.mutationId,snapshotVersion:receipt.snapshotVersion,items:[{id:receipt.inventoryId,expectedUpdatedAt:receipt.inventoryVersion,quantity:receipt.quantity}]},authorize);

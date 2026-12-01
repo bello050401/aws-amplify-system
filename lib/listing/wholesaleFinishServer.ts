@@ -11,6 +11,7 @@ import {readEconveniCatalog} from './econveni/runtimeStore';
 import {getChannelListing} from './service';
 import {stopListing} from './stopService';
 import {manualLinkedStop} from './econveni/manualStop';
+import {wholesaleResultWrite} from './wholesaleRecentCore';
 import {readBaseItem,finishBaseManual} from './base/manualLifecycle';
 import {stopWholesaleYahoo} from './wholesaleYahooStop';
 import {automaticYahooStopKey} from '@/lib/saleCandidates/automaticYahooStopCore';
@@ -112,7 +113,7 @@ export async function finishWholesaleStock(identity:WholesaleFinishIdentity,targ
   finish:async receipt=>{
    const {item,checks}=await check(receipt,true),stamp=new Date(Math.max(Date.now(),Date.parse(identity.inventoryVersion)+1)).toISOString();
    const done={...receipt,state:'DONE' as const,revision:receipt.revision+1,updatedAt:stamp,resultUpdatedAt:stamp};
-   const saved=await persistInventoryWithCategories({id:identity.inventoryId,categoryIds:wholesaleOnlyCategories(inventoryCategoryIds(item),wholesaleId,normalSaleIds),customFields:stringifyCustomFields({...parseCustomFields(item.customFields),__belloWholesaleOnly:true}),listUpdatedAt:stamp,updatedBy:identity.actor},identity.inventoryVersion,{current:item,history:{source:'業者間確定（販売停止確認済み）',actor:identity.actor,operationId:identity.mutationId,blockedReason:'販売先の停止・削除と連動しています。通常の在庫編集の「戻る」では取り消せません。'},extraWrites:[...checks,{Put:{TableName:table,Item:done,ConditionExpression:'revision=:r AND fingerprint=:f',ExpressionAttributeValues:{':r':receipt.revision,':f':receipt.fingerprint}}}]});
+   const saved=await persistInventoryWithCategories({id:identity.inventoryId,categoryIds:wholesaleOnlyCategories(inventoryCategoryIds(item),wholesaleId,normalSaleIds),customFields:stringifyCustomFields({...parseCustomFields(item.customFields),__belloWholesaleOnly:true}),listUpdatedAt:stamp,updatedBy:identity.actor},identity.inventoryVersion,{current:item,history:{source:'業者間確定（販売停止確認済み）',actor:identity.actor,operationId:identity.mutationId,blockedReason:'販売先の停止・削除と連動しています。通常の在庫編集の「戻る」では取り消せません。'},extraWrites:[...checks,wholesaleResultWrite(table,{actor:identity.actor,mutationId:identity.mutationId,receiptKey:receipt.pk,inventoryId:identity.inventoryId,name:item.name,displayId:item.displayId,quantity:identity.quantity,at:stamp,source:"finish"}),{Put:{TableName:table,Item:done,ConditionExpression:'revision=:r AND fingerprint=:f',ExpressionAttributeValues:{':r':receipt.revision,':f':receipt.fingerprint}}}]});
    return saved.updatedAt;
   },
  });

@@ -5,11 +5,16 @@ import {ActivityIndicator,Image,Modal,Pressable,ScrollView,StyleSheet,Text,TextI
 import {WholesaleController,canSelectWholesaleRow,sortWholesale,wholesaleAmount,type WholesalePorts,type WholesaleSortKey} from '../domain/wholesale';
 
 const columns:Array<{key:WholesaleSortKey;label:string}>= [{key:'totalCost',label:'1点あたりの原価'},{key:'sellingDays',label:'販売日数'},{key:'quantity',label:'在庫数'}];
-export function WholesaleScreen({ports,offline,onClose,controller:retained}:{ports:WholesalePorts;offline:boolean;onClose():void;controller?:WholesaleController}){
+export function WholesaleScreen({ports,offline,onClose,controller:retained,onOpenInventory,onOpenWholesaleInventory}:{ports:WholesalePorts;offline:boolean;onClose():void;controller?:WholesaleController;onOpenInventory?:(id:string)=>Promise<void>;onOpenWholesaleInventory?:(categoryId:string)=>void}){
  const controller=useMemo(()=>retained??new WholesaleController(ports),[ports,retained]);
  const [state,setState]=useState(controller.state),[sort,setSort]=useState<{key:WholesaleSortKey;direction:'asc'|'desc'}>({key:'sellingDays',direction:'desc'}),[expanded,setExpanded]=useState<string[]>([]),[confirming,setConfirming]=useState(false);
  useEffect(()=>{const unsubscribe=controller.subscribe(setState);if(!offline)void controller.load();return unsubscribe;},[controller,offline]);
- const busy=state.loading||state.saving,locked=busy||controller.unknown||confirming;
+ const [recentExpanded,setRecentExpanded]=useState(false),[opening,setOpening]=useState(false),[navigationError,setNavigationError]=useState('');
+ const [previousExpanded,setPreviousExpanded]=useState(false);
+ const previous=state.previousSelection;
+ const previousItems=previous?previous.request.items.map(selected=>{const row=previous.rows.find(row=>row.id===selected.id);const outcome=previous.results?.find(result=>result.id===selected.id);return {inventoryId:selected.id,name:row?.name??selected.id,displayId:row?.displayId??selected.id,quantity:selected.quantity,totalCost:row?.totalCost??null,message:outcome?.message??'選択記録です。保存・送信の結果は未確認です。'};}):state.data?.recentResults?.lastSelection?.items.map(row=>({...row,message:'端末から取り込んだ選択記録です。保存結果は下のサーバー記録を確認してください。'}))??[];
+ const busy=state.loading||state.saving||opening,locked=busy||controller.unknown||confirming;
+ const openInventory=async(id:string)=>{if(!onOpenInventory||busy||!controller.canLeave)return;setOpening(true);setNavigationError('');try{await onOpenInventory(id);}catch{setNavigationError('商品を開けませんでした。通信を確認してもう一度お試しください。');}finally{setOpening(false);}};
  const selectedCosts=(state.data?.items??[]).filter(i=>state.selected.includes(i.id)).map(i=>wholesaleTotalCost(i,controller.quantity(i.id)));
  const selectedTotal=selectedCosts.some(v=>v===null)?null:selectedCosts.reduce<number>((a,v)=>a+(v??0),0);
  const rows=sortWholesale(state.data?.items??[],sort.key,sort.direction);
@@ -17,11 +22,13 @@ export function WholesaleScreen({ports,offline,onClose,controller:retained}:{por
  return <View style={s.screen}>
   <View style={s.header}>{button('ホームへ戻る',onClose,state.saving||!controller.canLeave||confirming)}<Text style={s.heading}>業販</Text></View>
   <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+   {!!previousItems.length&&<View accessibilityLabel="前回の選択内容" style={s.card}>{button(`前回選択した${previousItems.length}件を表示`,()=>setPreviousExpanded(!previousExpanded))}{previousExpanded&&<><Text style={s.small}>前回の選択内容です。この表示では在庫・カテゴリー・販売先を変更しません。</Text>{previousItems.map(row=><View key={row.inventoryId} style={s.confirmItem}><Text style={s.title}>{row.name}</Text><Text style={s.small}>{row.displayId} · 選択数量 {row.quantity}点</Text><Text style={s.description}>{row.message}</Text></View>)}</>}</View>}
    <Text style={s.description}>現在販売中のeコンビニ連携商品です。1回に100件まで選択できます。選択内容と仕入原価TOTALを最終確認してから確定します。</Text>
    <Text style={s.small}>原価は1点あたりの送料込み金額です。未登録は0円と区別して表示します。</Text>
    {offline&&<Text accessibilityRole="alert" style={s.error}>圏外です。最新確認と保存には通信が必要です。選択は保持しています。</Text>}
    {!!state.error&&<Text accessibilityRole="alert" style={s.error}>{state.error}</Text>}
    {!!state.notice&&<Text accessibilityRole="status" style={s.notice}>{state.notice}</Text>}
+   <View accessibilityLabel="直近の業販結果" style={s.card}><Text accessibilityRole="header" style={s.heading}>直近の業販結果</Text><Text style={s.small}>サーバーの保存記録です。端末を変えても結果を確認できます。</Text>{state.data?.wholesaleCategoryId&&onOpenWholesaleInventory&&button('業者間の在庫一覧',()=>onOpenWholesaleInventory(state.data!.wholesaleCategoryId!),busy||!controller.canLeave)}{navigationError&&<Text accessibilityRole="alert" style={s.error}>{navigationError}</Text>}{state.data?.recentResults?.error&&<Text accessibilityRole="alert" style={s.error}>{state.data.recentResults.error}</Text>}{state.data?.recentResults&&!state.data.recentResults.error&&!state.data.recentResults.items.length&&<Text style={s.small}>表示できる業販の保存記録はありません。</Text>}{state.data?.recentResults?.items.slice(0,recentExpanded?50:5).map(row=><View key={row.key} style={s.confirmItem}><Pressable accessibilityRole="link" accessibilityLabel={row.name+'の在庫を開く'} disabled={!onOpenInventory||busy||!controller.canLeave} onPress={()=>void openInventory(row.inventoryId)}><Text style={[s.title,s.link]}>{row.name}</Text></Pressable><Text style={s.small}>{row.displayId} · {row.quantity===null?'数量は以前の記録に未保存':`業者間 ${row.quantity}点`} · {new Date(row.at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})}</Text><Text style={s.label}>{{saved:'保存済み',pending:'確認中',failed:'未完了',superseded:'別の更新で受付終了'}[row.status]}</Text><Text style={s.description}>{row.message}</Text></View>)}{(state.data?.recentResults?.items.length??0)>5&&button(recentExpanded?'直近5件に戻す':'保存記録をもっと表示',()=>setRecentExpanded(!recentExpanded))}{state.data?.recentResults?.hasMore&&<Text style={s.small}>取得範囲内の直近の記録です。現在の全在庫は「業者間の在庫一覧」で確認できます。</Text>}</View>
    {button(state.loading?'読み込み中…':'最新情報を再読み込み',()=>{void controller.load();},busy||confirming||offline)}
    {state.loading&&<ActivityIndicator accessibilityLabel="業販一覧を読み込み中" color="#36746A"/>}
    {state.data&&<>

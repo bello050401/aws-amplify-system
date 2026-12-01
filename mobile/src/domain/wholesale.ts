@@ -1,6 +1,6 @@
 // Presentation state only. Eligibility, money and elapsed days come from BELLO.
 import {sortWholesaleRows,type WholesaleRow,type WholesaleData as SharedWholesaleData,type WholesaleSaveRequest,type WholesaleSaveResult,type WholesaleSort} from '../../../lib/listing/wholesale';
-import {restoreWholesaleData,wholesaleRecovery,wholesaleRecoveryStore} from '../../../lib/listing/wholesaleRecovery';
+import {restoreWholesaleData,wholesaleRecovery,wholesaleRecoveryStore,type WholesaleRecovery} from '../../../lib/listing/wholesaleRecovery';
 export type {WholesaleRow};
 export type WholesaleSortKey=WholesaleSort;
 export type WholesaleData=SharedWholesaleData & {imageHeaders?:Record<string,string>;authenticatedImageOrigin?:string};
@@ -10,11 +10,12 @@ export interface WholesalePorts {
   save(request:WholesaleSaveRequest):Promise<WholesaleSaveResult>;
   newMutationId():string;
   recovery?:(owner:string)=>Promise<ReturnType<typeof wholesaleRecoveryStore>>;
+  importSelection?:(recovery:WholesaleRecovery)=>Promise<unknown>;
 }
 export class WholesaleRejectedError extends Error {}
 export const MAX_WHOLESALE_SELECTION=100;
 export const sortWholesale=sortWholesaleRows;export function wholesaleAmount(value:number|null):string{return value===null?'未登録':`¥${value.toLocaleString('ja-JP')}`;}
-export interface WholesaleState { data:WholesaleData|null; quantities:Record<string,number>; selected:string[]; loading:boolean; saving:boolean; error:string; notice:string; outcomes:WholesaleOutcome[]; }
+export interface WholesaleState { data:WholesaleData|null; quantities:Record<string,number>; selected:string[]; loading:boolean; saving:boolean; error:string; notice:string; outcomes:WholesaleOutcome[]; previousSelection?:WholesaleRecovery; }
 export function canSelectWholesaleRow(row:WholesaleRow){return !row.ecQuantityPending&&Number.isSafeInteger(row.quantity)&&row.quantity!>0&&(!row.alreadyWholesale||row.quantity!>1);}
 export class WholesaleController {
   state:WholesaleState={data:null,quantities:{},selected:[],loading:false,saving:false,error:'',notice:'',outcomes:[]};
@@ -34,8 +35,9 @@ export class WholesaleController {
       const stored=data.recoveryOwner?await (await this.ports.recovery!(data.recoveryOwner)).read():null;
       if(stored)this.durable=true;
       const prior=stored??(this.pending?wholesaleRecovery(this.pending,this.state.data?.items??[],data.recoveryOwner??'',this.results):null);
-      if(prior){this.pending=prior.request;this.results=prior.results??[];const succeeded=new Set(this.results.filter(r=>r.status==='saved'||r.status==='already').map(r=>r.id));this.change({data:restoreWholesaleData(data,prior),selected:prior.request.items.filter(i=>!succeeded.has(i.id)).map(i=>i.id),quantities:Object.fromEntries(prior.request.items.map(i=>[i.id,i.quantity])),outcomes:this.results.map(r=>({id:r.id,success:r.status==='saved'||r.status==='already',unknown:r.status==='unknown',message:r.message??'同じ操作の結果を再確認してください。'})),notice:'前回の受付を保持しています。未確認の結果は同じ操作で再確認してください。'});}
+      if(prior){this.pending=prior.request;this.results=prior.results??[];const succeeded=new Set(this.results.filter(r=>r.status==='saved'||r.status==='already').map(r=>r.id));this.change({data:restoreWholesaleData(data,prior),previousSelection:prior,selected:prior.request.items.filter(i=>!succeeded.has(i.id)).map(i=>i.id),quantities:Object.fromEntries(prior.request.items.map(i=>[i.id,i.quantity])),outcomes:this.results.map(r=>({id:r.id,success:r.status==='saved'||r.status==='already',unknown:r.status==='unknown',message:r.message??'同じ操作の結果を再確認してください。'})),notice:'前回の受付を保持しています。未確認の結果は同じ操作で再確認してください。'});}
       else{const allowed=new Set(data.items.filter(canSelectWholesaleRow).map(i=>i.id));this.change({data,selected:this.state.selected.filter(id=>allowed.has(id))});}
+      if(prior&&this.ports.importSelection){try{await this.ports.importSelection(prior);}catch{this.change({notice:"前回の選択は端末に保持しています。サーバーへの記録は次回の読み込みで再確認します。"});}}
     }
     catch{this.change({error:'一覧を取得できませんでした。通信を確認して再読み込みしてください。'});}
     finally{this.change({loading:false});}
