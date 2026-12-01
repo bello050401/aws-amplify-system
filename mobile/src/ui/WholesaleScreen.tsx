@@ -4,7 +4,7 @@ import React,{useEffect,useMemo,useState} from 'react';
 import {ActivityIndicator,Image,Modal,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {WholesaleController,canSelectWholesaleRow,sortWholesale,wholesaleAmount,type WholesalePorts,type WholesaleSortKey} from '../domain/wholesale';
 
-const columns:Array<{key:WholesaleSortKey;label:string}>= [{key:'totalCost',label:'総原価'},{key:'sellingDays',label:'販売日数'},{key:'quantity',label:'在庫数'}];
+const columns:Array<{key:WholesaleSortKey;label:string}>= [{key:'totalCost',label:'1点あたりの原価'},{key:'sellingDays',label:'販売日数'},{key:'quantity',label:'在庫数'}];
 export function WholesaleScreen({ports,offline,onClose,controller:retained}:{ports:WholesalePorts;offline:boolean;onClose():void;controller?:WholesaleController}){
  const controller=useMemo(()=>retained??new WholesaleController(ports),[ports,retained]);
  const [state,setState]=useState(controller.state),[sort,setSort]=useState<{key:WholesaleSortKey;direction:'asc'|'desc'}>({key:'sellingDays',direction:'desc'}),[expanded,setExpanded]=useState<string[]>([]),[confirming,setConfirming]=useState(false);
@@ -18,7 +18,7 @@ export function WholesaleScreen({ports,offline,onClose,controller:retained}:{por
   <View style={s.header}>{button('ホームへ戻る',onClose,state.saving||controller.unknown||confirming)}<Text style={s.heading}>業販</Text></View>
   <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
    <Text style={s.description}>現在販売中のeコンビニ連携商品です。1回に100件まで選択できます。選択内容と仕入原価TOTALを最終確認してから確定します。</Text>
-   <Text style={s.small}>総原価は送料込みの1点原価×現在数量です。未登録は0円と区別して表示します。</Text>
+   <Text style={s.small}>原価は1点あたりの送料込み金額です。未登録は0円と区別して表示します。</Text>
    {offline&&<Text accessibilityRole="alert" style={s.error}>圏外です。最新確認と保存には通信が必要です。選択は保持しています。</Text>}
    {!!state.error&&<Text accessibilityRole="alert" style={s.error}>{state.error}</Text>}
    {!!state.notice&&<Text accessibilityRole="status" style={s.notice}>{state.notice}</Text>}
@@ -37,7 +37,7 @@ export function WholesaleScreen({ports,offline,onClose,controller:retained}:{por
       <View style={s.itemText}><Text numberOfLines={open?undefined:3} style={s.title}>{item.name}</Text><Text style={s.small}>{item.displayId}</Text><Pressable accessibilityRole="button" accessibilityLabel={`${item.name}の${open?'タイトルを閉じる':'全タイトルを表示'}`} onPress={()=>setExpanded(current=>open?current.filter(id=>id!==item.id):[...current,item.id])} style={s.expand}><Text style={s.link}>{open?'タイトルを閉じる':'全タイトルを表示'}</Text></Pressable></View>
      </View>
      {item.alreadyWholesale&&<Text style={s.registered}>{item.quantity!>1?"業者間に設定済みです。一部数量を分ける場合のみ選択できます（1〜"+(item.quantity!-1)+"点）。":"業者間に設定済みのため、再追加は不要です。"}</Text>}
-     <View style={s.metrics}>{columns.map(c=><View key={c.key} style={s.metric}><Text style={s.small}>{c.label}</Text><Text style={s.value}>{['purchaseAmount','shipping','totalCost'].includes(c.key)?wholesaleAmount(c.key==='totalCost'?wholesaleTotalCost(item):item[c.key]):item[c.key]===null?'未登録':`${item[c.key]}${c.key==='sellingDays'?'日':'点'}`}</Text></View>)}</View>
+     <View style={s.metrics}>{columns.map(c=><View key={c.key} style={s.metric}><Text style={s.small}>{c.label}</Text><Text style={s.value}>{['purchaseAmount','shipping','totalCost'].includes(c.key)?wholesaleAmount(item[c.key]):item[c.key]===null?'未登録':`${item[c.key]}${c.key==='sellingDays'?'日':'点'}`}</Text></View>)}</View>
      <Text style={s.label}>業者間数量（在庫 {item.quantity??'未登録'}点）</Text><TextInput accessibilityLabel={item.name+'の業者間数量'} keyboardType="number-pad" editable={!locked&&!!state.data?.canEdit&&canSelectWholesaleRow(item)} value={String(controller.quantity(item.id))} onChangeText={value=>controller.setQuantity(item.id,value===''?0:Number(value))} style={s.button}/>
      {item.ecQuantityPending&&<Text style={s.error}>{item.ecQuantityMessage??'EC数量反映は処理待ちです。再読込で結果を確認してください。'}</Text>}{item.alreadyWholesale&&<Text style={s.registered}>業者間 追加済み</Text>}
     </View>;})}

@@ -26,7 +26,7 @@ async function main(){
  assert.equal(wholesaleRow({...base,saleStartDate:'2099-01-01'},null,undefined)!.sellingDays,null);
  for(const change of [{quantity:0},{deletedAt:'date'},{isDeleted:true},{listingPartition:'MERGED'},{saleEndDate:'2026-11-01'}])assert.equal(wholesaleRow({...base,...change},null,undefined),null);
  console.log('PASS dates: registered start, missing date stays unknown; deleted/sold/merged/zero excluded');
- const rows=[row,{...row,id:'2',totalCost:2000},{...row,id:'3',totalCost:null}];
+ const rows=[{...row,quantity:33},{...row,id:'2',quantity:1,totalCost:2000},{...row,id:'3',totalCost:null}];
  assert.deepEqual(sortWholesaleRows(rows,'totalCost','asc').map(r=>r.id),['inventory-1','2','3']);
  assert.deepEqual(sortWholesaleRows(rows,'totalCost','desc').map(r=>r.id),['2','inventory-1','3']);
  const state=(active:boolean)=>({YAHOO:{state:active?'ACTIVE':'INACTIVE',listingId:'id',listingUrl:null},BASE:{state:'INACTIVE',listingId:null,listingUrl:null},MERCARI_SHOPS:{state:'INACTIVE',listingId:null,listingUrl:null}});
