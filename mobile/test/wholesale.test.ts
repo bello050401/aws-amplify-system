@@ -19,7 +19,7 @@ test('restart recovers same request even after every active listing disappeared'
 test('failed local durable write never sends business mutation',async()=>{
  let writes=0;const source={...data(1),recoveryOwner:'owner'};
  const c=new WholesaleController({...ports(source,async()=>{writes++;return {results:[]};}),recovery:async owner=>wholesaleRecoveryStore({getItem:()=>null,setItem:()=>{throw Error('disk full');},removeItem:()=>{}},owner)});
- await c.load();c.toggle('item-0');await c.save();assert.equal(writes,0);assert.match(c.state.error,/送信していません/);
+ await c.load();c.toggle('item-0');await c.save();assert.equal(writes,0);assert.match(c.state.error,/送信していません/);assert.equal(c.canLeave,false);
 });
 test('native authentication cookies never go to external catalogue image hosts',()=>{
  const headers={Cookie:'BELLO-session'};
@@ -51,7 +51,7 @@ test('mixed receipt keeps three successes deselected across reload/restart and u
  const disk=new Map<string,string>(),storage={getItem:(key:string)=>disk.get(key)??null,setItem:(key:string,value:string)=>{disk.set(key,value);},removeItem:(key:string)=>{disk.delete(key);}};
  const source={...data(6),recoveryOwner:'actor'},requests:WholesaleSaveRequest[]=[];let loads=0;
  const p:WholesalePorts={load:async()=>{loads++;return source;},newMutationId:()=> 'original-request',recovery:async owner=>wholesaleRecoveryStore(storage,owner),save:async request=>{requests.push(structuredClone(request));return {results:request.items.map((item,index)=>({id:item.id,status:requests.length===1?(index<3?'saved':index===5?'failed':'unknown'):'failed',message:index<3?'追加済み':'サーバーの再認証が必要です'}))};}};
- const first=new WholesaleController(p);await first.load();first.selectAll();await first.save();assert(first.unknown);assert.deepEqual(first.state.selected,['item-3','item-4','item-5']);assert.equal(first.state.outcomes.filter(r=>r.success).length,3);
+ const first=new WholesaleController(p);await first.load();first.selectAll();await first.save();assert(first.unknown);assert(first.canLeave);assert.deepEqual(first.state.selected,['item-3','item-4','item-5']);assert.equal(first.state.outcomes.filter(r=>r.success).length,3);
  await first.load();assert.equal(loads,2);assert.equal(requests.length,1);assert.deepEqual(first.state.selected,['item-3','item-4','item-5']);assert(first.state.data!.items[0].alreadyWholesale);
  const resumed=new WholesaleController(p);source.items=[];await resumed.load();assert(resumed.unknown);assert.deepEqual(resumed.state.selected,['item-3','item-4','item-5']);assert.equal(resumed.state.outcomes.filter(r=>r.success).length,3);
  resumed.clear();assert.equal(resumed.state.selected.length,3);await resumed.save();assert.deepEqual(requests[0],requests[1]);assert.equal(resumed.unknown,false);assert.deepEqual(resumed.state.selected,['item-3','item-4','item-5']);assert.equal(resumed.state.outcomes.filter(r=>r.success).length,3);assert.equal(disk.size,0);resumed.clear();assert.equal(resumed.state.selected.length,0);

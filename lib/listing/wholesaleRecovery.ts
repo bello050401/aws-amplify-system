@@ -46,7 +46,7 @@ export function wholesaleRecoveryStore(storage:WholesaleRecoveryStorage,owner:st
       if(prior&&JSON.stringify(prior.request)!==JSON.stringify(value.request))throw Error('この端末に別の受付があります。先に結果を確認してください。');
       await storage.setItem(key,JSON.stringify(value));
       const saved=parseWholesaleRecovery(await storage.getItem(key),owner);
-      if(!saved||JSON.stringify(saved.request)!==JSON.stringify(value.request))throw Error('受付内容を端末に保存できませんでした。');
+      if(!saved||JSON.stringify(saved)!==JSON.stringify(value))throw Error('受付内容を端末に保存できませんでした。');
     },
     clear:async(mutationId:string)=>{
       const prior=parseWholesaleRecovery(await storage.getItem(key),owner);
