@@ -17,3 +17,9 @@ test('fixed public GET sends no session and refuses redirects, blocks and change
  assert.equal((await readPublicMarkdownPrice(id,url,(async()=>new Response(html(product()),{headers:{'content-type':'application/json'}})) as typeof fetch)).price,null);
  assert.equal((await readPublicMarkdownPrice(id,url,(async()=>{throw Error('blocked');}) as typeof fetch)).price,null);
 });
+
+
+test('429 preserves Retry-After and stops rather than retrying the public endpoint',async()=>{
+ let calls=0;const result=await readPublicMarkdownPrice(id,url,(async()=>{calls++;return new Response('',{status:429,headers:{'retry-after':'120'}});}) as typeof fetch);
+ assert.equal(calls,1);assert.equal(result.price,null);assert.equal(result.stopBatch,true);assert.equal(result.retryAfterSeconds,120);
+});

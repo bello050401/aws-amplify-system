@@ -29,3 +29,8 @@ export function toggleMarkdownSelection(selected: ReadonlySet<string>, id: strin
   else if (next.size < limit) next.add(id);
   return next;
 }
+
+/** Read only the explicit selection, serially; a rate-limit response ends this batch. */
+export async function readSelectedMarkdownPublicPrices<T,R extends {stopBatch?:boolean}>(rows:readonly T[],read:(row:T)=>Promise<R>,onResult:(row:T,result:R)=>void,wait:()=>Promise<void>=()=>new Promise(resolve=>setTimeout(resolve,1000))):Promise<R|undefined>{
+ for(const [index,row] of rows.entries()){if(index)await wait();const result=await read(row);onResult(row,result);if(result.stopBatch)return result;}
+}

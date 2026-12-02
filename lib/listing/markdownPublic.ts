@@ -1,6 +1,6 @@
 import {parse} from 'parse5';
 import {mercariPublicListingUrl} from './markdown';
-export type PublicMarkdownPrice={price:number|null;checkedAt:string;reason?:string};
+export type PublicMarkdownPrice={price:number|null;checkedAt:string;reason?:string;stopBatch?:boolean;retryAfterSeconds?:number};
 const unknown=():PublicMarkdownPrice=>({price:null,checkedAt:new Date().toISOString(),reason:'公開ページの現在価格を確認できません。商品ページを確認してください。'});
 /** Public HTML evidence is a trial input only, never an authenticated write observation. */
 export function parsePublicMarkdownPrice(html:string,listingId:string):number|null{
@@ -25,6 +25,7 @@ export function parsePublicMarkdownPrice(html:string,listingId:string):number|nu
 export async function readPublicMarkdownPrice(listingId:string,url:string,transport:typeof fetch=fetch):Promise<PublicMarkdownPrice>{
  const safe=mercariPublicListingUrl(listingId,url);if(!safe)return unknown();
  try{const response=await transport(safe,{method:'GET',redirect:'manual',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(10000),headers:{Accept:'text/html'}});
+  if(response.status===429){const header=response.headers.get('retry-after'),seconds=header&&/^\d+$/.test(header)?Number(header):header?Math.ceil((Date.parse(header)-Date.now())/1000):NaN;return {...unknown(),stopBatch:true,...(Number.isFinite(seconds)&&seconds>=0?{retryAfterSeconds:Math.min(seconds,86400)}:{}),reason:'公開ページの利用制限を確認しました。選択商品の確認を中止しました。時間をおいてから再確認してください。'};}
   if(!response.ok||response.status!==200||response.url&&response.url!==safe||!/^text\/html(?:;|$)/i.test(response.headers.get('content-type')??'')||Number(response.headers.get('content-length')??0)>1000000)return unknown();
   const reader=response.body?.getReader();if(!reader)return unknown();const chunks:Uint8Array[]=[];let size=0;
   try{while(true){const next=await reader.read();if(next.done)break;size+=next.value.byteLength;if(size>1000000){await reader.cancel();return unknown();}chunks.push(next.value);}}finally{reader.releaseLock();}
