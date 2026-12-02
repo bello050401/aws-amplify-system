@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {generateKeyPairSync,sign} from 'node:crypto';
 import {GetCommand,PutCommand,UpdateCommand,type DynamoDBDocumentClient} from '@aws-sdk/lib-dynamodb';
-import {gmailPushVerifier,verifyGmailPushToken,parseGmailPush,gmailPushImported} from '../lib/saleCandidates/gmailPush';
+import {gmailPushVerifier,verifyGmailPushToken,parseGmailPush,gmailPushImported,gmailPushRejectionReason} from '../lib/saleCandidates/gmailPush';
 import {importPurchases} from '../lib/saleCandidates/importer';
 import {PURCHASE_QUERY_VERSION,type PurchaseMail} from '../lib/saleCandidates/mailParser';
 import {renewGmailWatch} from '../lib/saleCandidates/gmailWatch';
@@ -21,10 +21,20 @@ test('push envelope rejects wrong mailbox/subscription and only acknowledges com
  const envelope=(value:unknown)=>({subscription:config.subscription,message:{messageId:'1',data:Buffer.from(JSON.stringify(value)).toString('base64')}});
  assert.equal(parseGmailPush(envelope({emailAddress:config.mailbox,historyId:'123'}),config).historyId,'123');
  const urlEnvelope=envelope({emailAddress:config.mailbox,historyId:'123'});urlEnvelope.message.data=Buffer.from(JSON.stringify({emailAddress:config.mailbox,historyId:'123',extra:'\uffff'})).toString('base64url');assert.match(urlEnvelope.message.data,/[-_]/);assert.equal(parseGmailPush(urlEnvelope,config).historyId,'123');
- for(const value of [{emailAddress:'other',historyId:'123'},{emailAddress:config.mailbox,historyId:123},{emailAddress:config.mailbox,historyId:'1'.repeat(33)}])assert.throws(()=>parseGmailPush(envelope(value),config));
+ for(const value of [{emailAddress:'other',historyId:'123'},{emailAddress:config.mailbox,historyId:'1'.repeat(33)}])assert.throws(()=>parseGmailPush(envelope(value),config));
  assert.throws(()=>parseGmailPush({...envelope({}),subscription:'other'},config));
  assert.equal(gmailPushImported({ok:true,complete:true}),true);
  for(const value of [{ok:false},{ok:true,busy:true},{ok:true,skipped:true},{ok:true,complete:false},{ok:true,complete:true,base:{ok:true,more:true}},{ok:true,complete:true,base:{ok:false}}])assert.equal(gmailPushImported(value),false);
+});
+test('actual numeric Gmail history IDs canonicalize safely; strings retain exact precision and malformed envelopes have fixed reasons',()=>{
+ const envelope=(historyId:unknown)=>({subscription:config.subscription,message:{messageId:'live-style',data:Buffer.from(JSON.stringify({emailAddress:config.mailbox,historyId})).toString('base64')}});
+ for(const id of [123,Number.MAX_SAFE_INTEGER])assert.equal(parseGmailPush(envelope(id),config).historyId,String(id));
+ for(const id of ['123','9007199254740993','1'.repeat(32)])assert.equal(parseGmailPush(envelope(id),config).historyId,id);
+ assert.equal(parseGmailPush(envelope('000123'),config).historyId,'123');
+ for(const id of [0,-1,1.5,Number.MAX_SAFE_INTEGER+1,null,{},[],true,'0','-1','1.5','1e3'])assert.throws(()=>parseGmailPush(envelope(id),config),/PUSH_HISTORY_ID/);
+ const legacy=envelope(123) as any;legacy.message.message_id=legacy.message.messageId;delete legacy.message.messageId;assert.equal(parseGmailPush(legacy,config).historyId,'123');legacy.message.messageId='conflict';assert.throws(()=>parseGmailPush(legacy,config),/PUSH_MESSAGE_ID/);
+ for(const data of ['a','%%%%','a'.repeat(4097),'e30=private','Zh=='])assert.throws(()=>parseGmailPush({...envelope(123),message:{messageId:'x',data}},config),/PUSH_DATA_ENCODING/);
+ assert.equal(gmailPushRejectionReason(Error('PUSH_HISTORY_ID')),'PUSH_HISTORY_ID');assert.equal(gmailPushRejectionReason(Error('PRIVATE payload bearer secret')),'PUSH_FORMAT');assert.equal(gmailPushRejectionReason('PRIVATE mailbox'),'PUSH_FORMAT');
 });
 function memory(){const rows=new Map<string,any>(),calls:any[]=[];const db={send:async(command:any)=>{const i=command.input,key=i.Key?.id||i.Item?.id,v=i.ExpressionAttributeValues||{};calls.push(command);if(command instanceof GetCommand)return {Item:structuredClone(rows.get(key))};if(command instanceof PutCommand){rows.set(key,structuredClone(i.Item));return {};}
  if(command instanceof UpdateCommand){const old=rows.get(key)||{};if(i.ConditionExpression?.includes('attribute_not_exists(expiresAt)')&&old.expiresAt>=v[':now'])throw Object.assign(Error(),{name:'ConditionalCheckFailedException'});if(i.ConditionExpression?.includes('acknowledgedHistory')&&old.acknowledgedHistory>=v[':history'])throw Object.assign(Error(),{name:'ConditionalCheckFailedException'});if(i.ConditionExpression?.includes('renewAfter')&&(old.leaseUntil>=v[':now']||old.renewAfter>=v[':now']))throw Object.assign(Error(),{name:'ConditionalCheckFailedException'});if(i.ConditionExpression==='ownerId=:owner'&&old.ownerId!==v[':owner'])throw Error('OWNER');let row={...old};for(const [field,param] of i.UpdateExpression.slice(4).split(',').map((s:string)=>s.trim().split('=')))row[field]=v[param];rows.set(key,row);return {};}
