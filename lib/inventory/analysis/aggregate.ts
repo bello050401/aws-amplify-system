@@ -1,7 +1,7 @@
 import { buildInventoryValue, selectInventoryValueRow } from '../inventoryValue';
 import { withCurrentHoldingCounts } from './holdings';
 import { categoryFromTitle, TITLE_CATEGORIES, TITLE_CATEGORY_VERSION } from './categoryFromTitle';
-import { fields, hasEvidence, imageReference, importedLot, integer, nonnegative, positive, productCategories, quantityBand, quantityClass, readSources, sourceKey, text } from './normalize';
+import { fields, hasEvidence, imageReference, importedLot, manualAcquisitionLot, integer, nonnegative, positive, productCategories, quantityBand, quantityClass, readSources, sourceKey, text } from './normalize';
 import { jstDay, recordedDay, rollingPeriod, shiftDay, sourceDay } from './period';
 import { normalizedCapturedSalesRecords } from './salesProjection';
 import { inventorySku } from './skus';
@@ -95,7 +95,6 @@ export function buildAnalysis(
   const today = jstDay(asOf);
   if (!text(generation)) throw new Error('INVALID_ANALYSIS_GENERATION');
   const coverageStart = today < SALES_START ? shiftDay(today, -89) : SALES_START;
-  const acquisitionPeriod = rollingPeriod(asOf, 30);
   const referencePeriod = rollingPeriod(asOf, 90);
   const inventoryValue = buildInventoryValue(rows, workflowCategories, asOf);
   const masters = new Map(workflowCategories.map(category => [category.id, category.name]));
@@ -108,7 +107,9 @@ export function buildAnalysis(
   const lotByRoot = new Map<string, string>();
   for (const row of rows) {
     if (row.deletedAt || sources.roots.get(row.id) !== row.id) continue;
-    const imported = importedLot(row, sources.custom.get(row.id)!, asOf);
+    const manualAssignment = metadata.inventory.get(row.id);
+    const imported = importedLot(row, sources.custom.get(row.id)!, asOf) ??
+      (manualAssignment?.lotState === 'confirmed' && manualAssignment.lotId ? null : manualAcquisitionLot(row, sources.custom.get(row.id)!, asOf));
     const nonMerchandise = selectInventoryValueRow(row, masters).labels.includes('事務所備品');
     const lot = imported && { ...imported, merchandise: !nonMerchandise };
     if (!lot) continue;
@@ -230,7 +231,7 @@ export function buildAnalysis(
       amountBasis: '金額は円表示。在庫は登録購入単価、売上は確定販売総額、仕入れ・小売原価は確認済み金額で集計。',
       metadataVersions: Object.fromEntries(metadata.versions),
       coverageStart, coverageEnd: today, accuracy: 'captured-current-source',
-      sourceRecordCount: rows.length, unlocatedAcquisitionRecords: 0, unlocatedSalesRecords: 0, inventorySkuVersion: 1, wholesaleVersion: 1,
+      sourceRecordCount: rows.length, unlocatedAcquisitionRecords: 0, unlocatedSalesRecords: 0, inventorySkuVersion: 1, wholesaleVersion: 1, acquisitionDailyVersion: 1,
     },
     inventoryValue,
     categories: taxonomy.categories,
@@ -329,7 +330,7 @@ export function buildAnalysis(
   result.metadata.unlocatedAcquisitionRecords = unlocatedRoots.size;
 
   for (const { lot, date } of lotCandidates.values()) {
-    if (!lot.merchandise || date < acquisitionPeriod.start) continue;
+    if (!lot.merchandise || date < coverageStart) continue;
     const origin = lot.operation === 'acquisition' ? { lot, date } : acquisitionOrigin(lot.originalLotId);
     if (!origin || origin.date > date || !origin.lot.merchandise) {
       result.metadata.unlocatedAcquisitionRecords++;

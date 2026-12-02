@@ -14,6 +14,8 @@ import { isInventoryItem } from "../domain/snapshot";
 import { isInventoryGallery, type InventoryGallery, type InventoryItem, type InventoryOptions, type InventoryThumbnail, type PendingPhoto, type UploadedPhoto } from "../domain/inventory";
 import { isMobileFeatures, type MobileFeatures } from "../domain/access";
 import type {SalesResponse} from "../ui/SalesScreen";
+import type {MonthlyGoalsPorts} from '../ui/MonthlySalesGoals';
+import {validGoals,validGoalMonth} from '../../../lib/inventory/monthlyGoals';
 import type {AnalysisPorts,AnalysisResult,AnalysisTransport,DetailResult} from '../../../lib/inventory/analysisUi/model';
 import { InventoryWriteError, type SaveRequest } from "../domain/editor";
 import { InventoryReadError } from "../domain/readError";
@@ -404,6 +406,26 @@ export async function readSales(year:number,month:number,items=false):Promise<Sa
   if(value.owner!==session.owner)throw new Error("売上を取得できませんでした。");
   return value;
 }
+export const monthlyGoalsPorts: MonthlyGoalsPorts = {
+  async load(month) {
+    const session=await authenticatedSession();
+    const value=await jsonRequest('/api/mobile/sales/goals?month='+encodeURIComponent(month),session.cookie,true) as Awaited<ReturnType<MonthlyGoalsPorts['load']>>&{owner:string};
+    if(value.owner!==session.owner||value.month!==month||!validGoalMonth(value.month)||!Number.isSafeInteger(value.revision)||value.revision<0||typeof value.canManage!=='boolean'||(value.goals!==null&&!validGoals(value.goals)))throw Error('目標を確認できませんでした。');
+    return value;
+  },
+  async save(month,expectedRevision,goals) {
+    if(!mobileWritesEnabled())throw Error('この環境では保存できません。');
+    const session=await authenticatedSession(),controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),20000);
+    try {
+      const response=await monitoredFetch(API_ORIGIN+'/api/mobile/sales/goals',{method:'PUT',credentials:'same-origin',redirect:'error',signal:controller.signal,
+        headers:{'Content-Type':'application/json','X-Bello-Mobile':'1',...(session.cookie?{Cookie:session.cookie}:{})},body:JSON.stringify({month,expectedRevision,goals})});
+      const value=await response.json();
+      if(!response.ok)throw Error(value.error||'保存結果を確認できません。再読込してください。');
+      if(value.owner!==session.owner||value.month!==month||value.revision!==expectedRevision+1||!validGoals(value.goals))throw Error('保存結果を確認できません。再読込してください。');
+      return value;
+    }finally{clearTimeout(timeout);}
+  },
+};
 async function readAnalysis<T>(input:AnalysisTransport):Promise<T> {
   const session = await authenticatedSession();
   const controller = new AbortController();

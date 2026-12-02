@@ -84,7 +84,7 @@ export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay()
         <Text style={s.total}>{formatMetric(total,'skus')}</Text>
         <Text style={s.note}>{formatJstDateTime(metadata.asOf)} JST 時点</Text>
       </View>}
-      {!inventory && <View style={[s.card,s.summary]}>
+      {!inventory && target !== 'sales' && <View style={[s.card,s.summary]}>
         <Text accessibilityRole="header" style={s.heading}>{label}</Text>
         <Text style={s.total}>{unknown ? '—' : formatMetric(summary.amount,'amount')}</Text>
         {target === 'acquisitions' && <>
@@ -98,7 +98,7 @@ export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay()
         {gross && <Text style={s.note}>円グラフは返品前の構成です。返品・取消 {formatMetric(returned,selected)} · 差引 {formatMetric(net,selected)}</Text>}
         {isReference && <Text style={s.note}>確認済みの小売実績の参考配分。販路未確認 {data.referenceExclusions.unknownChannel}件 · 原価未確認 {data.referenceExclusions.unknownCost}件 · 取得元未確認 {data.referenceExclusions.unverifiedOrigin}件 · その他の対象外 {data.referenceExclusions.excluded}件（対象外の売上 {formatMetric(data.referenceExclusions.salesAmount,'amount')}）</Text>}
       </View>}
-      {!inventory && !isReference && button(detailed ? '単品・複数に戻す' : '数量帯を詳しく',()=>change({detailed:{...state.detailed,[key]:!detailed}}),detailed)}
+      {!inventory && target !== 'sales' && !isReference && button(detailed ? '単品・複数に戻す' : '数量帯を詳しく',()=>change({detailed:{...state.detailed,[key]:!detailed}}),detailed)}
       {chartContent(target,selected,detailed).filter(chart=>!onlyDimension || chart.dimension===onlyDimension).map(({title,dimension})=><NativeDonut
         comparison={comparing} key={metadata.generation+':'+target+':'+selected+':'+dimension} title={title} target={target} metric={selected} dimension={dimension}
         note={dimension === 'skuHoldingCount' ? skuHoldingNote : inventory ? '商品名による分類を含みます。' : undefined}

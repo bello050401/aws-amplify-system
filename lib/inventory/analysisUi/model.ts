@@ -352,10 +352,7 @@ export function holdingBasisLabel(basis:Fact['holdingBasis']) {
 }
 
 export function chartContent(target:Target,metric:Metric,bands:boolean):{title:string; dimension:Dimension}[] {
-  if (target === 'sales') return [
-    {title:'カテゴリー別の売上',dimension:'category'},
-    {title:'単品仕入れと複数仕入れの売上',dimension:bands ? 'lotBand' : 'lot'},
-  ];
+  if (target === 'sales') return [];
   if (target === 'acquisitions') return [
     {title:'カテゴリー別の'+metricLabel(target,metric),dimension:'category'},
     {title:'単品と複数の仕入ロット配分',dimension:bands ? 'lotBand' : 'lot'},

@@ -1,10 +1,10 @@
-import {DocumentEntry} from "./DocumentEntry";
-import {PurchaseEntry} from "./PurchaseEntry";
+import {MonthlySalesGoals,type MonthlyGoalsPorts} from './MonthlySalesGoals';
 import React,{useEffect,useRef,useState} from "react";
 import {ActivityIndicator,Modal,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type {SalesSummaryView} from "../../../lib/inventory/salesViewTypes";
 import {calculateItemGrossProfit,nowInJst,shiftYearMonth,formatJstDateTime,type SalesTargetItem} from "../../../lib/inventory/sales";
+import {DailyPurchaseCosts} from "./DailyPurchaseCosts";
 import {SalesTrendChart} from "./SalesTrendChart";
 import {colors} from "./theme";
 import {InventoryValueScreen} from './InventoryValueScreen';
@@ -17,6 +17,7 @@ interface SalesProps {
   load:(year:number,month:number,items?:boolean)=>Promise<SalesResponse>;
   loadInventoryValue?:(month?:string)=>Promise<InventoryValueView>;
   analysis?:NativeAnalysisProps['ports'];
+  monthlyGoals?:MonthlyGoalsPorts;
   analysisState:AnalysisState;
   today?:string;
   onAnalysisChange:(change:Partial<AnalysisState>)=>void;
@@ -55,8 +56,7 @@ export function SalesScreen(props:SalesProps) {
         : <ScrollView contentContainerStyle={s.body}>{renderAnalysis()}</ScrollView>}
   </View>;
 }
-function SalesSummaryScreen({load,offline,onOpen,canIssueDocuments=false,legacyMonth:month,onLegacyMonthChange:setMonth,renderSaleOperation,analysis,analysisState,onAnalysisChange,today:analysisToday}:SalesProps){
-  const [document,setDocument]=useState<"invoice"|"purchases"|null>(null);
+function SalesSummaryScreen({monthlyGoals,load,offline,onOpen,canIssueDocuments=false,legacyMonth:month,onLegacyMonthChange:setMonth,renderSaleOperation,analysis,analysisState,onAnalysisChange,today:analysisToday}:SalesProps){
   const today=nowInJst(new Date());
   const [data,setData]=useState<SalesResponse|null>(null);const [error,setError]=useState("");const [busy,setBusy]=useState(false);
   const version=useRef(0);
@@ -70,9 +70,6 @@ function SalesSummaryScreen({load,offline,onOpen,canIssueDocuments=false,legacyM
   const totals=view?.totals;const change=(delta:number)=>setMonth(shiftYearMonth(month.year,month.month,delta));
   const button=(label:string,action:()=>void,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled} onPress={action} style={[s.button,disabled&&{opacity:.4}]}><Text style={s.link}>{label}</Text></Pressable>;
   const tile=(label:string,value:string)=><View style={s.tile} key={label}><Text style={s.tileLabel}>{label}</Text><Text style={s.amount}>{value}</Text></View>;
-  if(document && canIssueDocuments && renderSaleOperation) return <>{renderSaleOperation(document,()=>setDocument(null))}</>;
-  if(document==='purchases'&&canIssueDocuments)return <PurchaseEntry onClose={()=>setDocument(null)} onOpen={onOpen}/>;
-  if(document==='invoice'&&canIssueDocuments)return <DocumentEntry onClose={()=>setDocument(null)}/>;
   return <View style={s.screen}>
     <View style={s.controls}>
       <View style={s.row}>
@@ -94,7 +91,8 @@ function SalesSummaryScreen({load,offline,onOpen,canIssueDocuments=false,legacyM
         <View style={s.chart}><Text style={s.heading}>直近12ヶ月の推移</Text><SalesTrendChart key={month.year+"-"+month.month} points={view.trend}/></View>
         {analysisState.tab==='sales' && <NativeAnalysis state={{...analysisState,preset:'month',saleMonth:month.year+'-'+String(month.month).padStart(2,'0')}} change={onAnalysisChange} ports={analysis} offline={offline} onOpen={onOpen} today={analysisToday} salesGeneration={view.aggregateGeneration}/>}
       </>}
-      {canIssueDocuments&&<View style={s.section}><Text style={s.heading}>販売後の処理</Text>{button("売却管理",()=>setDocument("purchases"),offline)}{button("請求書発行",()=>setDocument("invoice"),offline)}</View>}
+      {monthlyGoals&&<MonthlySalesGoals month={month.year+'-'+String(month.month).padStart(2,'0')} offline={offline} ports={monthlyGoals}/>}
+      <DailyPurchaseCosts month={month.year+'-'+String(month.month).padStart(2,'0')} load={analysis?.load} offline={offline}/>
     </ScrollView>
     <Modal visible={picker} transparent animationType="slide" onRequestClose={()=>setPicker(false)}>
       <View style={s.shade}><Pressable accessibilityRole="button" accessibilityLabel="年月選択を閉じる" style={StyleSheet.absoluteFill} onPress={()=>setPicker(false)}/>

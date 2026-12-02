@@ -188,3 +188,15 @@ export function importedLot(row: AnalysisSource, custom: Fields, asOf: string): 
   };
 }
 
+
+/** Manual purchase facts require the original acquired quantity, never remaining stock. */
+export function manualAcquisitionLot(row:AnalysisSource,custom:Fields,asOf:string):AcquisitionLot|null {
+  if (['__restageImport','__yahooPurchaseImport','__trefacImport'].some(key=>Object.hasOwn(custom,key)) || row.transactionType?.trim()!=='買受') return null;
+  const date=sourceDay(row.transactionDate,asOf);
+  if (!date) return null;
+  const source=row.sourceSystem?.trim() && row.sourceInventoryId?.trim() ? row.sourceSystem.trim() : 'BELLO_MANUAL';
+  const sourceRecordId=source==='BELLO_MANUAL' ? row.id : row.sourceInventoryId!.trim();
+  const quantity=positive(row.purchaseQuantity),unit=nonnegative(row.purchasePrice);
+  const costTotal=quantity!==null&&unit!==null ? nonnegative(quantity*unit) : null;
+  return {type:'lot',id:sourceKey(source,sourceRecordId),source,sourceRecordId,state:'confirmed',date,quantity,costTotal,categoryId:null,kindId:null,merchandise:true,operation:'acquisition',originalLotId:null};
+}

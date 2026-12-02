@@ -3,7 +3,7 @@ import {wholesalePorts} from '../runtime/service';
 import {WholesaleRejectedError} from '../domain/wholesale';
 import {partnerCatalogPorts} from '../runtime/service';
 import {ListPreferences} from '../domain/listPreferences';
-import {readInventoryValue,readInventoryAnalysis,inventoryQuantityPlanning} from '../runtime/service';
+import {readInventoryValue,readInventoryAnalysis,inventoryQuantityPlanning,monthlyGoalsPorts} from '../runtime/service';
 import { settingsPath } from "../../../lib/inventory/quantityPlanning/presentation";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -118,6 +118,7 @@ export function LiveApp() {
     };
     return {
     snapshot,searchCatalogStore,listPhotoCache,
+    openSaleOperation:async operation=>{await Linking.openURL(API_ORIGIN+(operation==='purchases'?'/inventory/sale-candidates':'/inventory/documents'));},
     openEcListings:async page=>{await Linking.openURL(API_ORIGIN+'/inventory/listings'+(page==='markdown'?'/markdown':''));},
     markdown:{...markdownPorts,newMutationId:()=>Crypto.randomUUID(),load:async()=>{try{return await markdownPorts.load();}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}},queue:async request=>{try{return await markdownPorts.queue(request);}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}},jobs:async()=>{try{return await markdownPorts.jobs();}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}},status:async id=>{try{return await markdownPorts.status(id);}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}}},
     wholesale:{...wholesalePorts,newMutationId:()=>Crypto.randomUUID(),load:async()=>{try{return await wholesalePorts.load();}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}},save:async request=>{try{return await wholesalePorts.save(request);}catch(error){if(error instanceof StaffSessionError){await revoke(error.message);throw new WholesaleRejectedError(error.message);}throw error;}}},
@@ -177,6 +178,7 @@ export function LiveApp() {
     loadCategories: readFilterCategories,
     uploadPhoto: uploadInventoryPhoto,
     loadSales: readSales,
+    monthlyGoals: monthlyGoalsPorts,
     loadInventoryValue: readInventoryValue,
     analysis: readInventoryAnalysis,
     quantityPlanning: {

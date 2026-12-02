@@ -35,7 +35,7 @@ export interface AcquisitionLot {
 export type Metadata = Taxonomy | ProductKind | InventoryMetadata | AcquisitionLot;
 export interface MetadataRow { id:string; revision:number; value:Metadata }
 export interface AnalysisSource extends ValueSource {
-  name?:string|null; sku?:string|null; transactionDate?:string|null;
+  name?:string|null; sku?:string|null; transactionDate?:string|null; transactionType?:string|null; purchaseQuantity?:number|null;
   salePrice?:number|null; saleCommission?:number|null; sourceSystem?:string|null; sourceInventoryId?:string|null;
   customFields?:unknown; images?:unknown; market?:string|null;
 }
@@ -82,6 +82,7 @@ export interface AnalysisMetadata {
   sourceRecordCount:number; unlocatedAcquisitionRecords:number; unlocatedSalesRecords?:number;
   inventorySkuVersion?:1;
   wholesaleVersion?:1;
+  acquisitionDailyVersion?:1;
   /** Read-time inventory availability; never changes the stored captured generation. */
   inventoryHistoryAvailableDays?:string[];
 }
@@ -97,6 +98,7 @@ export interface AnalysisResponse {
   status:'ok'; metadata:AnalysisMetadata; target:Target; period:Period|null;
   summary:Summary; inventoryValue:InventoryValue; referenceExclusions:AnalysisBuild['referenceExclusions'];
   wholesale?:WholesaleSummary;
+  acquisitionDaily?:AcquisitionDailySummary;
 }
 export interface WholesalePoint {date:string; sales:number|null; cost:number|null}
 export interface WholesaleSummary {
@@ -120,3 +122,6 @@ export type DetailResult =
 
 
 
+
+export interface AcquisitionDailyPoint { date:string; amount:number; gross:number; returns:number; quantity:number; lots:number; records:number; unknownAmount:number; unknownQuantity:number }
+export interface AcquisitionDailySummary { points:AcquisitionDailyPoint[]; unlocatedRecords:number }

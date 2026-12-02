@@ -198,7 +198,7 @@ export function AnalysisResultView({data,retry,request,metric,detailed,toggleBan
       <strong>{formatMetric(chartTotal,'skus')}</strong>
       <p className="analysis-note">{formatJstDateTime(metadata.asOf)} JST 時点</p>
     </div>}
-    {!inventory && <div className="analysis-summary">
+    {!inventory && target !== 'sales' && <div className="analysis-summary">
       <h2>{prefix}</h2>
       {showSummaryTotal && <div className="analysis-totals">{totals.map(total=><div key={total.label}><span>{total.label}</span><strong>{total.value}</strong></div>)}</div>}
       {period && <p>{period.start.replaceAll('-','/')} ～ {period.end.replaceAll('-','/')}{period.partial ? '（途中）' : ''}</p>}
@@ -209,7 +209,7 @@ export function AnalysisResultView({data,retry,request,metric,detailed,toggleBan
       {gross && <p>円グラフは返品前の構成です。返品・取消 {formatMetric(returned,metric)} · 差引 {formatMetric(net,metric)}</p>}
       {target === 'retailReference' && <p>確認済みの小売実績の参考配分。販路未確認 {data.referenceExclusions.unknownChannel}件 · 原価未確認 {data.referenceExclusions.unknownCost}件 · 取得元未確認 {data.referenceExclusions.unverifiedOrigin}件 · その他の対象外 {data.referenceExclusions.excluded}件（対象外の売上 {formatMetric(data.referenceExclusions.salesAmount,'amount')}）</p>}
     </div>}
-    {!inventory && toggleBands && <button type="button" className="analysis-button" aria-pressed={detailed} onClick={toggleBands}>{detailed ? '単品・複数に戻す' : '数量帯を詳しく'}</button>}
+    {!inventory && target !== 'sales' && toggleBands && <button type="button" className="analysis-button" aria-pressed={detailed} onClick={toggleBands}>{detailed ? '単品・複数に戻す' : '数量帯を詳しく'}</button>}
     <div className="analysis-charts">
       {chartContent(target,metric,detailed).filter(chart=>!onlyDimension || chart.dimension===onlyDimension).map(({title,dimension})=><AnalysisDonut key={metadata.generation+':'+target+':'+metric+':'+dimension}
         title={title} target={target} metric={metric} dimension={dimension} comparison={comparison} buckets={counterpart?.status==='ok' ? comparisonBuckets(summary.dimensions[dimension] ?? [],counterpart.summary.dimensions[dimension] ?? [],dimension,historical ? counterpart.summary.dimensions[dimension] ?? [] : summary.dimensions[dimension] ?? []) : summary.dimensions[dimension] ?? []}

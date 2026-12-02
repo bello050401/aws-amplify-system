@@ -36,14 +36,16 @@ test('native components preserve analysis state after opening a product',async (
   await expect(currentMonth).toBeVisible();
   await page.getByRole('button',{name:'前月',exact:true}).click();
   await expect(page.getByRole('button',{name:'2026年10月を選択',exact:true})).toBeVisible();
-  await expect(page.getByRole('button',{name:'売却管理',exact:true})).toBeVisible();
-  await expect(page.getByRole('button',{name:'請求書発行',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'売却管理',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'請求書発行',exact:true})).toHaveCount(0);
+  await page.getByRole('tab',{name:'ホーム',exact:true}).click();
   await page.getByRole('button',{name:'売却管理',exact:true}).click();
   await expect(page.getByRole('heading',{name:'売却管理（操作確認用）'})).toBeVisible();
   await page.getByRole('button',{name:'戻る',exact:true}).click();
   await page.getByRole('button',{name:'請求書発行',exact:true}).click();
   await expect(page.getByRole('heading',{name:'請求書発行（操作確認用）'})).toBeVisible();
   await page.getByRole('button',{name:'戻る',exact:true}).click();
+  await bottomSales.click();
   await page.getByRole('tab',{name:'SKU内訳',exact:true}).click();
   await page.getByRole('button',{name:/8点保有.*1 SKU/}).click();
   await expect(page.getByText('管理SKU SKU-BENCH',{exact:true})).toBeVisible();
@@ -73,3 +75,19 @@ test('native components preserve analysis state after opening a product',async (
 });
 
 
+test('native daily wholesale bars expose zero versus unknown amounts',async({page})=>{
+ const origin=process.env.BELLO_NATIVE_PREVIEW_URL;test.skip(!origin,'Provide Expo Metro fixture origin');
+ const target=new URL(origin!);target.searchParams.set('wholesale-bars','1');
+ await page.setViewportSize({width:390,height:820});
+ await page.route('**/*',async route=>{
+  const url=new URL(route.request().url());if(url.origin!==target.origin)return route.abort();
+  if(url.pathname.startsWith('/api/'))return route.abort();
+  if(url.pathname!=='/'||route.request().resourceType()!=='document')return route.continue();
+  const response=await route.fetch();const body=(await response.text()).replace(/<script src="[^"]+\.bundle\?[^"]+" defer><\/script>/,'<script src="/analysis-preview.bundle?platform=web&dev=true&hot=false&lazy=false" defer></script>');return route.fulfill({response,body});
+ });
+ await page.goto(target.href);await page.getByRole('tab',{name:'売上',exact:true}).click();
+ await expect(page.getByLabel('選択期間の業販売上と原価の日別棒グラフ（同じ円軸）')).toBeVisible();
+ await expect(page.getByText('2026-11-01 · 売上 10,000円 · 原価 5,000円',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'次の日',exact:true}).click();
+ await expect(page.getByText('2026-11-02 · 売上 0円 · 原価 —',{exact:true})).toBeVisible();
+});

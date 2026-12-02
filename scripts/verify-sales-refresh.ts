@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {wholesaleBars} from '../lib/inventory/analysisUi/wholesaleBars';
+import {chartContent} from '../lib/inventory/analysisUi/model';
+const points=[{date:'2026-12-01',sales:10000,cost:5000},{date:'2026-12-02',sales:0,cost:null},{date:'2026-12-03',sales:-2500,cost:1000}];
+const chart=wholesaleBars(points);
+const sale=chart.bar(0,'sales')!,cost=chart.bar(0,'cost')!,refund=chart.bar(2,'sales')!;
+assert.equal(sale.height,cost.height*2,'same scale for sales and cost');
+assert.equal(sale.y+sale.height,chart.baseline,'positive amount extends up from zero');
+assert.equal(refund.y,chart.baseline,'refund extends down from zero');
+assert.equal(chart.bar(1,'sales')?.height,0,'known zero remains a zero bar');
+assert.equal(chart.bar(1,'cost'),null,'unknown cannot be converted to zero');
+assert(sale.x+sale.width<cost.x,'paired bars do not overlap');
+assert.equal(wholesaleBars([]).baseline,206,'empty capture has finite zero baseline');
+assert.deepEqual(chartContent('sales','amount',false),[]);
+assert(chartContent('acquisitions','amount',true).length>0,'purchase charts retained');
+assert(chartContent('inventory','skus',false).length>0,'SKU charts retained');
+console.log('sales refresh: common axis, refunds, unknown/zero, paired geometry and other tabs passed');

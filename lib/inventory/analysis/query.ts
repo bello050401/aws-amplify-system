@@ -172,6 +172,15 @@ function select(build: AnalysisBuild, request: AnalysisRequest): Selection {
       const currentMonth = monthPeriod(coverageEnd.slice(0, 7), asOf);
       if (period.start !== currentMonth.start || period.end !== currentMonth.end) return { status: 'missing' };
     }
+  } else if (target === 'acquisitions' && (start !== undefined || end !== undefined)) {
+    if (start === undefined || end === undefined) return {status:'error'};
+    if (build.metadata.acquisitionDailyVersion !== 1) return {status:'missing'};
+    period = requestedPeriod(start,end,asOf);
+    if (period.start < coverageStart || period.start > coverageEnd) return {status:'missing'};
+    if (period.end > coverageEnd) {
+      const currentMonth = monthPeriod(coverageEnd.slice(0,7),asOf);
+      if (period.start !== currentMonth.start || period.end !== currentMonth.end) return {status:'missing'};
+    }
   } else {
     period = rollingPeriod(asOf, target === 'acquisitions' ? 30 : 90);
     if (coverageEnd < period.end || (start !== undefined && end === undefined) || (start === undefined && end !== undefined)) return { status: 'missing' };
@@ -183,6 +192,21 @@ function select(build: AnalysisBuild, request: AnalysisRequest): Selection {
   };
 }
 
+function summarizeAcquisitionDays(facts:readonly Fact[],unlocatedRecords:number) {
+  const seen = new Set<string>();
+  const days = new Map<string,Fact[]>();
+  for (const fact of facts) {
+    if (seen.has(fact.id)) throw new Error('DUPLICATE_ACQUISITION_FACT');
+    seen.add(fact.id);
+    if (!fact.date) continue;
+    days.set(fact.date,[...(days.get(fact.date)??[]),fact]);
+  }
+  return {unlocatedRecords,points:[...days].sort(([a],[b])=>a.localeCompare(b)).map(([date,rows])=>{
+    const value=totals(rows);
+    return {date,amount:value.amount,gross:value.gross,returns:value.returns,quantity:value.quantity,lots:value.lots,records:value.records,unknownAmount:value.unknown.amount,unknownQuantity:value.unknown.quantity};
+  })};
+}
+
 export function queryAnalysis(build: AnalysisBuild, request: AnalysisRequest, onError?: (error: unknown) => void): AnalysisResult {
   try {
     const selected = select(build, request);
@@ -191,6 +215,8 @@ export function queryAnalysis(build: AnalysisBuild, request: AnalysisRequest, on
       status: 'ok', target: request.target, metadata: build.metadata, period: selected.period,
       summary: summarize(build, request.target, selected.facts),
       inventoryValue: build.inventoryValue, referenceExclusions: build.referenceExclusions,
+      ...(request.target === 'acquisitions' && build.metadata.acquisitionDailyVersion === 1 && selected.period
+        ? {acquisitionDaily:summarizeAcquisitionDays(selected.facts,build.metadata.unlocatedAcquisitionRecords)} : {}),
       ...(request.target === 'sales' && build.metadata.wholesaleVersion === 1 && selected.period
         ? {wholesale:summarizeWholesale(selected.facts,selected.period,build.metadata.coverageEnd)} : {}),
     };

@@ -1,4 +1,7 @@
 import Link from "next/link";
+import {MonthlySalesGoals} from "@/components/inventory/MonthlySalesGoals";
+import {DailyPurchaseCosts} from "./DailyPurchaseCosts";
+import {readInventoryAnalysis} from "@/app/actions/inventoryAnalysis";
 import { getInventoryRole } from "@/lib/amplify/requireInventoryUser";
 import { loadSalesSummary } from "@/lib/inventory/salesView";
 import {
@@ -215,6 +218,8 @@ export default async function SalesPage(props: SalesPageProps) {
 
         {/* 対象商品一覧(明細)。ユーザーが明示的に開くまでInventoryへは
             アクセスしない(SalesItemsSection参照)。 */}
+        <DailyPurchaseCosts month={`${year}-${String(month).padStart(2,'0')}`} load={readInventoryAnalysis}/>
+        <MonthlySalesGoals month={`${year}-${String(month).padStart(2,'0')}`} canManage={canManage}/>
         <SalesItemsSection key={`${year}-${month}`} year={year} month={month} />
       </div>
     </div>

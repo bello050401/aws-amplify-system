@@ -235,6 +235,7 @@ export function createFixtures(mode:string|null = null):{ports:AnalysisPorts} {
         status:'ok',target:request.target,period:periodFor(request.target,request),
         summary:summarize(rowsFor(request,mode),request.target),
         inventoryValue:build.inventoryValue, metadata, referenceExclusions,
+        ...(mode==='wholesale-bars'&&request.target==='sales'?{wholesale:{records:3,sales:7500,cost:null,profit:null,costRate:null,unknownSales:0,unknownCost:1,markets:[],points:[{date:'2026-11-01',sales:10000,cost:5000},{date:'2026-11-02',sales:0,cost:null},{date:'2026-11-03',sales:-2500,cost:1000}]}}:{}),
       };
     },
     async drill(request:DrilldownRequest):Promise<DetailResult> {
