@@ -36,7 +36,7 @@ export type Metadata = Taxonomy | ProductKind | InventoryMetadata | AcquisitionL
 export interface MetadataRow { id:string; revision:number; value:Metadata }
 export interface AnalysisSource extends ValueSource {
   name?:string|null; sku?:string|null; transactionDate?:string|null;
-  salePrice?:number|null; sourceSystem?:string|null; sourceInventoryId?:string|null;
+  salePrice?:number|null; saleCommission?:number|null; sourceSystem?:string|null; sourceInventoryId?:string|null;
   customFields?:unknown; images?:unknown; market?:string|null;
 }
 export interface UnknownCounts {
@@ -66,6 +66,7 @@ export interface Fact {
   holdingBasis?:'confirmed-kind'|'inventory-record'|'unknown';
   lot:'single'|'multiple'|'unknown'; lotBand:Band; lotId:string|null;
   amount:number|null; quantity:number|null; kindCount:number; lotCount:number;
+  wholesale?: {market:string; sales:number|null; cost:number|null};
   unknown:UnknownCounts;
 }
 export interface AnalysisMetadata {
@@ -80,6 +81,7 @@ export interface AnalysisMetadata {
   };
   sourceRecordCount:number; unlocatedAcquisitionRecords:number; unlocatedSalesRecords?:number;
   inventorySkuVersion?:1;
+  wholesaleVersion?:1;
   /** Read-time inventory availability; never changes the stored captured generation. */
   inventoryHistoryAvailableDays?:string[];
 }
@@ -94,6 +96,13 @@ export interface AnalysisRequest { target:Target; start?:string; end?:string; ge
 export interface AnalysisResponse {
   status:'ok'; metadata:AnalysisMetadata; target:Target; period:Period|null;
   summary:Summary; inventoryValue:InventoryValue; referenceExclusions:AnalysisBuild['referenceExclusions'];
+  wholesale?:WholesaleSummary;
+}
+export interface WholesalePoint {date:string; sales:number|null; cost:number|null}
+export interface WholesaleSummary {
+  records:number; sales:number|null; cost:number|null; profit:number|null; costRate:number|null;
+  unknownSales:number; unknownCost:number; points:WholesalePoint[];
+  markets:{label:string; records:number; sales:number|null; cost:number|null; profit:number|null; costRate:number|null}[];
 }
 export type AnalysisResult = AnalysisResponse | {status:'missing'|'error'|'expired'};
 export interface DrilldownRequest extends AnalysisRequest {

@@ -5,6 +5,7 @@ import { fields, hasEvidence, imageReference, importedLot, integer, nonnegative,
 import { jstDay, recordedDay, rollingPeriod, shiftDay, sourceDay } from './period';
 import { normalizedCapturedSalesRecords } from './salesProjection';
 import { inventorySku } from './skus';
+import { wholesaleFact } from './wholesale';
 import { ANALYSIS_VERSION, UNKNOWN, type AcquisitionLot, type AnalysisBuild, type AnalysisSource, type Fact, type InventoryMetadata, type MetadataRow, type ProductKind } from './types';
 
 const SALES_START = '2026-01-01';
@@ -229,7 +230,7 @@ export function buildAnalysis(
       amountBasis: '金額は円表示。在庫は登録購入単価、売上は確定販売総額、仕入れ・小売原価は確認済み金額で集計。',
       metadataVersions: Object.fromEntries(metadata.versions),
       coverageStart, coverageEnd: today, accuracy: 'captured-current-source',
-      sourceRecordCount: rows.length, unlocatedAcquisitionRecords: 0, unlocatedSalesRecords: 0, inventorySkuVersion: 1,
+      sourceRecordCount: rows.length, unlocatedAcquisitionRecords: 0, unlocatedSalesRecords: 0, inventorySkuVersion: 1, wholesaleVersion: 1,
     },
     inventoryValue,
     categories: taxonomy.categories,
@@ -308,6 +309,8 @@ export function buildAnalysis(
       id: row.id, row, date, assignment, lot: closedOrigin, amount, quantity,
       unknownChannel: channel === 'unknown', missingCost: cost === null,
     });
+    const wholesale = wholesaleFact(row);
+    if (wholesale) sale.wholesale = wholesale;
     if (date >= coverageStart) result.sales.push(sale);
     if (date < referencePeriod.start) continue;
     if (channel === 'confirmed' && closedOrigin?.merchandise && cost !== null) {

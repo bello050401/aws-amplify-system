@@ -55,7 +55,7 @@ export function SalesScreen(props:SalesProps) {
         : <ScrollView contentContainerStyle={s.body}>{renderAnalysis()}</ScrollView>}
   </View>;
 }
-function SalesSummaryScreen({load,offline,onOpen,canIssueDocuments=false,legacyMonth:month,onLegacyMonthChange:setMonth,renderSaleOperation}:SalesProps){
+function SalesSummaryScreen({load,offline,onOpen,canIssueDocuments=false,legacyMonth:month,onLegacyMonthChange:setMonth,renderSaleOperation,analysis,analysisState,onAnalysisChange,today:analysisToday}:SalesProps){
   const [document,setDocument]=useState<"invoice"|"purchases"|null>(null);
   const today=nowInJst(new Date());
   const [data,setData]=useState<SalesResponse|null>(null);const [error,setError]=useState("");const [busy,setBusy]=useState(false);
@@ -92,6 +92,7 @@ function SalesSummaryScreen({load,offline,onOpen,canIssueDocuments=false,legacyM
         <View style={s.tiles}>{totals&&[["売上高",yen(totals.totalSales)],["原価",yen(totals.totalCost)],["粗利益",yen(totals.totalProfit)],["原価率",totals.costRate.toFixed(1)+"%"],["送料（参考）",yen(totals.totalShipping)],["販売件数",totals.count+"件"],["平均販売単価",yen(totals.averageSalePrice)]].map(([label,value])=>tile(label,view.status==="ok"?value:"—"))}</View>
         <Text style={s.note}>送料は原価に含みません。</Text>
         <View style={s.chart}><Text style={s.heading}>直近12ヶ月の推移</Text><SalesTrendChart key={month.year+"-"+month.month} points={view.trend}/></View>
+        {analysisState.tab==='sales' && <NativeAnalysis state={{...analysisState,preset:'month',saleMonth:month.year+'-'+String(month.month).padStart(2,'0')}} change={onAnalysisChange} ports={analysis} offline={offline} onOpen={onOpen} today={analysisToday} salesGeneration={view.aggregateGeneration}/>}
       </>}
       {canIssueDocuments&&<View style={s.section}><Text style={s.heading}>販売後の処理</Text>{button("売却管理",()=>setDocument("purchases"),offline)}{button("請求書発行",()=>setDocument("invoice"),offline)}</View>}
     </ScrollView>

@@ -3,11 +3,12 @@ import {ActivityIndicator,Image,Pressable,StyleSheet,Text,useWindowDimensions,Vi
 import Svg,{Circle,Path,Text as SvgText} from 'react-native-svg';
 import {formatJstDateTime} from '../../../lib/inventory/sales';
 import {
-  analysisRequest,inventoryComparisonRequest,arcPath,categoryBasisLabel,chartBasis,chartContent,detailItemKey,detailMetricFor,displayRows,formatMetric,graphSegments,groupingFor,holdingBasisLabel,skuHoldingNote,inventoryCompositionNote,jstDay,metricFor,metricLabel,
+  analysisRequest,summaryRequest,inventoryComparisonRequest,arcPath,categoryBasisLabel,chartBasis,chartContent,detailItemKey,detailMetricFor,displayRows,formatMetric,graphSegments,groupingFor,holdingBasisLabel,skuHoldingNote,inventoryCompositionNote,jstDay,metricFor,metricLabel,
   unknownAmount,type AnalysisResult,type AnalysisRequest,type AnalysisPorts,type AnalysisState,type Bucket,type DetailGroup,type DetailItem,type Dimension,type DisplayRow,type Metric,type ProductFact,type Slice,type Target,
 } from '../../../lib/inventory/analysisUi/model';
 import {comparisonRows,signedChange,formatPercentagePointDelta,inventoryHistorySummary,comparisonBuckets} from '../../../lib/inventory/analysisUi/comparison';
 import {useAnalysis,useDetail} from '../../../lib/inventory/analysisUi/useAnalysis';
+import {NativeWholesaleSales} from './NativeWholesaleSales';
 
 export interface NativeAnalysisProps {
   state:AnalysisState;
@@ -16,6 +17,7 @@ export interface NativeAnalysisProps {
   offline:boolean;
   today?:string;
   inventoryRead?:ReturnType<typeof useAnalysis>;
+  salesGeneration?:string|null;
   onOpen:(id:string)=>void;
 }
 
@@ -23,12 +25,13 @@ const button = (label:string,press:()=>void,selected?:boolean) =>
   <Pressable accessibilityRole="button" accessibilityState={selected === undefined ? undefined : {selected}}
     onPress={press} style={[s.button,selected&&s.active]}><Text style={[s.buttonText,selected&&s.activeText]}>{label}</Text></Pressable>;
 
-export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay(),inventoryRead}:NativeAnalysisProps) {
+export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay(),inventoryRead,salesGeneration}:NativeAnalysisProps) {
   const skuTab = state.tab === 'breakdown';
   const request = analysisRequest(skuTab ? {...state,breakdown:'inventory'} : state,today);
   const metric = skuTab ? 'skus' : metricFor(state);
   const {key,detailed} = groupingFor(state);
-  const read = useAnalysis(ports?.load,inventoryRead || state.slice ? null : request,!offline);
+  const pinned = summaryRequest(request,salesGeneration);
+  const read = useAnalysis(ports?.load,inventoryRead || state.slice ? null : pinned,!offline);
   const api = inventoryRead ?? read;
   const acquisition = state.tab === 'breakdown' && state.breakdown === 'acquisitions';
   const acquisitionRequest = {target:'acquisitions'} as const;
@@ -103,6 +106,7 @@ export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay()
         buckets={comparing && counterpart?.status==='ok' ? comparisonBuckets(summary.dimensions[dimension]??[],counterpart.summary.dimensions[dimension]??[],dimension,isHistorical ? counterpart.summary.dimensions[dimension]??[] : summary.dimensions[dimension]??[]) : summary.dimensions[dimension]??[]} total={total} gross={gross} records={summary.records} unknown={unknown && selected==='amount'}
         select={row=>change({slice:{dimension,key:row.key,label:row.label,request:{...selection,generation:metadata.generation}}})}
       />)}
+      {target === 'sales' && <NativeWholesaleSales key={metadata.generation+':'+period?.start+':'+period?.end} summary={data.wholesale}/>}
       {selected === 'skus' && showNotes && <View style={s.section}>
         <Pressable accessibilityRole="button" aria-expanded={showSkuNotes} accessibilityState={{expanded:showSkuNotes}} onPress={()=>setShowSkuNotes(value=>!value)} style={s.button}>
           <Text style={s.buttonText}>SKUの集計方法</Text>

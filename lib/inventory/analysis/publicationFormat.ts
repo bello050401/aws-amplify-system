@@ -10,7 +10,7 @@ export const ANALYSIS_RETAIN_GENERATIONS = 7 * 86400;
 export const ANALYSIS_RETAIN_DAILY = 90 * 86400;
 export const ANALYSIS_RETENTION_INDEX = 'AnalysisRetention';
 export const ANALYSIS_TARGETS = ['inventory', 'sales', 'acquisitions', 'retailReference'] as const;
-export const ANALYSIS_INVENTORY_PROJECTION = 'id, sku, #n, saleEndDate, salePrice, purchasePrice, shippingCost, deletedAt, quantity, categoryId, categoryIds, sourceInventoryId, sourceSystem, customFields, transactionDate, market, images';
+export const ANALYSIS_INVENTORY_PROJECTION = 'id, sku, #n, saleEndDate, salePrice, saleCommission, purchasePrice, shippingCost, deletedAt, quantity, categoryId, categoryIds, sourceInventoryId, sourceSystem, customFields, transactionDate, market, images';
 
 export function isAnalysisGeneration(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return false;

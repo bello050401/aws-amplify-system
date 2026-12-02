@@ -17,6 +17,7 @@ import {AnalysisComparison} from './AnalysisComparison';
 import {AnalysisManagement} from './AnalysisManagement';
 import type {AnalysisManagementPorts} from '../../../../../lib/inventory/analysisUi/management';
 import {InventoryValueReport} from '../InventoryValuePanel';
+import {WholesaleSales} from './WholesaleSales';
 
 export function SalesAnalysisTabs({today=jstDay()}:{today?:string}) {
   const pathname = usePathname();
@@ -217,6 +218,7 @@ export function AnalysisResultView({data,retry,request,metric,detailed,toggleBan
         total={chartTotal} gross={gross} records={summary.records} missingAmount={missingAmount}
         onSelect={(row:DisplayRow)=>select({dimension,key:row.key,label:row.label,request:{...request,generation:metadata.generation}})}/>)}
     </div>
+    {target === 'sales' && <WholesaleSales key={metadata.generation+':'+period?.start+':'+period?.end} summary={data.wholesale}/>}
     {metric === 'skus' && showSkuNotes && <details className="analysis-sku-notes">
       <summary>SKUの集計方法</summary>
       <p>管理SKUごとに1 SKUとして集計します。</p>

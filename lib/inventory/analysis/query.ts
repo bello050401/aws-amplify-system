@@ -2,6 +2,7 @@ import { Sha256 } from '@aws-crypto/sha256-js';
 import { CATEGORY_COLORS } from './categoryFromTitle';
 import { withCurrentHoldingCounts } from './holdings';
 import { positive } from './normalize';
+import { summarizeWholesale } from './wholesale';
 import { dateOnly, monthPeriod, requestedPeriod, rollingPeriod } from './period';
 import { currentSkus, isSkuDimension, isSkuGroupKey, skuDimensionKey, type CurrentSku } from './skus';
 import { UNKNOWN, type AnalysisBuild, type AnalysisRequest, type AnalysisResult, type Bucket, type DetailItem, type DetailRecord, type DetailResult, type Dimension, type DrilldownRequest, type Fact, type Period, type SkuDimension, type Summary, type Target, type Totals, type UnknownCounts } from './types';
@@ -190,6 +191,8 @@ export function queryAnalysis(build: AnalysisBuild, request: AnalysisRequest, on
       status: 'ok', target: request.target, metadata: build.metadata, period: selected.period,
       summary: summarize(build, request.target, selected.facts),
       inventoryValue: build.inventoryValue, referenceExclusions: build.referenceExclusions,
+      ...(request.target === 'sales' && build.metadata.wholesaleVersion === 1 && selected.period
+        ? {wholesale:summarizeWholesale(selected.facts,selected.period,build.metadata.coverageEnd)} : {}),
     };
   } catch (error) {
     try { onError?.(error); } catch { /* Diagnostics cannot alter the result. */ }

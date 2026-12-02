@@ -211,6 +211,8 @@ export default async function SalesPage(props: SalesPageProps) {
           <SalesTrendChart points={view.trend} />
         </div>
 
+        <ProductionSalesAnalysis today={today} canManage={canManage} salesGeneration={view.aggregateGeneration}/>
+
         {/* 対象商品一覧(明細)。ユーザーが明示的に開くまでInventoryへは
             アクセスしない(SalesItemsSection参照)。 */}
         <SalesItemsSection key={`${year}-${month}`} year={year} month={month} />
