@@ -4,7 +4,6 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getInventorySessionStatus } from "@/lib/amplify/requireInventoryUser";
 import { InventoryNavRail } from "../InventoryNavRail";
-import { MobileBottomNav } from "../MobileBottomNav";
 import { UnsavedChangesProvider } from "../UnsavedChangesProvider";
 import { InventoryAuthTemporarilyUnavailable } from "./InventoryAuthTemporarilyUnavailable";
 import { SystemErrorMonitor } from '../SystemErrorMonitor';
@@ -56,12 +55,8 @@ export default async function ProtectedInventoryLayout({ children }: { children:
             that component's file comment for why this replaced a single
             shared layout-level header bar) as the first child of this
             column, so it's not duplicated here.
-            BELLO統合業務OS指示書(2026-08-30) §70/§122: pb-14はモバイル
-            幅専用のMobileBottomNav(固定・高さ約56px)の下に、ページ末尾
-            のコンテンツが隠れないための余白 — `md:`以上ではrail側に
-            戻るのでボトムナビ自体が無く、この余白も不要(md:pb-0)。 */}
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden pb-[calc(3.5rem+var(--inventory-selection-space))] md:pb-[var(--inventory-selection-space)]">{children}</div>
-        <MobileBottomNav canIssueDocuments={status.role==="ADMIN"} />
+            Selection controls still reserve their own footer space. */}
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden pb-[var(--inventory-selection-space)]">{children}</div>
       </div>
     </InventorySelectionProvider></UnsavedChangesProvider>
   );

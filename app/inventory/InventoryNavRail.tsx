@@ -53,10 +53,8 @@ export const NAV_ITEMS = [
 ] as const;
 
 /**
- * §70/§122: モバイル幅では「常設のデスクトップサイドバー」を残さない
- * — このrail自体は`md:flex`以上でのみ表示し、390px等の狭幅では
- * `hidden`にする(代わりにMobileBottomNav.tsxが表示される、
- * ProtectedInventoryLayout側で両方をレンダーしCSSで出し分ける)。
+ * The PC website always retains its navigation rail. The dedicated iPhone
+ * app owns its own navigation and does not render this component.
  */
 /**
  * 主要ナビはhoverした時点で次の画面を先読みする（指示書§17）。
@@ -134,7 +132,7 @@ export function InventoryNavRail({canIssueDocuments=false}:{canIssueDocuments?:b
     // header's own border-b right at the logo's corner, producing the
     // "十字に罫線が交差する" look the header redesign explicitly avoids
     // (see InventoryHeader.tsx's file comment for the full picture).
-    <nav className="hidden w-16 shrink-0 flex-col bg-white md:flex">
+    <nav aria-label="PC版主要ナビゲーション" className="flex w-16 shrink-0 flex-col bg-white">
       {/* Brand area — the icon itself already carries the "BELLO SYSTEM"
           wordmark, so it's the whole brand mark here now, not an icon
           plus a separate redundant "BELLO" label beside it. `overflow-hidden`

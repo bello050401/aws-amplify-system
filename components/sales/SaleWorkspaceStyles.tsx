@@ -1,5 +1,6 @@
+import { desktopWorkspaceCss } from '../../lib/ui/desktopWorkspaceCss';
 /** Shared visual language for the web and staff-app sale workspace. No layout measurements or effects. */
-export function SaleWorkspaceStyles(){return <style>{`
+export function SaleWorkspaceStyles(){return <style>{desktopWorkspaceCss(`
 .sale-candidates{--sale-ink:#243e38;--sale-line:#dce4de;font:15px/1.6 system-ui,sans-serif;padding:32px;width:100%;max-width:1120px;margin:auto;color:#243431;background:#f7f8f5;box-sizing:border-box;min-height:100%;overflow-wrap:anywhere}
 .sale-candidates *{box-sizing:border-box}.sale-candidates h1{font-size:28px;letter-spacing:.02em;margin:0;font-weight:750}.sale-candidates h2{font-size:19px;line-height:1.6}.sale-candidates p{margin:10px 0}
 .sale-candidates .workspace-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}.sale-candidates .workspace-subtitle{color:#65736d;font-size:13px;margin:5px 0 0}.sale-candidates .workspace-heading button{flex:none}
@@ -45,4 +46,4 @@ export function SaleWorkspaceStyles(){return <style>{`
 .sale-candidates.desktop-sales .sale-form button{min-height:38px;padding:8px 14px;font-size:14px;border-radius:6px}
 }
 @media(max-width:600px){.sale-candidates{padding:20px 16px max(28px,env(safe-area-inset-bottom));min-width:0}.sale-candidates h1{font-size:24px}.sale-candidates .workspace-heading{margin-bottom:20px}.sale-candidates .main-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.sale-candidates .main-actions button{font-size:14px;padding:12px 7px;min-width:0!important;min-height:48px}.sale-candidates .segments{flex:1}.sale-candidates .segments button{min-width:0;flex:1;padding:8px 14px}.sale-candidates .tabs-row{gap:8px}.sale-candidates .card{padding:18px;border-radius:14px}.sale-candidates .title{font-size:16px}.sale-candidates .card-actions{gap:8px}.sale-candidates .card-actions .primary{flex:1}.sale-candidates .card-actions button{padding:11px 12px}.sale-candidates .tools button{white-space:normal}.sale-candidates .sale-numbers{gap:20px}.sale-candidates .fee-row{grid-template-columns:repeat(3,minmax(0,1fr));padding:12px;gap:8px}.sale-candidates .fee-row strong{grid-column:1/-1}.sale-candidates .fee-row input{padding:8px}.sale-candidates .product-photo{width:76px;height:76px;flex-basis:76px}.sale-candidates .search-result{gap:12px;padding:12px}.sale-candidates .workflow-steps{font-size:11px;gap:6px}}
-`}</style>}
+`)}</style>}

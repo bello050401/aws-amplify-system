@@ -1,4 +1,5 @@
 'use client';
+import { desktopWorkspaceCss } from '../../lib/ui/desktopWorkspaceCss';
 import React,{useEffect,useRef,useState} from 'react';
 import type {PriceEntryItem,PriceEntryChange} from '../../lib/inventory/plannedPrice';
 import {parsePriceEntryChange} from '../../lib/inventory/plannedPrice';
@@ -64,7 +65,7 @@ export function PriceEntryScreen({embedded=false,onClose,onDirty,onSaveReady,req
   }catch{setError('最新の商品を取得できませんでした。');}
  }
  return <section className={'price-entry'+(embedded?' price-entry-mobile':'')} data-price-ready={hydrated&&!loading}>
-  <style>{priceEntryCss}</style>
+  <style>{desktopWorkspaceCss(priceEntryCss)}</style>
   <header className="pe-header"><div className="pe-heading">{onClose&&<button type="button" className="pe-back" onClick={leave} disabled={busy}>〈 戻る</button>}<span className="pe-eyebrow">出品の準備</span><h1>販売予定価格入力</h1><p>写真を確認して、販売価格を決めましょう。</p></div><button type="button" className="pe-refresh" aria-label="一覧を更新" disabled={loading||busy} onClick={refresh}><span aria-hidden="true">↻</span></button></header>
   <div className="pe-toolbar"><div className="pe-count">{loading?'商品を確認中…':<>あと <strong>{items.filter(r=>r.plannedSalePrice==null).length}</strong> 件</>}<small>未入力の販売予定価格</small></div><div className="pe-categories"><span>補修待ち</span><span>撮影待ち</span><span>出品待ち</span></div></div>
   <div className="pe-list" aria-busy={loading||busy}>
