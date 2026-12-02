@@ -45,7 +45,7 @@ export function MarkdownTable({ initialData, loadData, plan, submitData, getJob,
   const [data, setData] = useState(initialData);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [publicRetryAt,setPublicRetryAt]=useState(0);
-  useEffect(()=>{if(!publicRetryAt)return;const timer=setTimeout(()=>setPublicRetryAt(0),Math.max(0,publicRetryAt-Date.now()));return()=>clearTimeout(timer);},[publicRetryAt]);
+  useEffect(()=>{if(!publicRetryAt)return;const timer=setTimeout(()=>setPublicRetryAt(previous=>Date.now()>=previous?0:previous),Math.min(2147483647,Math.max(0,publicRetryAt-Date.now())));return()=>clearTimeout(timer);},[publicRetryAt]);
   const [publicPrices,setPublicPrices]=useState<Record<string,PublicPrice>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
