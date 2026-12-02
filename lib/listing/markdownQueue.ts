@@ -21,7 +21,7 @@ export const markdownBindingFingerprint=hash;
 export type MarkdownBinding={channel:MarkdownChannel;productId:string;listingId:string};
 /** Confirmed refusal before this request can create a durable job. */
 export class MarkdownRequestRejected extends Error{constructor(message='確認内容を再読み込みしてください。'){super(message);this.name='MarkdownRequestRejected';}}
-type PriceCache={pk:string;binding:string;observations:Partial<Record<MarkdownChannel,MarkdownObservation>>;checkedAt:string;error?:string};
+type PriceCache={pk:string;binding:string;observations:Partial<Record<MarkdownChannel,MarkdownObservation>>;checkedAt:string;error?:string;errorChannel?:MarkdownChannel};
 type ReadJob={id:string;state:'MARKDOWN_READ_ACTIVE';inventoryId:string;bindings:MarkdownBinding[];fingerprint:string;createdAt:string;receivedAt:string};
 type SyncStep={before:Record<string,string>;after:Record<string,string>;stage:'prepared'|'sending'|'done';liveConfirmed?:boolean};
 type StoredJob={id:string;state:'MARKDOWN_ACTIVE'|'MARKDOWN_DONE'|'MARKDOWN_ATTENTION';actor:string;fingerprint:string;revision:number;receivedAt:string;request:MarkdownQueueRequest;job:MarkdownJob;bindings:Record<string,MarkdownBinding[]>;observations:Record<string,Partial<Record<MarkdownChannel,MarkdownObservation>>>;econveni:Record<string,SyncStep>;legacyIds?:Record<string,string>};
@@ -170,7 +170,7 @@ export async function processMarkdownQueue(deadline=Date.now()+35000){
   const reader=(await db.send(new GetCommand({TableName:queueTable(),Key:{id:indexed.id},ConsistentRead:true}))).Item as ReadJob|undefined;if(!reader||reader.state!=='MARKDOWN_READ_ACTIVE')return;
   const observations:PriceCache['observations']={};let error:string|undefined,channel:MarkdownChannel='YAHOO';
   try{if(hash(ctx.bindings.get(reader.inventoryId)??[])!==reader.fingerprint)throw Error('紐付けが更新されました。');for(const b of reader.bindings){channel=b.channel;observations[channel]=await observe(channel,reader.inventoryId,b.listingId);}}catch(e){error=priceReadError(e,channel);}
-  await db.send(new PutCommand({TableName:table,Item:{...cacheKey(reader.inventoryId),binding:reader.fingerprint,observations,checkedAt:new Date().toISOString(),error}}));
+  await db.send(new PutCommand({TableName:table,Item:{...cacheKey(reader.inventoryId),binding:reader.fingerprint,observations,checkedAt:new Date().toISOString(),error,...(error?{errorChannel:channel}:{})}}));
   await db.send(new UpdateCommand({TableName:queueTable(),Key:{id:reader.id},UpdateExpression:'SET #s=:done',ConditionExpression:'#s=:active AND fingerprint=:f',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':done':'MARKDOWN_READ_DONE',':active':'MARKDOWN_READ_ACTIVE',':f':reader.fingerprint}}));processed++;
  }));await db.send(new PutCommand({TableName:queueTable(),Item:{id:'MARKDOWN_READ_CURSOR',...(readers.LastEvaluatedKey?{cursor:readers.LastEvaluatedKey}:{})}}));return processed;
 }
