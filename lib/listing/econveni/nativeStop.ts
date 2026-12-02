@@ -10,12 +10,13 @@ import type {EcReview} from '../ecManagement';
 import type {InventoryTransaction} from '@/lib/inventory/categoryPersistence';
 
 /** Native workflow adapter for the shared, durable STOP command. Cannot publish or create products. */
-export async function nativeStop(id:string,channel:'YAHOO'|'MERCARI_SHOPS',actor:string,token?:string,guard?:{checks:()=>Promise<InventoryTransaction>;beforeSend:()=>Promise<void>},reconcileOnly=false):Promise<EcReview>{
+export async function nativeStop(id:string,channel:'YAHOO'|'MERCARI_SHOPS',actor:string,token?:string,guard?:{checks:()=>Promise<InventoryTransaction>;beforeSend:()=>Promise<void>},reconcileOnly=false,pinnedTarget?:{productId:string;listingId:string}):Promise<EcReview>{
  const base:EcReview={inventoryId:id,channel,operation:'STOP',title:'',status:'BLOCKED',message:'停止する出品を確認できません。'};
  const store=econveniStore(id),session=new EconveniHttpSession();
  try{return await withEconveniAccount(store,session,()=>econveniCredentialStore.credentials(),async()=>{
   const current=await store.read();if(!current||current.save.state!=='SUCCEEDED'||!current.save.productId||!current.save.fingerprint)return base;
   const own=current.channels[channel];
+  if(pinnedTarget&&(current.save.productId!==pinnedTarget.productId||own.listingId!==pinnedTarget.listingId))return base;
   if(['PENDING','VERIFY_REQUIRED'].includes(own.state)){
    if(own.operation!=='STOP')return base;
    const checked=await runEconveniCommand(store,session,{inventoryId:id,channel,operation:'STOP',fingerprint:current.save.fingerprint,title:'',price:0,allowMercariRemoval:true});

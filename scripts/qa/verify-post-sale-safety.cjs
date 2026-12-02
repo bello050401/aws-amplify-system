@@ -3,7 +3,7 @@ const {build}=require('esbuild'),vm=require('node:vm'),assert=require('node:asse
 const inputBundle=await build({entryPoints:['lib/inventory/soldOutInput.ts'],bundle:true,platform:'node',format:'cjs',write:false});
 const inputModule={exports:{}};vm.runInNewContext(inputBundle.outputFiles[0].text,{module:inputModule,exports:inputModule.exports,Date});
 let unlisted=false,unlistedMarker=true,unlistedGuardFailure=false,unlistedChecks=0,baseVisible=true;
-const built=await build({stdin:{contents:"export * from './lib/saleCandidates/postSale';export {reviewPostSaleCore,executePostSaleCore} from './lib/saleCandidates/postSaleCore';",resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'cjs',write:false,plugins:[{name:'isolate-ports',setup(b){b.onResolve({filter:/.*/},a=>a.kind==='entry-point'||['./postSaleCore','./lib/saleCandidates/postSale','./lib/saleCandidates/postSaleCore'].includes(a.path)?undefined:{path:a.path,external:true});}}]});
+const built=await build({stdin:{contents:"export * from './lib/saleCandidates/postSale';export {reviewPostSaleCore,executePostSaleCore} from './lib/saleCandidates/postSaleCore';",resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'cjs',write:false,plugins:[{name:'isolate-ports',setup(b){b.onResolve({filter:/.*/},a=>a.kind==='entry-point'||['./postSaleCore','./mercariRemovalPolicy','./lib/saleCandidates/postSale','./lib/saleCandidates/postSaleCore'].includes(a.path)?undefined:{path:a.path,external:true});}}]});
 let blankFromSync=false,soldCategory=false,deferred=false,paymentState,plans=new Map(),calls=[],stock=5,title='【在庫5】椅子',remaining=3,market='MERCARI',version='v1',remoteFailure=false,sourceCount=null,soldCount=2,saleIdentity=true,fullSale=false,soldOrder='order',soldVersion=null,selling=false,deleted=false,observation={remote:null,reviews:{}},reviewFailure=false;
 const candidate=()=>({id:'c',state:'DONE',yahooPaymentState:paymentState,channel:market,orderId:'order',result:{sourceId:'source',soldId:fullSale||deferred?'source':'sold',soldQuantity:2,...(unlisted?{withoutEconveniListing:true}:{}),...(deferred?{quantityDeferred:true,sourceQuantity:remaining+2}:{}),remainingQuantity:remaining,updatedAt:'v1'}});
 const db={send:async c=>{const x=c.input,k=x.Key?.pk??x.Item?.pk;if(c.kind==='GetCommand')return{Item:plans.has(k)?structuredClone(plans.get(k)):undefined};if(c.kind==='PutCommand'){plans.set(k,structuredClone(x.Item));return{};}const old=plans.get(k);if(old.state!==x.ExpressionAttributeValues[':review']||old.token!==x.ExpressionAttributeValues[':token'])throw Error('Concurrent');old.state='EXECUTING';return{};}};
@@ -259,6 +259,20 @@ for(const stopped of [false,true]){
  const outcome=await module.exports.executePostSaleCore(verifyOnly,'c','owner',next.token,true);assert.equal(outcome.state,stopped?'COMPLETE':'ATTENTION');assert.deepEqual(calls,[['DESKTOP','MERCARI_SHOPS-id',0]]);
 }
 baseVisible=true;
+// Future full-sale removal selects eConveni; persisted desktop requests retain their route.
+{
+ const oldStore=mods['./store'].candidateStore;
+ let saleAt='2026-12-02T14:01:00Z',ok=false;
+ mods['./store'].candidateStore=()=>({get:async()=>({...candidate(),externalListingId:'BASE-id',source:'BASE_API',receivedAt:saleAt})});
+ const removal={...auto,mercariRemovalEnabledAt:'2026-12-02T14:00:00Z',automaticMercariRemoval:async request=>{calls.push(['REMOVE',request.externalId,request.productId,request.reconcileOnly===true]);return {status:ok?'DONE':'VERIFY_REQUIRED',message:'exact listing removed, same parent retained'};}};
+ reset();market='BASE';remaining=0;observation=observeAll();p=await module.exports.reviewPostSaleCore(removal,'c','owner');let row=p.rows.find(r=>r.channel==='MERCARI_SHOPS');assert.equal(row.mercariRemoval,true);assert.equal(row.mercariRemovalProductId,'bound');
+ await module.exports.executePostSaleCore(removal,'c','owner',p.token,true);assert.equal(calls.filter(r=>r[0]==='REMOVE').length,1);assert(!calls.some(r=>r[0]==='DESKTOP'));
+ observation.remote.productId='replacement';ok=true;p=await module.exports.reviewPostSaleCore(removal,'c','owner');assert.equal(p.rows.find(r=>r.mercariRemoval).mercariRemovalProductId,'bound');assert.equal(p.rows.find(r=>r.mercariRemoval).state,'DONE');assert.deepEqual(calls.filter(r=>r[0]==='REMOVE').map(r=>[r[2],r[3]]),[['bound',false],['bound',true]]);
+ reset();market='BASE';remaining=0;observation=observeAll();saleAt='2026-12-01T23:59:59Z';p=await module.exports.reviewPostSaleCore(removal,'c','owner');assert(!p.rows.some(r=>r.mercariRemoval));
+ reset();observation=observeAll();saleAt='2026-12-02T14:01:00Z';p=await module.exports.reviewPostSaleCore(auto,'c','owner');p=await module.exports.reviewPostSaleCore(removal,'c','owner');assert(!p.rows.some(r=>r.mercariRemoval));await module.exports.executePostSaleCore(removal,'c','owner',p.token,true);assert(calls.some(r=>r[0]==='DESKTOP'));assert(!calls.some(r=>r[0]==='REMOVE'));
+ reset();observation=observeAll();remaining=3;p=await module.exports.reviewPostSaleCore(removal,'c','owner');assert(!p.rows.some(r=>r.mercariRemoval));
+ mods['./store'].candidateStore=oldStore;
+}
 const resultText='PASS: unknown BASE STOP exact official readback, active/error/identity rejection, binding guards and no resend; automatic Yahoo STOP fee HOLD including persisted/unknown plans; six seller/stock branches; absolute BASE stock; Yahoo relist authorization and old-page retention; unsold Yahoo untouched; desktop six-hour WAIT; exact payment successor rebase; background queue and stale/unknown outcome safety; unlisted full/partial local completion, no EC review/write, provenance rejection, linkage guard and preservation of existing EC plans.';
 fs.mkdirSync('artifacts/sale-shipping-link-20261031',{recursive:true});fs.writeFileSync('artifacts/sale-shipping-link-20261031/post-sale-safety.txt',resultText);console.log(resultText);
 })().catch(e=>{console.error(e);process.exitCode=1;});

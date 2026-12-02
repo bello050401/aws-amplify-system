@@ -1,5 +1,6 @@
 import 'server-only';
 import {randomUUID} from 'node:crypto';
+import {futureMercariRemoval} from './mercariRemovalPolicy';
 import {GetCommand,PutCommand,ScanCommand,UpdateCommand} from '@aws-sdk/lib-dynamodb';
 import {candidateStore} from '@/lib/saleCandidates/store';
 import {getInventoryRaw, inventoryDdb, inventoryTable} from '@/lib/inventory/categoryPersistence';
@@ -141,12 +142,24 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
   // The requested remainder policy deliberately keeps an unsold Yahoo page running.
   if(ports.automatic&&channel==='YAHOO'&&channel!==soldChannel&&c.result!.remainingQuantity>0)continue;
   if(ports.automatic&&channel==='MERCARI_SHOPS'){
+   // Existing desktop requests keep their original route and receipt, including unknown results.
+   if(prior){
+    if(prior.mercariRemoval&&prior.state==='VERIFY_REQUIRED'){
+     try{const result=await ports.automaticMercariRemoval?.({candidateId,inventoryId:source.id,inventoryVersion:source.updatedAt,externalId:prior.externalId,productId:prior.mercariRemovalProductId??'',reconcileOnly:true});rows.push({...prior,state:result?.status==='DONE'?'DONE':'VERIFY_REQUIRED',message:result?.message??prior.message});}catch{rows.push(prior);}
+    }else rows.push(prior);
+    continue;
+   }
+   if(c.result!.remainingQuantity===0&&channel!==soldChannel&&futureMercariRemoval(c,ports.mercariRemovalEnabledAt)){
+    const linked=catalog.channels[channel]?.[source.id],fresh=remote?.channels[channel];
+    if(!linked?.externalId)continue;
+    if(fresh?.listingId!==linked.externalId||!remote?.productId)throw new PostSaleError('メルカリShopsの出品IDと親商品を照合してください。');
+    rows.push({channel,externalId:linked.externalId,operation:'STOP',state:ports.automaticMercariRemoval?'READY':'BLOCKED',mercariRemoval:true,mercariRemovalProductId:remote.productId,message:'eコンビニ経由でこのメルカリShops出品だけを削除して停止し、親商品を保持します。'});continue;
+   }
    const linked=catalog.channels[channel]?.[source.id];
    const externalId=linked?.externalId||(soldChannel===channel?c.externalListingId:'');
    if(channel===soldChannel&&c.result!.remainingQuantity===0)continue;
    if(!externalId)continue;
    if(remote?.channels[channel].listingId&&remote.channels[channel].listingId!==externalId||soldChannel===channel&&c.externalListingId&&c.externalListingId!==externalId)throw new PostSaleError('メルカリShopsの出品IDが変わっています。先に照合してください。');
-   if(prior&&prior.externalId!==externalId){rows.push({...prior,state:'BLOCKED',message:'出品IDが変わっています。先に照合してください。'});continue;}
    rows.push({channel,externalId,operation:c.result!.remainingQuantity===0?'STOP':'STOCK',state:'READY',targetQuantity:c.result!.remainingQuantity,message:'接続中のパソコンで商品名と写真を照合して数量を変更します。'});continue;
   }
   if(channel===soldChannel){
@@ -230,6 +243,7 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
  if(resume){
   // An interrupted external call is observed first. Durable child receipts prevent replay.
   for(const row of p.rows.filter(r=>r.state==='VERIFY_REQUIRED')){
+   if(row.mercariRemoval)continue; // Dedicated read-only reconciliation below.
    if(row.channel==='BASE'&&row.operation==='STOP')continue; // Reconciled below through the official read API only.
    if(ports.automatic&&row.channel==='YAHOO'&&row.operation==='STOP'){row.message=yahooFeeHold;}
    else if(row.adjustment)row.state='READY';
@@ -239,6 +253,10 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
   await persist(p);
  }
  for(const row of p.rows){
+  if(row.mercariRemoval&&row.state==='VERIFY_REQUIRED'){
+   try{const result=await ports.automaticMercariRemoval?.({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:row.externalId,productId:row.mercariRemovalProductId??'',reconcileOnly:true});row.state=result?.status==='DONE'?'DONE':'VERIFY_REQUIRED';row.message=result?.message??'前回の削除結果を再送せず確認してください。';}catch{row.message='前回の削除結果は未確認です。再送せず確認してください。';}
+   await persist(p);continue;
+  }
   if(row.channel==='BASE'&&row.operation==='STOP'&&row.state==='VERIFY_REQUIRED'){
    try{
     const catalog=await ports.catalog(p.sourceId);
@@ -263,7 +281,13 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
     const result=await ports.automaticYahooStop({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:row.externalId});
     row.state=result.status==='DONE'?'DONE':result.status==='WAIT'?'READY':result.status==='VERIFY_REQUIRED'?'VERIFY_REQUIRED':'BLOCKED';row.message=result.message;
     if(result.status==='WAIT'){p.nextAt=result.nextAt??Date.now()+30000;p.state='REVIEW';await persist(p);return p;}
+   }else if(row.mercariRemoval){
+    if(!ports.automatic||!futureMercariRemoval(latest.c,ports.mercariRemovalEnabledAt)||p.remaining!==0||!ports.automaticMercariRemoval)throw new PostSaleError('今後の売却に対する停止条件を確認してください。');
+    const result=await ports.automaticMercariRemoval({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:row.externalId,productId:row.mercariRemovalProductId??''});
+    row.state=result.status==='DONE'?'DONE':result.status==='WAIT'?'READY':result.status==='VERIFY_REQUIRED'?'VERIFY_REQUIRED':'BLOCKED';row.message=result.message;
+    if(result.status==='WAIT'){p.nextAt=result.nextAt??Date.now()+30000;p.state='REVIEW';await persist(p);return p;}
    }else if(ports.automatic&&row.channel==='MERCARI_SHOPS'){
+
     if(!ports.desktopMercari)throw new PostSaleError('パソコンへの依頼先が未設定です。');
     const result=await ports.desktopMercari({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:row.externalId,title:String(latest.source.name),targetQuantity:row.targetQuantity??0});
     row.state=result.status==='DONE'?'DONE':result.status==='WAIT'?'READY':result.status==='VERIFY_REQUIRED'?'VERIFY_REQUIRED':'BLOCKED';row.message=result.message;
@@ -302,6 +326,8 @@ async function readBackBaseStop(row:Row):Promise<Row>{
 
 export interface PostSalePorts {
  automatic?:boolean;
+ mercariRemovalEnabledAt?:string;
+ automaticMercariRemoval?:(request:import('../listing/econveni/automaticMercariRemoval').MercariRemovalRequest)=>Promise<import('../listing/econveni/automaticMercariRemoval').MercariRemovalResult>;
  automaticYahooStop?:(request:import('./automaticYahooStopCore').AutomaticYahooStopRequest)=>Promise<import('./automaticYahooStopCore').AutomaticYahooStopResult>;
  /** Private durable worker only. Browser calls enqueue the reviewed token instead. */
  background?:boolean;

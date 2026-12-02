@@ -6,6 +6,7 @@ const aliases={
  '@/lib/amplify/serverUtils':'amplify/functions/inquiry-runtime/webBoundary.ts',
  '@/lib/saleCandidates/store':'amplify/functions/sale-automation/store.ts',
  '@/lib/listing/ecImage':'amplify/functions/sale-automation/noPublishImages.ts',
+ '@/lib/listing/mercariBridge/webHttpRuntimeConfig':'amplify/functions/sale-automation/mercariRuntimeConfig.ts',
  '@/lib/listing/yahooAuction/webHttpRuntime':'amplify/functions/sale-automation/yahooRuntime.ts',
 };
 build({entryPoints:['amplify/functions/sale-automation/handler.ts'],bundle:true,platform:'node',target:'node22',minify:true,write:false,metafile:true,external:['@aws-sdk/*'],alias:Object.fromEntries(Object.entries(aliases).map(([k,v])=>[k,path.resolve(v)])),plugins:[{name:'no-generated-web-config',setup(b){b.onResolve({filter:/amplify_outputs\.json$/},()=>{throw Error('Backend build must not require generated frontend outputs');});}}]}).then(async r=>{

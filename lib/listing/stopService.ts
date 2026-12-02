@@ -17,7 +17,7 @@ export async function stopListing(id:string,channel:EcChannel,actor:string,token
  const native=channel==='BASE'?await getChannelListing(id,'BASE'):null;
  const warning=await manualWriteRestriction(id,channel,channel==='BASE'?native?.externalListingId??null:undefined);
  if(warning)return {...base,message:warning};
- if(channel!=='BASE')return nativeStop(id,channel,actor,token,guard,reconcileOnly);
+ if(channel!=='BASE')return nativeStop(id,channel,actor,token,guard,reconcileOnly,pinnedTarget);
  if(reconcileOnly)return {...base,message:'前回のBASE停止結果が未確認です。停止は再送していません。'};
  if(!token)return {...base,...await reviewBaseListing(id,'STOP')};
  const r=await executeBaseListing(id,'STOP',token,guard);
