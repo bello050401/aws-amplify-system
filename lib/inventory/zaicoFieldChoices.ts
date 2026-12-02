@@ -12,7 +12,7 @@ export const ZAICO_FIELD_CHOICES = {
     "目の前で書面に住所、氏名、職業、年齢を記載",
   ],
   counterpartyOccupation: ["リサイクル販売業", "事務職", "営業職", "自営業"],
-  market: ["直接取引", "ベイス", "メルカリSHOP", "ヤフオク", "メルカリ", "ラクマ", "雑収入", "トレファク業者間", "リステージ業者間", "バッタヤライブ"],
+  market: ["直接取引", "ベイス", "メルカリSHOP", "ヤフオク", "メルカリ", "ラクマ", "雑収入", "トレファク業者間", "リステージ業者間", "バッタヤライブ", "その他の業者"],
 } as const;
 
 export function choicesWithCurrentValue(options: readonly string[], current: string): string[] {

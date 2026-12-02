@@ -3,7 +3,7 @@ import {saleAmounts,type SalePricing} from './salePricing';
 
 export const SOLD_OUT_MARKETS = ZAICO_FIELD_CHOICES.market;
 /** Explicit internal/direct sales only; online sales keep their normal EC checks. */
-export const UNLISTED_SALE_MARKETS = ['直接取引','雑収入','トレファク業者間','リステージ業者間'] as const;
+export const UNLISTED_SALE_MARKETS = ['直接取引','雑収入','トレファク業者間','リステージ業者間','その他の業者'] as const;
 export interface SoldOutRequest {
   mutationId: string; inventoryId: string; expectedUpdatedAt: string;
   quantity: number; name: string; saleEndDate: string;

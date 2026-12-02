@@ -3,7 +3,7 @@ import { shiftDay } from './period';
 import type { AnalysisSource, Fact, Period, WholesaleSummary } from './types';
 
 // Match recorded destinations, never a broad "業販" substring or workflow label.
-const MARKETS = new Set(['リステージ', 'リステージ業者間', 'トレファク業者間', 'バッタヤ', 'バッタヤライブ']);
+const MARKETS = new Set(['リステージ', 'リステージ業者間', 'トレファク業者間', 'バッタヤ', 'バッタヤライブ', 'その他の業者']);
 
 export function wholesaleFact(row:AnalysisSource):Fact['wholesale'] {
   const market = row.market?.trim() ?? '';
@@ -30,10 +30,10 @@ export function summarizeWholesale(facts:readonly Fact[],period:Period,coverageE
   const total = (key:'sales'|'cost') => rows.reduce((sum,row)=>checked(sum+(row.wholesale![key]??0)),0);
   const sales = unknownSales ? null : total('sales');
   const cost = unknownCost ? null : total('cost');
-  const markets = ['リステージ','トレファク業者間','バッタヤ'].map(label=>{
+  const markets = ['リステージ','トレファク業者間','バッタヤ','その他の業者'].map(label=>{
     const members = rows.filter(row=>{
       const market=row.wholesale!.market;
-      return (market.startsWith('リステージ')?'リステージ':market.startsWith('バッタヤ')?'バッタヤ':'トレファク業者間')===label;
+      return (market.startsWith('リステージ')?'リステージ':market.startsWith('バッタヤ')?'バッタヤ':market)===label;
     });
     const amount = (key:'sales'|'cost') => members.some(row=>row.wholesale![key]===null) ? null
       : members.reduce((sum,row)=>checked(sum+row.wholesale![key]!),0);

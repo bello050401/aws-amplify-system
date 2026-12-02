@@ -10,7 +10,7 @@ import { ANALYSIS_VERSION, UNKNOWN, type AcquisitionLot, type AnalysisBuild, typ
 
 const SALES_START = '2026-01-01';
 const CLOSED_WORKFLOWS = new Set(['売り切れ', '発送完了', '出荷指示済', '出荷指示済み', '発送済み']);
-const EXCLUDED_MARKETS = new Set(['トレファク業者間', 'リステージ業者間', 'バッタヤライブ', '業販', '社員販売', 'SNS', 'SNS用途', '雑収入']);
+const EXCLUDED_MARKETS = new Set(['トレファク業者間', 'リステージ業者間', 'バッタヤライブ', 'その他の業者', '業販', '社員販売', 'SNS', 'SNS用途', '雑収入']);
 
 interface Assignment { category: string; kindId: string | null }
 interface LotOrigin { lot: AcquisitionLot; date: string }

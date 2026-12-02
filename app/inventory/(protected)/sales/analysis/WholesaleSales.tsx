@@ -8,7 +8,7 @@ const yen = (value:number|null) => value===null ? '—' : value.toLocaleString('
 export function WholesaleSales({summary}:{summary?:WholesaleSummary}) {
   return <section className="analysis-card wholesale-sales" aria-label="業販売上">
     <h2>業販売上</h2>
-    <p className="analysis-note">リステージ・トレファク業者間・バッタヤ。上で選択した売上期間の販売終了日で集計しています。</p>
+    <p className="analysis-note">リステージ・トレファク業者間・バッタヤ・その他の業者。上で選択した売上期間の販売終了日で集計しています。</p>
     {!summary ? <p role="status">業販の集計は更新待ちです。</p> : <>
       <div className="wholesale-totals">
         {[['売上（手数料控除後）',yen(summary.sales)],['原価',yen(summary.cost)],['粗利',yen(summary.profit)],['原価率',summary.costRate===null?'—':summary.costRate.toFixed(1)+'%']].map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}

@@ -12,7 +12,7 @@ export function NativeWholesaleSales({summary}:{summary?:WholesaleSummary}) {
   const path=(key:'sales'|'cost')=>{let open=false;return points.map((p,i)=>{if(p[key]===null){open=false;return '';}const value=(open?'L':'M')+x(i)+','+y(p[key]!);open=true;return value;}).join(' ');};
   return <View accessibilityLabel="業販売上" style={s.card}>
     <Text accessibilityRole="header" style={s.heading}>業販売上</Text>
-    <Text style={s.note}>リステージ・トレファク業者間・バッタヤ。上で選択した売上期間の販売終了日で集計しています。</Text>
+    <Text style={s.note}>リステージ・トレファク業者間・バッタヤ・その他の業者。上で選択した売上期間の販売終了日で集計しています。</Text>
     {!summary ? <Text style={s.note}>業販の集計は更新待ちです。</Text> : <>
       <View style={s.totals}>{[['売上（手数料控除後）',yen(summary.sales)],['原価',yen(summary.cost)],['粗利',yen(summary.profit)],['原価率',summary.costRate===null?'—':summary.costRate.toFixed(1)+'%']].map(([label,value])=><View key={label} style={s.tile}><Text style={s.note}>{label}</Text><Text style={s.value}>{value}</Text></View>)}</View>
       <Text style={s.note}>{summary.records}件 · 登録された販売手数料を控除。原価は登録購入金額の合計です。</Text>
