@@ -10,7 +10,7 @@ test('recommendations, duplicate offers, foreign currency, sold-out and malforme
 });
 test('fixed public GET sends no session and refuses redirects, blocks and changed destinations',async()=>{
  let calls=0;
- const transport=(async(input:any,init:any)=>{calls++;assert.equal(input,url);assert.equal(init.method,'GET');assert.equal(init.credentials,'omit');assert.equal(init.redirect,'manual');assert.deepEqual(init.headers,{Accept:'text/html'});return new Response(html(product()),{headers:{'content-type':'text/html'}});}) as typeof fetch;
+ const transport:typeof fetch=async(input,init)=>{calls++;assert.ok(init);assert.equal(input,url);assert.equal(init.method,'GET');assert.equal(init.credentials,'omit');assert.equal(init.redirect,'manual');assert.deepEqual(init.headers,{Accept:'text/html'});return new Response(html(product()),{headers:{'content-type':'text/html'}});};
  assert.equal((await readPublicMarkdownPrice(id,url,transport)).price,12000);assert.equal(calls,1);
  assert.equal((await readPublicMarkdownPrice(id,'https://other.example/'+id,transport)).price,null);assert.equal(calls,1);
  for(const status of [302,403,429,500])assert.equal((await readPublicMarkdownPrice(id,url,(async()=>new Response('',{status})) as typeof fetch)).price,null);

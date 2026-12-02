@@ -1,4 +1,4 @@
-import {parse} from 'parse5';
+import {parse,type DefaultTreeAdapterTypes} from 'parse5';
 import {mercariPublicListingUrl} from './markdown';
 export type PublicMarkdownPrice={price:number|null;checkedAt:string;reason?:string;stopBatch?:boolean;retryAfterSeconds?:number};
 const unknown=():PublicMarkdownPrice=>({price:null,checkedAt:new Date().toISOString(),reason:'公開ページの現在価格を確認できません。商品ページを確認してください。'});
@@ -6,20 +6,21 @@ const unknown=():PublicMarkdownPrice=>({price:null,checkedAt:new Date().toISOStr
 export function parsePublicMarkdownPrice(html:string,listingId:string):number|null{
  if(html.length>1000000||/captcha|access denied|robot verification|challenge-platform/i.test(html))return null;
  const root=parse(html),scripts:string[]=[];
- const visit=(node:any)=>{if(node.tagName==='script'&&node.attrs?.some((a:any)=>a.name==='type'&&a.value==='application/ld+json'))scripts.push((node.childNodes??[]).map((n:any)=>n.value??'').join(''));for(const child of node.childNodes??[])visit(child);};visit(root);
+ const visit=(node:DefaultTreeAdapterTypes.Node)=>{if('tagName' in node&&node.tagName==='script'&&node.attrs.some(a=>a.name==='type'&&a.value==='application/ld+json'))scripts.push(node.childNodes.map(n=>'value' in n?n.value:'').join(''));if('childNodes' in node)for(const child of node.childNodes)visit(child);};visit(root);
  const prices:number[]=[];let matches=0;
- const product=(value:any)=>{if(!value||typeof value!=='object')return;
-  if(Array.isArray(value)){value.forEach(product);return;}if(Array.isArray(value['@graph']))value['@graph'].forEach(product);
+ const isRecord=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
+ const product=(value:unknown)=>{if(Array.isArray(value)){value.forEach(product);return;}if(!isRecord(value))return;
+  if(Array.isArray(value['@graph']))value['@graph'].forEach(product);
   const types=Array.isArray(value['@type'])?value['@type']:[value['@type']];if(!types.includes('Product'))return;
   const identities=[value.url,value['@id']].filter(v=>v!==undefined);if(!identities.length||!identities.every(url=>typeof url==='string'&&mercariPublicListingUrl(listingId,url)))return;matches++;
   const offers=Array.isArray(value.offers)?value.offers:[value.offers];if(offers.length!==1)return;
-  for(const offer of offers){if(!offer||offer['@type']!=='Offer'||offer.priceCurrency!=='JPY'||!['https://schema.org/InStock','http://schema.org/InStock'].includes(offer.availability))continue;
-   if(offer.url!==undefined&&!mercariPublicListingUrl(listingId,offer.url))return;
+  for(const offer of offers){if(!isRecord(offer)||offer['@type']!=='Offer'||offer.priceCurrency!=='JPY'||typeof offer.availability!=='string'||!['https://schema.org/InStock','http://schema.org/InStock'].includes(offer.availability))continue;
+   if(offer.url!==undefined&&(typeof offer.url!=='string'||!mercariPublicListingUrl(listingId,offer.url)))return;
    const raw=offer.price;if(!(typeof raw==='number'||typeof raw==='string'&&/^[1-9]\d*$/.test(raw)))continue;const price=Number(raw);
    if(Number.isSafeInteger(price)&&price>=300&&price<=9999999)prices.push(price);
   }
  };
- for(const script of scripts)try{product(JSON.parse(script));}catch{return null;}
+ for(const script of scripts)try{const value:unknown=JSON.parse(script);product(value);}catch{return null;}
  return matches===1&&prices.length===1?prices[0]:null;
 }
 export async function readPublicMarkdownPrice(listingId:string,url:string,transport:typeof fetch=fetch):Promise<PublicMarkdownPrice>{
