@@ -21,3 +21,8 @@ export async function markdownJobsAction():Promise<MarkdownJob[]>{
  const a=await access();if(!a.owner)return [];
  return markdownJobsForActor(a.owner);
 }
+
+export async function readSelectedPublicMarkdownAction(request:import('@/lib/listing/markdownPublicServer').PublicMarkdownRequest){
+ const a=await access();if(a.role!=='ADMIN'&&a.role!=='EDITOR')throw Error('編集権限がありません。');
+ const {inspectSelectedPublicMarkdown}=await import('@/lib/listing/markdownPublicServer');return inspectSelectedPublicMarkdown(request);
+}
