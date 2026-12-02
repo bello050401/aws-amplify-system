@@ -1,5 +1,5 @@
-import {MarkdownPreview} from './src/preview/MarkdownPreview';
-import {WholesalePreview} from './src/preview/WholesalePreview';
+import {MarkdownPreview,createMarkdownPreviewPorts} from './src/preview/MarkdownPreview';
+import {WholesalePreview,createWholesalePreviewPorts} from './src/preview/WholesalePreview';
 import { SystemErrorBoundary } from './src/ui/SystemErrorBoundary';
 import {NativePartnerCatalogPreview} from './src/preview/NativePartnerCatalogPreview';
 import {ListPreferences} from './src/domain/listPreferences';
@@ -43,6 +43,7 @@ function Preview() {
   const uploadedPhotos=useRef(new Map<string,string>());
   if(categoryTest){records.current[0].category='補修待ち,市川確認';}
   const ports = useMemo<StaffAppPorts>(() => ({
+    ...(typeof window!=='undefined'&&new URLSearchParams(window.location.search).has('navigation-test')?{markdown:createMarkdownPreviewPorts(true),wholesale:createWholesalePreviewPorts(),openEcListings:async page=>{window.open('/inventory/listings'+(page==='markdown'?'/markdown':''),'_blank');}}:{}),
     listPreferences:new ListPreferences(AsyncStorage,'ui-preview','preview-only'),
     snapshot: new SnapshotStore(loadingTest ? { ...AsyncStorage, setItem: async (key, value) => {
       await new Promise(resolve => setTimeout(resolve, 2500)); await AsyncStorage.setItem(key, value);
