@@ -1,6 +1,6 @@
 import {SecretsManagerClient,GetSecretValueCommand} from '@aws-sdk/client-secrets-manager';
 import type {PurchaseMail} from './mailParser';
-import {yahooSenderAuthenticated,mercariSenderAuthenticated} from './mailAuthentication';
+import {yahooSenderAuthenticated,mercariSenderAuthenticated,baseSenderAuthenticated} from './mailAuthentication';
 type Part={mimeType?:string;body?:{data?:string};headers?:{name:string;value:string}[];parts?:Part[]};
 export function gmailResponseError(status:number,body:unknown){const e=body as {error?:{errors?:{reason?:string}[]}};if(status===429||e?.error?.errors?.some(x=>/rateLimit|quota/i.test(x.reason||'')))return 'GMAIL_RATE_LIMIT';return status===401||status===403?'GMAIL_AUTH_REQUIRED':'GMAIL_UNAVAILABLE';}
 export async function purchaseGmailReader(){
@@ -11,13 +11,20 @@ export async function purchaseGmailReader(){
  let lastRead=0;
  const get=async(path:string)=>{for(let attempt=0;attempt<3;attempt++){const delay=500-(Date.now()-lastRead);if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay));lastRead=Date.now();const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me'+path,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+token.access_token}});const body=await r.json();if(r.ok)return body;const code=gmailResponseError(r.status,body);if(code!=='GMAIL_RATE_LIMIT'||attempt===2)throw Error(code);await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));}throw Error('GMAIL_UNAVAILABLE');};
  return {
+  watch:async(topicName:string,mailbox:string)=>{
+   const profile=await get('/profile');if(profile.emailAddress?.toLowerCase()!==mailbox.toLowerCase())throw Error('GMAIL_MAILBOX_MISMATCH');
+   const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/watch',{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+token.access_token,'Content-Type':'application/json'},body:JSON.stringify({topicName})});
+   const body=await r.json();if(!r.ok)throw Error(gmailResponseError(r.status,body));
+   if(!/^\d+$/.test(body.historyId)||!/^\d+$/.test(body.expiration)||Number(body.expiration)<=Date.now())throw Error('GMAIL_WATCH_INVALID');
+   return {historyId:String(body.historyId),expiration:String(body.expiration)};
+  },
   list:async(query:string,page?:string)=>get('/messages?'+new URLSearchParams({q:query,maxResults:'50',...(page?{pageToken:page}:{})})),
   read:async(id:string):Promise<PurchaseMail>=>{
    if(!/^[a-zA-Z0-9_-]+$/.test(id))throw Error('INVALID_ID');
    const m=await get('/messages/'+id+'?format=full');const text:string[]=[],html:string[]=[];
    const visit=(p:Part)=>{if(p.body?.data&&p.mimeType==='text/plain')text.push(Buffer.from(p.body.data,'base64url').toString('utf8'));if(p.body?.data&&p.mimeType==='text/html')html.push(Buffer.from(p.body.data,'base64url').toString('utf8'));p.parts?.forEach(visit);};if(m.payload)visit(m.payload);
    const h=(key:string)=>(m.payload?.headers as Part['headers'])?.find(v=>v.name.toLowerCase()===key)?.value||'';
-   return {gmailId:id,from:h('from'),subject:h('subject'),receivedAt:new Date(Number(m.internalDate)).toISOString(),text:text.join('\n'),html:html.join('\n'),authenticatedYahooSender:yahooSenderAuthenticated(m.payload?.headers||[]),authenticatedMercariSender:mercariSenderAuthenticated(m.payload?.headers||[])};
+   return {gmailId:id,from:h('from'),subject:h('subject'),receivedAt:new Date(Number(m.internalDate)).toISOString(),text:text.join('\n'),html:html.join('\n'),authenticatedYahooSender:yahooSenderAuthenticated(m.payload?.headers||[]),authenticatedMercariSender:mercariSenderAuthenticated(m.payload?.headers||[]),authenticatedBaseSender:baseSenderAuthenticated(m.payload?.headers||[])};
   }
  };
 }

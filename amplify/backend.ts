@@ -132,6 +132,12 @@ backend.yahooPaymentReconciler.resources.lambda.grantInvoke(backend.purchaseNoti
 backend.purchaseNotifications.addEnvironment('YAHOO_PAYMENT_FUNCTION',backend.yahooPaymentReconciler.resources.lambda.functionName);
 purchaseTable.grantReadWriteData(backend.purchaseNotifications.resources.lambda);
 backend.purchaseNotifications.addEnvironment('SALE_CANDIDATES_TABLE',purchaseTable.tableName);
+// Topic is opt-in until the authenticated subscription and Hosting environment
+// are configured. The existing schedule renews daily and recovers missed mail.
+if(process.env.GMAIL_WATCH_TOPIC){
+ backend.purchaseNotifications.addEnvironment('GMAIL_WATCH_TOPIC',process.env.GMAIL_WATCH_TOPIC);
+ backend.purchaseNotifications.addEnvironment('GMAIL_PUSH_MAILBOX',process.env.GMAIL_PUSH_MAILBOX||'bello050401@gmail.com');
+}
 backend.purchaseNotifications.resources.lambda.addToRolePolicy(new PolicyStatement({actions:['dynamodb:GetItem','dynamodb:UpdateItem'],resources:[backend.data.resources.tables['BaseOAuthToken'].tableArn]}));
 backend.purchaseNotifications.addEnvironment('BASE_OAUTH_TOKEN_TABLE_NAME',backend.data.resources.tables['BaseOAuthToken'].tableName);
 backend.purchaseNotifications.resources.lambda.addToRolePolicy(new PolicyStatement({actions:['secretsmanager:GetSecretValue'],resources:[`arn:aws:secretsmanager:us-west-2:${purchaseStack.account}:secret:bello/base-app-credentials-*`]}));

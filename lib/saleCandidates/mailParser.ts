@@ -3,7 +3,7 @@ export {candidateKey} from './identity';
 import type {SaleCandidate,SaleChannel} from './model';
 import {parseYahooMail} from './yahooMail';
 import {mercariOrderIdentity} from './mercariMailIdentity';
-export type PurchaseMail={gmailId:string;from:string;subject:string;receivedAt:string;text?:string;html?:string;authenticatedYahooSender?:boolean;authenticatedMercariSender?:boolean};
+export type PurchaseMail={gmailId:string;from:string;subject:string;receivedAt:string;text?:string;html?:string;authenticatedYahooSender?:boolean;authenticatedMercariSender?:boolean;authenticatedBaseSender?:boolean};
 export const PURCHASE_QUERY_VERSION=4;
 export const PURCHASE_QUERY='newer_than:7d {(from:noreply@thebase.in subject:商品購入通知) (from:no-reply@mercari-shops.com subject:発送をお願いします) (from:auction-master@mail.yahoo.co.jp {subject:落札 subject:お届け先住所確定 subject:商品を発送してください})}';
 export function mailText(mail:PurchaseMail){

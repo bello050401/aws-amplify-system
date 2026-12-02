@@ -67,3 +67,34 @@ identity. This limitation must not be presented as automatic recognition.
 Verification: `node --import tsx --test lib/saleCandidates/desktopJobs.test.ts`.
 These tests use memory-only storage and do not mutate live inventory or EC sites.
 Deployment and an actual approved desktop session must be verified separately.
+
+Task `task_55290e61442ee1a879` adds a browser-free maintainer preflight:
+
+```powershell
+node scripts/sale-desktop-preflight.mjs "C:/Users/win/AppData/Local/BELLO/development/yahoo-single-quantity-20261123/amplify_outputs.json"
+```
+
+It uses the existing `Bello` AWS profile and only projected reads of the durable
+desktop/automatic receipts and their current candidate rows. It neither writes
+data nor starts Chrome or a model. Run it from the reviewed checkout with its
+existing dependencies. The one JSON response has three possible states:
+
+* `EMPTY`, exit 0: every bounded scan finished and current candidates exclude all
+  pending hints. End the heartbeat without opening a browser.
+* `READY`, exit 0: `ready` contains durable receipt IDs and permitted review modes.
+  Open the ordinary BELLO UI, re-read the exact receipt, and use its existing
+  identity/claim/write guards. A hint grants no permission to write. Previously
+  attempted writes have mode `RECONCILE_ONLY`.
+* `UNKNOWN`, exit 2: reads, configuration or budgets failed. This is not an empty
+  queue. Do not open Chrome merely to check the queue or label it successful;
+  retain the diagnostic and retry the read on the next fallback run.
+
+The preflight preserves immediate first inspection, original six-hour failure
+windows, active leases and the 24-hour availability deadline. Complete, attention,
+deleted, archived, missing and explicitly manual/cancelled orders are excluded.
+Recent BASE/Yahoo binding holds are hints to verify an existing exact link only.
+The preflight does not claim jobs, acknowledge delivery or change retry history;
+repeated hints are intentional and the existing durable UI claims remain the
+deduplication boundary. A concurrent new receipt can arrive after a scan and is
+picked up by the next fallback run. This is a read-only polling optimization;
+direct cloud-event delivery into the Codex app is not established by this code.

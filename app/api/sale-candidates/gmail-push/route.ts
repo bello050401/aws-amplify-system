@@ -1,0 +1,26 @@
+import {LambdaClient,InvokeCommand} from '@aws-sdk/client-lambda';
+import {candidateConfig} from '@/lib/saleCandidates/store';
+import {parseGmailPush,verifyGmailPushToken,gmailPushImported} from '@/lib/saleCandidates/gmailPush';
+export const dynamic='force-dynamic';
+export const maxDuration=180;
+export async function POST(request:Request){
+ const audience=process.env.GMAIL_PUSH_AUDIENCE,serviceAccount=process.env.GMAIL_PUSH_SERVICE_ACCOUNT,subscription=process.env.GMAIL_PUSH_SUBSCRIPTION,mailbox=process.env.GMAIL_PUSH_MAILBOX;
+ const reply=(status:number)=>new Response(null,{status,headers:{'Cache-Control':'no-store'}});
+ if(!audience||!serviceAccount||!subscription||!mailbox)return reply(503);
+ const config={audience,serviceAccount,subscription,mailbox},bearer=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_.-]+)$/)?.[1];
+ if(!bearer)return reply(401);
+ try{await verifyGmailPushToken(bearer,config);}catch{return reply(401);}
+ let historyId:string;
+ try{
+  if(Number(request.headers.get('content-length')||0)>8192)return reply(413);
+  const reader=request.body?.getReader();if(!reader)return reply(400);
+  const chunks:Uint8Array[]=[];let size=0;
+  try{while(true){const part=await reader.read();if(part.done)break;size+=part.value.length;if(size>8192){await reader.cancel();return reply(413);}chunks.push(part.value);}}finally{reader.releaseLock();}
+  historyId=parseGmailPush(JSON.parse(Buffer.concat(chunks).toString('utf8')),config).historyId;
+ }catch{return reply(400);}
+ try{
+  const r=await new LambdaClient({region:process.env.AWS_REGION||'us-west-2',maxAttempts:1}).send(new InvokeCommand({FunctionName:candidateConfig().functionName,InvocationType:'RequestResponse',Payload:Buffer.from(JSON.stringify({source:'gmail-push',historyId}))}),{abortSignal:AbortSignal.timeout(170000)});
+  if(r.FunctionError||!r.Payload)return reply(503);
+  return reply(gmailPushImported(JSON.parse(Buffer.from(r.Payload).toString()))?204:503);
+ }catch{return reply(503);}
+}

@@ -7,11 +7,14 @@ import {randomUUID} from 'node:crypto';
 import {parseBaseOrder} from './baseOrders';
 import {candidateKey} from './mailParser';
 
-export async function importBaseOrdersCore(db:DynamoDBDocumentClient,table:string,getAccessToken:()=>Promise<string>,transport:typeof fetch=fetch){
+export async function importBaseOrdersCore(db:DynamoDBDocumentClient,table:string,getAccessToken:()=>Promise<string>,transport:typeof fetch=fetch,options:{eventDriven?:boolean;slowRecovery?:boolean}={}){
  const owner=randomUUID(),now=Date.now();
+ try{await db.send(new UpdateCommand({TableName:table,Key:{id:'BASE_IMPORT_LOCK'},UpdateExpression:'SET ownerId=:o,expiresAt=:e',ConditionExpression:'attribute_not_exists(expiresAt) OR expiresAt<:n',ExpressionAttributeValues:{':o':owner,':e':now+210000,':n':now}}));}catch(e){if((e as Error).name==='ConditionalCheckFailedException')return {ok:true,busy:true,created:0};throw e;}
+ try{
  const previous=(await db.send(new GetCommand({TableName:table,Key:{id:'BASE_IMPORT_STATUS'},ConsistentRead:true}))).Item;
- if(previous?.lastAttemptAt&&now-Date.parse(previous.lastAttemptAt)<240000&&!previous.error)return {ok:true,created:0,skipped:true};
- try{await db.send(new UpdateCommand({TableName:table,Key:{id:'BASE_IMPORT_LOCK'},UpdateExpression:'SET ownerId=:o,expiresAt=:e',ConditionExpression:'attribute_not_exists(expiresAt) OR expiresAt<:n',ExpressionAttributeValues:{':o':owner,':e':now+180000,':n':now}}));}catch(e){if((e as Error).name==='ConditionalCheckFailedException')return {ok:true,busy:true,created:0};throw e;}
+ const completedAge=now-Date.parse(previous?.lastCompletedAt);
+ if(options.slowRecovery&&!options.eventDriven&&!previous?.error&&!previous?.start&&completedAge>=0&&completedAge<1800000)return {ok:true,created:0,skipped:true};
+ if(!options.eventDriven&&previous?.lastAttemptAt&&now-Date.parse(previous.lastAttemptAt)<240000&&!previous.error)return {ok:true,created:0,skipped:true};
  const jst=(t:number)=>new Date(t+9*3600000).toISOString().slice(0,19).replace('T',' ');
  let created=0,offset=Number(previous?.offset||0);const start=previous?.start??jst(Math.min(now-7*86400000,previous?.lastCompletedAt?Date.parse(previous.lastCompletedAt)-86400000:now)),end=previous?.end??jst(now);
  try{
@@ -40,7 +43,7 @@ export async function importBaseOrdersCore(db:DynamoDBDocumentClient,table:strin
   }
   const complete=page.orders.length<10;
   await db.send(new PutCommand({TableName:table,Item:{id:'BASE_IMPORT_STATUS',lastAttemptAt:new Date().toISOString(),lastSuccessAt:new Date().toISOString(),lastCompletedAt:complete?new Date().toISOString():previous?.lastCompletedAt??null,created,...(!complete?{offset,start,end}:{})}}));
-  return {ok:true,created,more:!complete};
+  return {ok:true,created,more:!complete,scanEnd:end};
  }catch(e){const code=(e as Error).message==='BASE_ORDERS_AUTH_REQUIRED'?'BASE_ORDERS_AUTH_REQUIRED':'BASE_ORDERS_READ_FAILED';await db.send(new PutCommand({TableName:table,Item:{id:'BASE_IMPORT_STATUS',lastAttemptAt:new Date().toISOString(),lastSuccessAt:previous?.lastSuccessAt??null,lastCompletedAt:previous?.lastCompletedAt??null,error:code,offset,start,end}}));return {ok:false,created,code};}
- finally{await db.send(new UpdateCommand({TableName:table,Key:{id:'BASE_IMPORT_LOCK'},UpdateExpression:'SET expiresAt=:z',ConditionExpression:'ownerId=:o',ExpressionAttributeValues:{':z':0,':o':owner}}));}
+ }finally{await db.send(new UpdateCommand({TableName:table,Key:{id:'BASE_IMPORT_LOCK'},UpdateExpression:'SET expiresAt=:z',ConditionExpression:'ownerId=:o',ExpressionAttributeValues:{':z':0,':o':owner}}));}
 }
