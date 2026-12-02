@@ -79,7 +79,7 @@ export function MarkdownTable({ initialData, loadData, plan, submitData, getJob,
     if(!editable||!readPublicPrice||flight.current||Date.now()<publicRetryAt)return;
     const targets=chosen.filter(row=>!!row.source?.mercariPublicUrl);if(!targets.length)return;
     flight.current=true;setBusy(true);setMessage('選択した商品の公開価格を1件ずつ確認しています。');
-    try{const stopped=await readSelectedMarkdownPublicPrices(targets,async row=>{try{return await readPublicPrice(row);}catch{return {price:null,checkedAt:new Date().toISOString(),reason:'確認中に商品情報が変わったか、公開価格を取得できませんでした。再読み込みしてください。'};}},(row,result)=>setPublicPrices(previous=>({...previous,[row.id]:result})));
+    try{const stopped=await readSelectedMarkdownPublicPrices<MarkdownRowView,PublicPrice>(targets,async row=>{try{return await readPublicPrice(row);}catch{return {price:null,checkedAt:new Date().toISOString(),reason:'確認中に商品情報が変わったか、公開価格を取得できませんでした。再読み込みしてください。'};}},(row,result)=>setPublicPrices(previous=>({...previous,[row.id]:result})));
      if(stopped){setPublicRetryAt(Date.now()+Math.max(stopped.retryAfterSeconds??60,1)*1000);setMessage((stopped.reason??'利用制限のため確認を中止しました。')+(stopped.retryAfterSeconds!==undefined?` 再確認まで少なくとも${stopped.retryAfterSeconds}秒お待ちください。`:''));return;}setMessage('選択した商品の公開価格確認が終了しました。行を開いて試算できます。未確認の商品は実行できません。');}
     finally{flight.current=false;setBusy(false);}
   }
