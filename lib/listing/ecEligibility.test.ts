@@ -17,7 +17,7 @@ test('pre-existing unselected industry products remain eligible under their orig
   assert.equal(isEcListingEligible('販売中',{customFields:{__belloWholesaleOnly:'true'}}),true);
 });
 test('existing forbidden categories remain forbidden without an allocation flag',()=>{
-  for(const category of ['発送完了','事務所備品','コーディネート用','無償提供','破棄'])assert.equal(isEcListingEligible(category,{customFields:{}}),false);
+  for(const category of ['発送完了','事務所備品','コーディネート用','リース/コーディネート','　リース／コーディネート　','無償提供','破棄'])assert.equal(isEcListingEligible(category,{customFields:{}}),false);
 });
 test('publication refusal explains the selected allocation rather than mislabeling selling category',()=>{
   assert.match(ecListingIneligibleReason('販売中',{customFields:{__belloWholesaleOnly:true}}),/業者間用/);

@@ -6,6 +6,7 @@ import {withHumanEdits} from './humanEdits';
 
 test('half/full commas, spaces and duplicate names resolve to individual categories',()=>{
  assert.deepEqual(splitCategoryNames(' 販売中， 業者間,販売中 , '),['販売中','業者間']);
+ assert.deepEqual(splitCategoryNames(' リース/コーディネート，販売中,リース/コーディネート '),['リース/コーディネート','販売中']);
  assert.deepEqual(inventoryCategoryIds({categoryId:'old',categoryIds:[]}),[]);
  assert.deepEqual(replaceMovementCategory(['sale','wholesale','plus'],['plus','kawagoe'],'kawagoe'),['sale','wholesale','kawagoe']);
 });

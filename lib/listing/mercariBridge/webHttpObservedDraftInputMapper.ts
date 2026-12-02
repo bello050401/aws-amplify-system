@@ -79,7 +79,7 @@ const SOURCE_CODE = /^[A-Za-z0-9_-]{1,40}$/;
 // Mirrors the EC exclusion names in ecEligibility.ts without loading its
 // server data dependencies in this isolated mapping module.
 const EXCLUDED_CATEGORIES = new Set(["補修待ち", "発送完了", "事務所備品",
-  "コーディネート用", "無償提供", "破棄", "売り切れ"]);
+  "コーディネート用", "リース/コーディネート", "無償提供", "破棄", "売り切れ"]);
 const normalizeCategory = (value: string) =>
   value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 const complete = (value: unknown): value is string =>

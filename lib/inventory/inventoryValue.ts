@@ -8,7 +8,7 @@ export const VALUE_GROUPS = [
   { key: 'listing', label: '出品待ち', color: '#58a49b' },
   { key: 'selling', label: '販売中', color: '#264e47' },
   { key: 'hold', label: '保留', color: '#c58c86' },
-  { key: 'coordination', label: 'コーディネート用', color: '#678eb0' },
+  { key: 'coordination', label: 'リース/コーディネート', color: '#678eb0' },
   { key: 'wholesale', label: '業者間', color: '#9b8ba5' },
   { key: 'other', label: 'その他', color: '#929b94' },
 ] as const;
@@ -32,7 +32,7 @@ export type InventoryValueView = { status: 'ok'; value: InventoryValue } | { sta
 // Exact workflow labels used by existing inventory/sales workflows. No substring matching.
 const excludedCategories = new Set(['破棄','廃棄','発送完了','発送済み','売り切れ','入金待ち','未入金','売り切れ 未入金','出荷指示済','出荷指示済み','無償提供']);
 const groupAliases:Record<string,string>={
-  '補修待ち':'repair','保留':'hold','コーディネート用':'coordination','撮影待ち':'photo','出品待ち':'listing','五十嵐さん':'listing',
+  '補修待ち':'repair','保留':'hold','コーディネート用':'coordination','リース/コーディネート':'coordination','撮影待ち':'photo','出品待ち':'listing','五十嵐さん':'listing',
   '販売中':'selling','出品中':'selling','複数在庫 未出品':'selling','複数在庫未出品':'selling','業者間':'wholesale',
 };
 const keyForLabel=(name:string)=>groupAliases[name];

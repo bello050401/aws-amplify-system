@@ -104,7 +104,7 @@ const stringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length > 0 && value.every(nonempty);
 const validClock = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const excludedCategories = new Set(["補修待ち", "発送完了", "事務所備品",
-  "コーディネート用", "無償提供", "破棄", "売り切れ"]);
+  "コーディネート用", "リース/コーディネート", "無償提供", "破棄", "売り切れ"]);
 const normalizedCategory = (value: string) =>
   value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 

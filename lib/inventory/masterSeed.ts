@@ -20,7 +20,7 @@ const CATEGORY_SEED = [
   "出荷指示済",
   "発送完了",
   "保留",
-  "コーディネート用",
+  "リース/コーディネート",
   "事務所備品",
   "業者間",
   "川越移動予定",
@@ -44,6 +44,11 @@ async function seedModel(model: MasterModelName, names: readonly string[]): Prom
   // entered "破棄　" (full-width trailing space) would seed a second,
   // effectively-identical "破棄" right next to it.
   const existingNormalized = new Set(existing.map((e) => normalizeMasterName(e.name)));
+  // A deployment may precede the explicit master rename. Treat the legacy
+  // category as the same seed so opening settings cannot create a duplicate.
+  if (model === "Category" && existingNormalized.has(normalizeMasterName("コーディネート用"))) {
+    existingNormalized.add(normalizeMasterName("リース/コーディネート"));
+  }
   const missing = names.filter((n) => !existingNormalized.has(normalizeMasterName(n)));
   if (missing.length === 0) return;
 
