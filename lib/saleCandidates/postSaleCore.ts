@@ -167,6 +167,10 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
   }
   if(prior?.adjustment&&started.has(channel)){if(packSizes[channel]!==undefined&&packSizes[channel]!==prior.unitsPerListing)throw new PostSaleError('処理開始後は点数を変更できません。');rows.push({...prior,state:'READY'});continue;}
   const linked=catalog.channels[channel]?.[source.id];
+  // Preserve unknown proof even while its binding is missing or replaced.
+  if(channel==='BASE'&&prior?.operation==='STOP'&&['VERIFY_REQUIRED','BLOCKED'].includes(prior.state)){
+   rows.push(linked?.externalId===prior.externalId?await readBackBaseStop(prior):{...prior,state:'VERIFY_REQUIRED',message:'BASEの紐付けが変わっています。前回の停止は再送せず確認してください。'});continue;
+  }
   if(!linked?.externalId)continue;
   if(prior&&prior.externalId!==linked.externalId){rows.push({...prior,state:'BLOCKED',message:'出品番号が変更されています。EC出品画面で確認してください。'});continue;}
   const fresh=remote?.channels[channel];
@@ -226,6 +230,7 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
  if(resume){
   // An interrupted external call is observed first. Durable child receipts prevent replay.
   for(const row of p.rows.filter(r=>r.state==='VERIFY_REQUIRED')){
+   if(row.channel==='BASE'&&row.operation==='STOP')continue; // Reconciled below through the official read API only.
    if(ports.automatic&&row.channel==='YAHOO'&&row.operation==='STOP'){row.message=yahooFeeHold;}
    else if(row.adjustment)row.state='READY';
    else if(row.operation==='STOP'&&row.review){const r=await ports.executeStop(row.review,actor);row.message=r.message;if(r.status==='DONE')row.state='DONE';}
@@ -234,6 +239,14 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
   await persist(p);
  }
  for(const row of p.rows){
+  if(row.channel==='BASE'&&row.operation==='STOP'&&row.state==='VERIFY_REQUIRED'){
+   try{
+    const catalog=await ports.catalog(p.sourceId);
+    if(catalog.errors.length||catalog.channels.BASE?.[p.sourceId]?.externalId!==row.externalId)throw Error('BASE_BINDING_CHANGED');
+    Object.assign(row,await readBackBaseStop(row));
+   }catch{row.message='BASEの停止結果を確認できません。再送せず、同じ受付で確認してください。';}
+   await persist(p);continue;
+  }
   if(ports.automatic&&row.channel==='YAHOO'&&row.operation==='STOP'&&row.state==='VERIFY_REQUIRED'&&row.automaticYahooNoFee&&ports.automaticYahooStop){
    try{const result=await ports.automaticYahooStop({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:row.externalId,reconcileOnly:true});row.state=result.status==='DONE'?'DONE':'VERIFY_REQUIRED';row.message=result.message;}catch{row.message=yahooFeeHold;}
    await persist(p);continue;
@@ -262,7 +275,7 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
     if(result.status==='WAIT'){p.nextAt=result.nextAt??Date.now()+30000;p.state=ports.background?'QUEUED':'REVIEW';await persist(p);return p;}
    }else if(row.operation==='STOP'&&row.review){
     const result=await ports.executeStop(row.review,actor);
-    row.state=result.status==='DONE'?'DONE':result.status==='WAIT'?'READY':'BLOCKED';row.message=result.message;
+    row.state=result.status==='DONE'?'DONE':result.status==='WAIT'?'READY':row.channel==='BASE'?'VERIFY_REQUIRED':'BLOCKED';row.message=result.message;
     if(result.status==='WAIT'){p.nextAt=result.nextAt??Date.now()+30000;p.state=ports.background?'QUEUED':'REVIEW';await persist(p);return p;}
    }else if(row.channel==='BASE'&&row.targetQuantity!==undefined){
     const linked=await getChannelListing(p.sourceId,'BASE');if(linked?.externalListingId!==row.externalId)throw new PostSaleError('紐付けが変わりました。');
@@ -277,6 +290,15 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
  p.state=p.rows.every(r=>r.state==='DONE')?'COMPLETE':'ATTENTION';await persist(p);if(p.state==='COMPLETE'&&!p.quantityDeferred)await ports.releaseStock?.(p.sourceId,candidateId);return p;
 }
 async function persist(p:PostSalePlan){await db.send(new PutCommand({TableName:table,Item:{pk:key(p.id).pk,...p,updatedAt:new Date().toISOString()},ConditionExpression:'#t=:t',ExpressionAttributeNames:{'#t':'token'},ExpressionAttributeValues:{':t':p.token}}));}
+
+/** Exact official item read only. An active or unreadable item never authorizes another STOP. */
+async function readBackBaseStop(row:Row):Promise<Row>{
+ try{
+  const observed=await readBaseItem(row.externalId);
+  if(observed.id!==row.externalId)throw Error('BASE_LISTING_CHANGED');
+  return observed.visible===false?{...row,state:'DONE',message:'BASEの出品停止を公式APIで確認しました。'}:{...row,state:'VERIFY_REQUIRED',message:'BASEは出品中です。前回の停止は再送せず、販売先で確認してください。'};
+ }catch{return {...row,state:'VERIFY_REQUIRED',message:'BASEの停止結果を確認できません。再送せず、同じ受付で確認してください。'};}
+}
 
 export interface PostSalePorts {
  automatic?:boolean;

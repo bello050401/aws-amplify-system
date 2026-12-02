@@ -2,7 +2,7 @@ const {build}=require('esbuild'),vm=require('node:vm'),assert=require('node:asse
 (async()=>{
 const inputBundle=await build({entryPoints:['lib/inventory/soldOutInput.ts'],bundle:true,platform:'node',format:'cjs',write:false});
 const inputModule={exports:{}};vm.runInNewContext(inputBundle.outputFiles[0].text,{module:inputModule,exports:inputModule.exports,Date});
-let unlisted=false,unlistedMarker=true,unlistedGuardFailure=false,unlistedChecks=0;
+let unlisted=false,unlistedMarker=true,unlistedGuardFailure=false,unlistedChecks=0,baseVisible=true;
 const built=await build({stdin:{contents:"export * from './lib/saleCandidates/postSale';export {reviewPostSaleCore,executePostSaleCore} from './lib/saleCandidates/postSaleCore';",resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'cjs',write:false,plugins:[{name:'isolate-ports',setup(b){b.onResolve({filter:/.*/},a=>a.kind==='entry-point'||['./postSaleCore','./lib/saleCandidates/postSale','./lib/saleCandidates/postSaleCore'].includes(a.path)?undefined:{path:a.path,external:true});}}]});
 let blankFromSync=false,soldCategory=false,deferred=false,paymentState,plans=new Map(),calls=[],stock=5,title='【在庫5】椅子',remaining=3,market='MERCARI',version='v1',remoteFailure=false,sourceCount=null,soldCount=2,saleIdentity=true,fullSale=false,soldOrder='order',soldVersion=null,selling=false,deleted=false,observation={remote:null,reviews:{}},reviewFailure=false;
 const candidate=()=>({id:'c',state:'DONE',yahooPaymentState:paymentState,channel:market,orderId:'order',result:{sourceId:'source',soldId:fullSale||deferred?'source':'sold',soldQuantity:2,...(unlisted?{withoutEconveniListing:true}:{}),...(deferred?{quantityDeferred:true,sourceQuantity:remaining+2}:{}),remainingQuantity:remaining,updatedAt:'v1'}});
@@ -21,7 +21,7 @@ const mods={
  '@/app/actions/ecListingCatalog':{getEcListingCatalogAction:async()=>({errors:[],channels:Object.fromEntries(['BASE','MERCARI_SHOPS','YAHOO'].map(c=>[c,{source:{externalId:c+'-id',state:'ACTIVE'}}]))})},
  '@/app/actions/ecListingOperations':{reviewEcListingAction:async(id,channel)=>({inventoryId:id,channel,status:'READY',token:channel,message:'停止確認'}),executeEcListingAction:async r=>{calls.push(['STOP',r.channel]);return{status:'DONE',message:'停止済み'};}},
  '@/lib/listing/service':{getChannelListing:async()=>({externalListingId:'BASE-id'})},
- '@/lib/listing/base/manualLifecycle':{readBaseItem:async()=>({title,quantity:stock,visible:true,hasVariations:false}),claimBaseManual:async()=>({}),finishBaseManual:async()=>{}},
+ '@/lib/listing/base/manualLifecycle':{readBaseItem:async id=>({id,title,quantity:stock,visible:baseVisible,hasVariations:false}),claimBaseManual:async()=>({}),finishBaseManual:async()=>{}},
  '@/lib/listing/base/adapter':{setManualBaseStock:async(id,q,t)=>{calls.push(['STOCK',id,q]);stock=q;title=t;if(remoteFailure)throw Error('Lost response');}}
 };
 mods['./store']=mods['@/lib/saleCandidates/store'];const module={exports:{}};vm.runInNewContext(built.outputFiles[0].text,{module,exports:module.exports,require:k=>{if(!(k in mods))throw Error('Unexpected dependency '+k);return mods[k];},Date,Map,Set,console});
@@ -144,7 +144,7 @@ await run();assert.equal(stopping,1); // No sleep or early resend; next schedule
 plans.get('SALE_EC#c').nextAt=0;wait=false;bg=await run();assert.equal(bg.state,'COMPLETE');assert.equal(stopping,3);assert(!bg.rows.some(r=>r.channel==='YAHOO'));
 await run();assert.equal(stopping,3);
 reset();remaining=0;market='YAHOO';p=await reviewPostSale('c','owner');Object.assign(plans.get('SALE_EC#c'),{state:'QUEUED',queuedAt:new Date().toISOString()});version='changed';await assert.rejects(run,/商品が変わり/);assert.equal(stopping,3);
-reset();remaining=0;market='YAHOO';p=await reviewPostSale('c','owner');Object.assign(plans.get('SALE_EC#c'),{state:'EXECUTING',queuedAt:new Date().toISOString(),executionLeaseUntil:Date.now()-1});plans.get('SALE_EC#c').rows[0].state='VERIFY_REQUIRED';bg=await run();assert.equal(bg.state,'COMPLETE');assert.equal(stopping,5); // Protected child receipt is consulted on recovery.
+reset();remaining=0;market='YAHOO';p=await reviewPostSale('c','owner');Object.assign(plans.get('SALE_EC#c'),{state:'EXECUTING',queuedAt:new Date().toISOString(),executionLeaseUntil:Date.now()-1});plans.get('SALE_EC#c').rows[0].state='VERIFY_REQUIRED';bg=await run();assert.equal(bg.state,'ATTENTION');assert.equal(stopping,4);assert.equal(bg.rows[0].state,'VERIFY_REQUIRED'); // BASE unknown STOP never re-enters the write adapter.
 // Actual automatic planner/executor: all six channel/stock branches, with external boundaries replaced.
 mods['@/lib/saleCandidates/store'].candidateStore=()=>({get:async()=>({...candidate(),externalListingId:market==='YAHOO'?'YAHOO-id':market==='MERCARI'?'MERCARI_SHOPS-id':'BASE-id'})});
 const auto={automatic:true,catalog:mods['@/app/actions/ecListingCatalog'].getEcListingCatalogAction,reviewStop:mods['@/app/actions/ecListingOperations'].reviewEcListingAction,executeStop:mods['@/app/actions/ecListingOperations'].executeEcListingAction,desktopMercari:async r=>{calls.push(['DESKTOP',r.externalId,r.targetQuantity]);return {status:'DONE',message:'verified title/photo/quantity'};}};
@@ -217,7 +217,49 @@ resetUnlisted();plans.set('SALE_EC#c',{state:'REVIEW',rows:[{channel:'BASE',stat
 await assert.rejects(()=>module.exports.reviewPostSaleCore(directPorts,'c','owner'),/受付済みのEC処理/);assert.equal(plans.get('SALE_EC#c').token,'existing');assert.equal(calls.length,0);
 resetUnlisted();plans.set('SALE_EC#c',{state:'QUEUED',rows:[{channel:'BASE',state:'READY'}],token:'queued',queuedAt:'2026-11-25T00:00:00Z'});
 assert.equal((await module.exports.reviewPostSaleCore(directPorts,'c','owner')).token,'queued');assert.equal(plans.get('SALE_EC#c').state,'QUEUED');assert.equal(unlistedChecks,0);assert.equal(calls.length,0);
-const resultText='PASS: automatic Yahoo STOP fee HOLD including persisted/unknown plans; six seller/stock branches; absolute BASE stock; Yahoo relist authorization and old-page retention; unsold Yahoo untouched; desktop six-hour WAIT; exact payment successor rebase; background queue and stale/unknown outcome safety; unlisted full/partial local completion, no EC review/write, provenance rejection, linkage guard and preservation of existing EC plans.';
+// Unknown BASE STOP survives ordinary rereview, reads the official exact item,
+// and never asks the external adapter to send the same stop again.
+unlisted=false;
+const originalBaseRead=mods['@/lib/listing/base/manualLifecycle'].readBaseItem;
+for(const mode of ['stopped','active','read-error','wrong-id','unknown-visibility']){
+ reset();market='YAHOO';remaining=0;observation=observeAll();
+ const initial=await module.exports.reviewPostSaleCore(auto,'c','owner');
+ const saved=plans.get('SALE_EC#c');saved.state='ATTENTION';saved.rows=saved.rows.filter(r=>r.channel==='BASE');saved.rows[0].state='VERIFY_REQUIRED';
+ let reads=0;
+ mods['@/lib/listing/base/manualLifecycle'].readBaseItem=async id=>{reads++;assert.equal(id,'BASE-id');if(mode==='read-error')throw Error('timeout');return {id:mode==='wrong-id'?'replacement':id,visible:mode==='unknown-visibility'?undefined:mode!=='stopped'};};
+ const verifyOnly={...auto,reviewStop:async()=>{throw Error('unknown STOP must not create a new approval');},executeStop:async()=>{throw Error('unknown STOP must not resend');}};
+ const reviewed=await module.exports.reviewPostSaleCore(verifyOnly,'c','owner');
+ const row=reviewed.rows.find(r=>r.channel==='BASE');assert.equal(row.state,mode==='stopped'?'DONE':'VERIFY_REQUIRED');assert.equal(reads,1);assert.equal(calls.length,0);
+ if(mode==='stopped'){plans.get('SALE_EC#c').rows=[row];const done=await module.exports.executePostSaleCore(verifyOnly,'c','owner',reviewed.token,true);assert.equal(done.state,'COMPLETE');}
+}
+// Expired background execution also reconciles read-only and requires current binding.
+for(const changedBinding of [false,true]){
+ reset();market='YAHOO';remaining=0;observation=observeAll();
+ mods['@/lib/listing/base/manualLifecycle'].readBaseItem=originalBaseRead;
+ const initial=await module.exports.reviewPostSaleCore(auto,'c','owner');const saved=plans.get('SALE_EC#c');saved.rows=saved.rows.filter(r=>r.channel==='BASE');saved.rows[0].state='VERIFY_REQUIRED';Object.assign(saved,{state:'EXECUTING',queuedAt:new Date().toISOString(),executionLeaseUntil:Date.now()-1});
+ let reads=0;mods['@/lib/listing/base/manualLifecycle'].readBaseItem=async id=>{reads++;return {id,visible:false};};
+ const verifyOnly={...auto,background:true,catalog:async()=>({errors:[],channels:{BASE:{source:{externalId:changedBinding?'replacement':'BASE-id'}}}}),executeStop:async()=>{throw Error('unknown STOP must not resend');}};
+ const outcome=await module.exports.executePostSaleCore(verifyOnly,'c','owner',initial.token,true);assert.equal(outcome.state,changedBinding?'ATTENTION':'COMPLETE');assert.equal(reads,changedBinding?0:1);assert.equal(calls.length,0);
+}
+mods['@/lib/listing/base/manualLifecycle'].readBaseItem=originalBaseRead;
+// Missing/replaced bindings must retain unknown proof across later rereviews.
+for(const missing of [true,false]){
+ reset();market='YAHOO';remaining=0;observation=observeAll();
+ const initial=await module.exports.reviewPostSaleCore(auto,'c','owner');const saved=plans.get('SALE_EC#c');saved.state='ATTENTION';saved.rows=saved.rows.filter(r=>r.channel==='BASE');saved.rows[0].state='VERIFY_REQUIRED';
+ const verifyOnly={...auto,catalog:async()=>({errors:[],channels:missing?{}:{BASE:{source:{externalId:'replacement'}}}}),reviewStop:async()=>{throw Error('unknown STOP must not create a new approval');},executeStop:async()=>{throw Error('unknown STOP must not resend');}};
+ const held=await module.exports.reviewPostSaleCore(verifyOnly,'c','owner');assert.equal(held.rows.length,1);assert.equal(held.rows.find(r=>r.channel==='BASE').state,'VERIFY_REQUIRED');
+ baseVisible=true;const restored=await module.exports.reviewPostSaleCore({...verifyOnly,catalog:auto.catalog},'c','owner');assert.equal(restored.rows.find(r=>r.channel==='BASE').state,'VERIFY_REQUIRED');assert.equal(calls.length,0);
+}
+// Production-shaped legacy receipt: BASE BLOCKED/unknown + Mercari still READY.
+for(const stopped of [false,true]){
+ reset();market='YAHOO';remaining=0;observation=observeAll();baseVisible=stopped?false:true;
+ const initial=await module.exports.reviewPostSaleCore(auto,'c','owner');const saved=plans.get('SALE_EC#c');saved.state='ATTENTION';const base=saved.rows.find(r=>r.channel==='BASE');base.state='BLOCKED';base.review.status='BLOCKED';base.review.message='eコンビニの処理結果を確認できませんでした。再送せず、保存結果を確認してください。';
+ const verifyOnly={...auto,reviewStop:async()=>{throw Error('legacy unknown STOP must not create a new approval');},executeStop:async()=>{throw Error('legacy unknown STOP must not resend');}};
+ const next=await module.exports.reviewPostSaleCore(verifyOnly,'c','owner');assert.equal(next.rows.find(r=>r.channel==='BASE').state,stopped?'DONE':'VERIFY_REQUIRED');assert.equal(next.rows.find(r=>r.channel==='MERCARI_SHOPS').state,'READY');
+ const outcome=await module.exports.executePostSaleCore(verifyOnly,'c','owner',next.token,true);assert.equal(outcome.state,stopped?'COMPLETE':'ATTENTION');assert.deepEqual(calls,[['DESKTOP','MERCARI_SHOPS-id',0]]);
+}
+baseVisible=true;
+const resultText='PASS: unknown BASE STOP exact official readback, active/error/identity rejection, binding guards and no resend; automatic Yahoo STOP fee HOLD including persisted/unknown plans; six seller/stock branches; absolute BASE stock; Yahoo relist authorization and old-page retention; unsold Yahoo untouched; desktop six-hour WAIT; exact payment successor rebase; background queue and stale/unknown outcome safety; unlisted full/partial local completion, no EC review/write, provenance rejection, linkage guard and preservation of existing EC plans.';
 fs.mkdirSync('artifacts/sale-shipping-link-20261031',{recursive:true});fs.writeFileSync('artifacts/sale-shipping-link-20261031/post-sale-safety.txt',resultText);console.log(resultText);
 })().catch(e=>{console.error(e);process.exitCode=1;});
 

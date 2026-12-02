@@ -44,6 +44,20 @@ function flow(){
 test('notification → sale → stop; repeat does not write twice; measured elapsed retained',async()=>{const f=flow();await runAutomaticSale(f.job,f.p);await runAutomaticSale(f.job,f.p);assert.deepEqual(f.counts(),{saleWrites:1,stopWrites:1});assert.equal(f.job.elapsedMs,15000);assert.equal(f.job.state,'SALE_AUTO_COMPLETE');});
 test('sale committed then network lost: retry checks DONE without decrement again',async()=>{const f=flow(),sell=f.p.sell;f.p.sell=async(...args)=>{await sell(...args);throw Error('response lost');};await assert.rejects(runAutomaticSale(f.job,f.p));f.p.sell=sell;await runAutomaticSale(f.job,f.p);assert.deepEqual(f.counts(),{saleWrites:1,stopWrites:1});});
 test('stop failure is attention, not success',async()=>{const f=flow();f.p.execute=async p=>({...p,state:'ATTENTION',rows:p.rows.map(r=>({...r,state:'VERIFY_REQUIRED'}))});await runAutomaticSale(f.job,f.p);assert.equal(f.job.state,'SALE_AUTO_ATTENTION');assert.equal(f.job.reason,'EC_RESULT_UNCONFIRMED');});
+
+test('unknown BASE STOP gets three durable read-only confirmation retries, then attention without resending',async()=>{
+ const f=flow();f.plan.soldChannel='YAHOO';f.plan.rows=[{channel:'BASE',operation:'STOP',state:'VERIFY_REQUIRED'}];
+ f.setCandidate({...c,channel:'YAHOO',state:'DONE',result:{sourceId:id,soldId:id,remainingQuantity:0,soldQuantity:2,updatedAt:now}});
+ let tick=Date.parse(now),reads=0;f.p.now=()=>tick;f.p.review=async()=>{reads++;return f.plan;};f.p.execute=async()=>{throw Error('unknown STOP must never enter external executor');};
+ for(let check=1;check<=3;check++){await runAutomaticSale(f.job,f.p);assert.equal(f.job.state,'SALE_AUTO_ACTIVE');assert.equal(f.job.baseStopChecks,check);assert.equal(f.job.nextAt,tick+30000);tick+=30000;}
+ await runAutomaticSale(f.job,f.p);assert.equal(f.job.state,'SALE_AUTO_ATTENTION');assert.equal(f.job.reason,'EC_RESULT_UNCONFIRMED');assert.equal(reads,4);assert.deepEqual(f.counts(),{saleWrites:0,stopWrites:0});
+});
+test('later exact BASE stopped proof completes during bounded retry without another external action',async()=>{
+ const f=flow();f.plan.soldChannel='YAHOO';f.plan.rows=[{channel:'BASE',operation:'STOP',state:'VERIFY_REQUIRED'}];
+ f.setCandidate({...c,channel:'YAHOO',state:'DONE',result:{sourceId:id,soldId:id,remainingQuantity:0,soldQuantity:2,updatedAt:now}});
+ let tick=Date.parse(now);f.p.now=()=>tick;await runAutomaticSale(f.job,f.p);assert.equal(f.job.baseStopChecks,1);
+ tick+=30000;f.plan.rows[0].state='DONE';f.p.execute=async p=>({...p,state:'COMPLETE'});await runAutomaticSale(f.job,f.p);assert.equal(f.job.state,'SALE_AUTO_COMPLETE');assert.deepEqual(f.counts(),{saleWrites:0,stopWrites:0});
+});
 test('sold channel / republish cannot pass automatic boundary',async()=>{const f=flow();f.plan.rows[0].channel='BASE';await runAutomaticSale(f.job,f.p);assert.equal(f.counts().stopWrites,0);assert.equal(f.job.reason,'SOLD_CHANNEL_PROTECTED');});
 test('ambiguous match leaves stock and EC untouched',async()=>{const f=flow();f.p.decide=async()=>({kind:'REVIEW',reason:'NOT_UNIQUE'});await runAutomaticSale(f.job,f.p);assert.deepEqual(f.counts(),{saleWrites:0,stopWrites:0});});
 test('required eConveni/desktop preflight never sells on missing or pending evidence',async()=>{
