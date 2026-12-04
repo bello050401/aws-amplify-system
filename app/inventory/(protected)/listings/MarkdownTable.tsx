@@ -12,7 +12,7 @@ export type MarkdownViewData = { checkedAt: string | null; snapshotVersion: stri
 export type MarkdownRequestView = { mutationId: string; snapshotVersion: string; termsAccepted:true; items: { id: string; expectedUpdatedAt: string | null; yahooPrice: number }[] };
 export type MarkdownJobView = { id: string; status: string; terminal: boolean; items: { id: string; name?: string; channels: { channel: string; label: string; status: string; message?: string }[] }[] };
 type PublicPrice=import('@/lib/listing/markdownPublic').PublicMarkdownPrice;
-type Props = { readPublicPrice?:(row:MarkdownRowView)=>Promise<PublicPrice>; initialData: MarkdownViewData | null; loadData: (refreshCatalog?:boolean) => Promise<MarkdownViewData>; plan: (row: MarkdownRowView, price: number) => { valid: boolean; reason?: string; channels: MarkdownChannelView[] }; submitData: (request: MarkdownRequestView) => Promise<{ jobId: string }>; getJob: (jobId: string) => Promise<MarkdownJobView>; listJobs:()=>Promise<MarkdownJobView[]> };
+type Props = { requestPrices?:(rows:MarkdownRowView[])=>Promise<void>; readPublicPrice?:(row:MarkdownRowView)=>Promise<PublicPrice>; initialData: MarkdownViewData | null; loadData: (refreshCatalog?:boolean) => Promise<MarkdownViewData>; plan: (row: MarkdownRowView, price: number) => { valid: boolean; reason?: string; channels: MarkdownChannelView[] }; submitData: (request: MarkdownRequestView) => Promise<{ jobId: string }>; getJob: (jobId: string) => Promise<MarkdownJobView>; listJobs:()=>Promise<MarkdownJobView[]> };
 const button = "min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40";
 const primary = "min-h-11 rounded-lg bg-slate-900 px-5 py-3 text-sm font-bold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40";
 const money = (value: number | null) => value === null ? "未確認" : `¥${value.toLocaleString("ja-JP")}`;
@@ -41,7 +41,7 @@ function ChannelPrices({channels,changing=false}:{channels:MarkdownChannelView[]
  return <div className="space-y-2">{channels.map(channel=><div key={channel.channel} className="text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><span>{channel.label}</span><span>{money(channel.currentPrice)}{changing&&channel.reason!=='出品なし・変更対象外'&&<> → <strong>{money(channel.newPrice)}</strong></>}</span></div><p className="mt-1 text-right text-slate-500">{channel.channel==='YAHOO'?'価格の基準':'現在価格の差額 '+(channel.difference===null?'未確認':money(channel.difference))}</p>{channel.reason&&<p className="text-amber-800">{channel.reason}</p>}</div>)}</div>;
 }
 
-export function MarkdownTable({ initialData, loadData, plan, submitData, getJob, listJobs, readPublicPrice }: Props) {
+export function MarkdownTable({ initialData, loadData, plan, submitData, getJob, listJobs, readPublicPrice, requestPrices }: Props) {
   const [data, setData] = useState(initialData);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [publicRetryAt,setPublicRetryAt]=useState(0);
@@ -72,9 +72,17 @@ export function MarkdownTable({ initialData, loadData, plan, submitData, getJob,
   const chosen = (data?.items ?? []).filter(row => selected.has(row.id));
   const plans = chosen.map(row => { const price = parseMarkdownPrice(drafts[row.id] ?? ""); return { row, price, result: price === null ? null : plan(row, price) }; });
   const validSelection = plans.length > 0 && plans.every(item => item.row.eligible && item.price !== null && item.result?.valid);
-  const canSelect = (row:MarkdownRowView) => row.eligible || !!row.source?.mercariPublicUrl;
+  const canSelect = (row:MarkdownRowView) => row.eligible || !!row.source?.priceReadEligible || !!row.source?.mercariPublicUrl;
   const selectable = visible.filter(canSelect);
 
+  async function requestSelectedPrices(){
+    const targets=chosen.filter(row=>row.source?.priceReadEligible);
+    if(!editable||!requestPrices||flight.current||!targets.length)return;
+    flight.current=true;setBusy(true);
+    try{await requestPrices(targets);setMessage('選択した商品の認証済み価格の確認を受け付けました。しばらくして「確認済み価格を再読込」で結果を確認してください。価格変更は実行していません。');}
+    catch{setMessage('価格確認の受付を確認できませんでした。出品情報・処理状況を再読み込みしてください。同じ商品の確認は重複受付されません。');}
+    finally{flight.current=false;setBusy(false);}
+  }
   async function inspectSelected(){
     if(!editable||!readPublicPrice||flight.current||Date.now()<publicRetryAt)return;
     const targets=chosen.filter(row=>!!row.source?.mercariPublicUrl);if(!targets.length)return;
@@ -123,6 +131,7 @@ export function MarkdownTable({ initialData, loadData, plan, submitData, getJob,
   return <div className="mx-auto min-w-0 max-w-[1640px] space-y-4 text-slate-800">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="mb-1 text-xs font-bold tracking-widest text-slate-500">EC出品 / 価格管理</div><h2 className="text-2xl font-bold">値下げ</h2><p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-600">Yahoo!の販売価格を基準に、連携商品の価格をまとめて見直します。入力を確認し、実行した商品だけ各販売先へ反映します。</p></div><button type="button" className={button} disabled={busy || !!request || (!!jobId && !job?.terminal)} onClick={() => void reload()}>確認済み価格を再読込</button>{(!data||data.canEdit)&&<button type="button" className={button} disabled={busy||!!request||!!jobId&&!job?.terminal} onClick={()=>void reload(true)}>eコンビニの出品情報を更新</button>}</div>
     <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm"><div className="flex flex-wrap gap-x-8 gap-y-2"><p className="font-medium">連携商品 <strong>{data?.items.length ?? "—"}</strong>件</p><p className="text-slate-500">確認日時: {data?.checkedAt ? new Date(data.checkedAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }) : "未確認"}（日本時間）</p></div><p className="mt-2 leading-relaxed text-slate-600">BASE・メルカリはYahoo!との<strong>現在価格の差額</strong>を維持します。現在価格を確認できない商品は実行できません。</p>{data && <p className="mt-2 text-xs text-slate-500">未連携 {data.unlinkedCount}件 · 連携先不明 {data.ambiguousCount}件 <Link href="/inventory/listings" className="ml-2 text-blue-800 underline">連携を確認</Link></p>}{data?.unlinked?.length ? <details className="mt-3"><summary className="cursor-pointer text-blue-800">未連携の商品を確認</summary><ul className="mt-2 space-y-2">{data.unlinked.map(product=><li key={product.productId}><Link href={'/inventory/listings?econveniProduct='+encodeURIComponent(product.productId)} className="underline">{product.title}（{product.productId}）</Link></li>)}</ul></details>:null}{data?.warnings.map((warning, index) => <p key={index} className="mt-2 text-amber-800">{warning}</p>)}{data && !data.canEdit && <p className="mt-2 font-medium text-amber-800">閲覧専用です。価格の入力・実行はできません。</p>}</section>
+    {requestPrices&&<button type="button" className={button} disabled={!editable||!chosen.some(row=>row.source?.priceReadEligible)} onClick={()=>void requestSelectedPrices()}>選択商品の認証済み価格を確認（価格変更なし）</button>}
     {message && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed">{message}</p>}
     {request && <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm"><p className="font-bold">受付結果が未確認です</p><p className="mt-1">重複した価格変更を防ぐため、入力と新しい実行を停止しています。</p><button type="button" className={button + " mt-3"} disabled={busy} onClick={() => void submit(request)}>同じ受付番号で照合</button></div>}
     {jobId && <section aria-label="価格変更の進捗" className="rounded-xl border border-blue-200 bg-blue-50 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-bold">{job?.terminal ? "価格変更の結果" : "価格変更を受け付けました"}</h3><p className="mt-1 text-sm text-slate-600">{job?.terminal ? "各販売先の結果を確認してください。続けて変更するには最新価格を再読込してください。" : "この画面で販売先ごとの進捗を確認できます。再実行せず、完了をお待ちください。"}</p></div><button type="button" className={button} onClick={() => void refreshJob(jobId)}>進捗を再確認</button></div><p className="mt-2 break-all text-xs text-slate-500">受付番号: {jobId}</p><div className="mt-3 space-y-3">{job?.items.map(item => <div key={item.id} className="rounded-lg bg-white p-3"><p className="break-words text-sm font-medium">{item.name ?? data?.items.find(row => row.id === item.id)?.name ?? item.id}</p><ul className="mt-2 flex flex-wrap gap-2">{item.channels.map(channel => <li key={channel.channel} className={`rounded border px-2 py-1 text-xs ${["failed", "unknown"].includes(channel.status) ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-200"}`}><strong>{channel.label}</strong> · {statusText[channel.status] ?? channel.status}{channel.message && <span className="block max-w-md whitespace-normal pt-1">{channel.message}</span>}</li>)}</ul></div>)}</div></section>}

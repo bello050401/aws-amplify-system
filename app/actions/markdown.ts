@@ -26,3 +26,9 @@ export async function readSelectedPublicMarkdownAction(request:import('@/lib/lis
  const a=await access();if(a.role!=='ADMIN'&&a.role!=='EDITOR')throw Error('編集権限がありません。');
  const {inspectSelectedPublicMarkdown}=await import('@/lib/listing/markdownPublicServer');return inspectSelectedPublicMarkdown(request);
 }
+
+export async function requestSelectedMarkdownPricesAction(request:import('@/lib/listing/markdownServer').MarkdownPriceReadRequest){
+ const a=await access();
+ const {requestSelectedMarkdownPrices}=await import('@/lib/listing/markdownServer');
+ return requestSelectedMarkdownPrices(a.role,request);
+}

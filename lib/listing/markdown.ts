@@ -4,7 +4,7 @@ export type MarkdownChannel=typeof MARKDOWN_CHANNELS[number];
 export type MarkdownObservation={inventoryId:string;channel:MarkdownChannel;listingId:string;price:number;title:string;quantity:number;active:boolean;fingerprint:string;checkedAt:string};
 export type MarkdownRow=WholesaleRow & {
  channels:Record<MarkdownChannel,{currentPrice:number|null;active:boolean;listingId:string|null;reason?:string}>;
- eligible:boolean;blockReason?:string;mercariPublicUrl?:string;
+ priceReadEligible?:boolean;eligible:boolean;blockReason?:string;mercariPublicUrl?:string;
 };
 export type MarkdownData={items:MarkdownRow[];checkedAt:string|null;snapshotVersion:string|null;canEdit:boolean;unlinkedCount:number;ambiguousCount:number;unlinked?:{productId:string;title:string}[];warnings:string[]};
 export type MarkdownQueueRequest={mutationId:string;snapshotVersion:string;termsAccepted:true;items:{id:string;expectedUpdatedAt:string;yahooPrice:number}[]};
