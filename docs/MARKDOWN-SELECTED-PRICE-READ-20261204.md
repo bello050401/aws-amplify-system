@@ -16,3 +16,10 @@ Verification:
 - `git diff --check`: passed.
 
 This is local mock staging only. No production deployment, business-data write, live external price read, sync, billable service invocation or API-billing switch was performed. Existing authentication failures still remain explicit; this change provides the missing request path and does not repair expired marketplace credentials. A managed eco execution was not claimed.
+
+Release follow-up:
+- Registered existing delegated work and checkpoints as `task_afeec5d03d21dbf1b8` in the established BELLO Orchestrator state. Registration occurred after implementation because the correct state path was supplied later; no managed eco execution is claimed.
+- Staff app's existing Web link now explicitly names authenticated and public prices. Actual StaffApp preview navigation passed at 320/390px, with destination intercepted locally and no external business operation.
+- Follow-up independent gpt-6.1-sol/medium review passed.
+- Local production Web build passed using the existing font-only fixture after external font retrieval stalled. Cloud build must verify normal font retrieval.
+- Clean staff production export passed after replacing a cross-drive shared dependency junction with a local dependency install. The junction was preserved under an alternate name; unrelated Defender removal of `scripts/qa/inventory-edit-ui/empty.cjs` was excluded.
