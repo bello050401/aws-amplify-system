@@ -1163,7 +1163,7 @@ if (process.env.AWS_APP_ID === 'd4hkkg7dty2du' && process.env.AWS_BRANCH === 'cl
     statements: [
       new PolicyStatement({
         actions: ['dynamodb:GetItem', 'dynamodb:BatchGetItem'], resources: [salesAggregateSnapshotTable.tableArn],
-        conditions: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['current', 'analysis:g:*', 'analysis:d:*', 'analysis:s:*'] } },
+        conditions: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['current', 'analysis:g:*', 'analysis:d:*', 'analysis:s:*', 'analysis:h:v3:d:*', 'analysis:h:v3:g:*', 'analysis:h:v3:s:*'] } },
       }),
       new PolicyStatement({ actions: ['dynamodb:ConditionCheckItem'], resources: [inventoryTable.tableArn] }),
       new PolicyStatement({
