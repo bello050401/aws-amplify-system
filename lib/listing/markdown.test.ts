@@ -46,3 +46,17 @@ test('sorting handles both directions, zero cost and unknown values',()=>{
  assert.deepEqual(sort('cost-asc'),['old','recent','unknown']);
  assert.equal(rows[0].id,'unknown');
 });
+
+
+test('reference prices preserve partial channel observations and never turn a blocked row into a write plan',async()=>{
+ const {referenceMarkdownPrices}=await import('./markdown');
+ const sample={...row(),eligible:false,blockReason:'MERCARI_AUTH_REQUIRED'};
+ sample.channels.YAHOO.currentPrice=10000;sample.channels.BASE.currentPrice=12000;sample.channels.MERCARI_SHOPS.currentPrice=null;
+ sample.mercariPublicUrl='https://jp.mercari.com/shops/product/abcdefgh';
+ const trial=referenceMarkdownPrices(sample,'9000','11000');
+ assert.equal(trial?.referenceOnly,true);assert.deepEqual(trial?.channels.map(c=>c.newPrice),[9000,11000,10000]);
+ assert.equal(sample.eligible,false);assert.equal(planMarkdownRow(sample,9000).valid,false);
+ assert.equal(referenceMarkdownPrices(sample,'10000'),null);
+ const unknown=referenceMarkdownPrices({...sample,mercariPublicUrl:undefined},'9000','11000');assert.equal(unknown?.channels[2].newPrice,null);
+ const historical={...sample,channels:{...sample.channels,YAHOO:{...sample.channels.YAHOO,currentPrice:null,lastObservedPrice:10000,lastObservedAt:'2026-12-01T00:00:00Z'},BASE:{...sample.channels.BASE,currentPrice:null,lastObservedPrice:12000,lastObservedAt:'2026-12-01T00:00:00Z'}}};const oldTrial=referenceMarkdownPrices(historical,'9000','11000');assert.deepEqual(oldTrial?.channels.map(c=>c.newPrice),[9000,11000,10000]);assert.match(oldTrial!.channels[0].source,/過去確認/);assert.equal(planMarkdownRow(historical,9000).valid,false);
+});

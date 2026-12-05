@@ -34,3 +34,13 @@ export function toggleMarkdownSelection(selected: ReadonlySet<string>, id: strin
 export async function readSelectedMarkdownPublicPrices<T,R extends {stopBatch?:boolean}>(rows:readonly T[],read:(row:T)=>Promise<R>,onResult:(row:T,result:R)=>void,wait:()=>Promise<void>=()=>new Promise(resolve=>setTimeout(resolve,1000))):Promise<R|undefined>{
  for(const [index,row] of rows.entries()){if(index)await wait();const result=await read(row);onResult(row,result);if(result.stopBatch)return result;}
 }
+
+/** Status evidence must be newer than this explicit request, and the inventory version unchanged. */
+export function selectedMarkdownPriceProgress(rows:readonly {id:string;updatedAt:string|null;eligible:boolean;reason?:string;source?:{priceReadCheckedAt?:string|null;priceReadError?:string}}[],items:readonly {id:string;updatedAt:string|null;requestedAt?:string}[],requestedAt:string){
+ const selected=items.map(item=>rows.find(row=>row.id===item.id));
+ if(selected.some((row,index)=>!row||row.updatedAt!==items[index].updatedAt))return {status:'changed' as const,checked:0,total:items.length,message:'確認中に商品が変更されました。①の連携情報更新からやり直してください。'};
+ const checked=selected.filter((row,index)=>Date.parse(row?.source?.priceReadCheckedAt??'')>=Date.parse(items[index].requestedAt??requestedAt)).length;
+ if(checked<items.length)return {status:'waiting' as const,checked,total:items.length};
+ const failed=selected.filter(row=>!row!.eligible);
+ return failed.length?{status:'attention' as const,checked,total:items.length,message:failed.map(row=>row!.source?.priceReadError||row!.reason||'現在価格が未確認です。').filter((reason,index,all)=>all.indexOf(reason)===index).join(' / ')}:{status:'ready' as const,checked,total:items.length};
+}

@@ -30,8 +30,17 @@ const targetKey=(b:MarkdownBinding)=>({pk:'ECONVENI#NATIVE_TARGET#'+b.productId+
 const sharedTargetKey=(b:MarkdownBinding)=>({pk:'EC_MUTATION_TARGET#'+b.channel+'#'+b.listingId});
 const observe=(c:MarkdownChannel,id:string,listing:string,reconcile?:{actor:string;price:number;fingerprint:string})=>c==='YAHOO'?observeMarkdownYahoo(id,listing):c==='BASE'?observeMarkdownBase(id,listing):observeMarkdownMercari(id,listing,reconcile);
 const execute=(c:MarkdownChannel,b:MarkdownObservation,p:number,reserve:MarkdownReserve,actor:string,jobId:string)=>c==='YAHOO'?executeMarkdownYahoo(b,p,reserve,jobId):c==='BASE'?executeMarkdownBase(b,p,reserve):executeMarkdownMercari(b,p,reserve,actor);
-const priceReadError=(error:unknown,channel:MarkdownChannel)=>{
- if(channel==='MERCARI_SHOPS'&&error instanceof Error&&error.message==='メルカリ接続期限を確認してください。')return 'メルカリShopsのサーバー接続の再認証が必要です。';
+export const markdownPriceReadError=(error:unknown,channel:MarkdownChannel)=>{
+ const message=error instanceof Error?error.message:'';
+ if(channel==='MERCARI_SHOPS'){
+  if(['メルカリ接続期限を確認してください。','接続期限を確認してください。','MERCARI_SESSION_EXPIRED'].includes(message))return 'メルカリShopsのサーバー接続期限が切れています。設定で再認証してください。';
+  if(message==='MERCARI_AUTH_REQUIRED')return 'メルカリShopsが認証を受け付けませんでした。設定で再認証してください。';
+  if(message==='MERCARI_NOT_CONFIGURED')return 'メルカリShopsのサーバー接続が未設定です。設定で接続を確認してください。';
+  if(message==='MERCARI_SHOP_MISMATCH')return 'メルカリShopsの認証先ショップが一致しません。対象ショップの接続を確認してください。';
+  if(message==='MERCARI_SESSION_UNVERIFIED')return 'メルカリShopsの接続状態を検証できません。設定で接続を確認してください。';
+ }
+ if(channel==='YAHOO'&&message==='AUTH_REQUIRED')return 'ヤフオクのサーバー接続の再認証が必要です。';
+ if(channel==='YAHOO'&&message==='NOT_CONFIGURED')return 'ヤフオクのサーバー接続が未設定です。';
  return safeError(error);
 };
 const safeError=(e:unknown)=>e instanceof Error&&/^[A-Za-z0-9_: -]{1,100}$/.test(e.message)?e.message:'販売先の情報を確認できません。';
@@ -52,20 +61,23 @@ export async function readMarkdownBusyInventory(bindings:Map<string,MarkdownBind
  const owners=new Map<string,string[]>();for(const [id,targets]of bindings)for(const b of targets)for(const key of [targetKey(b),sharedTargetKey(b)])owners.set(key.pk,[...owners.get(key.pk)??[],id]);
  const keys=[...owners.keys()].map(pk=>({pk})),busy=new Set<string>();for(let i=0;i<keys.length;i+=100){const r=await db.send(new BatchGetCommand({RequestItems:{[table]:{Keys:keys.slice(i,i+100),ConsistentRead:true}}}));if(r.UnprocessedKeys?.[table]?.Keys?.length)throw Error('処理状況を再読み込みしてください。');for(const item of r.Responses?.[table]??[])if(item.active)for(const id of owners.get(item.pk)??[])busy.add(id);}return busy;
 }
-export async function requestMarkdownPriceRead(id:string,bindings:MarkdownBinding[]){
- if(!bindings.some(b=>b.channel==='YAHOO'))return;
+export type MarkdownReadReceipt={kind:'queued'|'joined';requestedAt:string}|{kind:'blocked'};
+export async function requestMarkdownPriceRead(id:string,bindings:MarkdownBinding[]):Promise<MarkdownReadReceipt>{
+ if(!bindings.some(b=>b.channel==='YAHOO'))return {kind:'blocked'};
  const now=new Date().toISOString(),job:ReadJob={id:'markdown_read_'+id,state:'MARKDOWN_READ_ACTIVE',inventoryId:id,bindings,fingerprint:hash(bindings),createdAt:now,receivedAt:now};
- try{await db.send(new PutCommand({TableName:queueTable(),Item:job,ConditionExpression:'attribute_not_exists(id) OR (#s=:done AND inventoryId=:inventory)',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':done':'MARKDOWN_READ_DONE',':inventory':id}}));}
+ try{await db.send(new PutCommand({TableName:queueTable(),Item:job,ConditionExpression:'attribute_not_exists(id) OR (#s=:done AND inventoryId=:inventory)',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':done':'MARKDOWN_READ_DONE',':inventory':id}}));return {kind:'queued',requestedAt:now};}
  catch(e){
   if((e as Error).name!=='ConditionalCheckFailedException')throw e;
-  // Recover only this exact read-only generation. Never modify a price job,
-  // replace changed bindings, or replay an external command during recovery.
   const existing=(await db.send(new GetCommand({TableName:queueTable(),Key:{id:job.id},ConsistentRead:true}))).Item;
-  if(existing?.state!=='MARKDOWN_READ_ACTIVE'||existing.fingerprint!==job.fingerprint||existing.inventoryId!==id||existing.receivedAt!==undefined||typeof existing.createdAt!=='string'||!Number.isFinite(Date.parse(existing.createdAt)))return;
-  try{await db.send(new UpdateCommand({TableName:queueTable(),Key:{id:job.id},UpdateExpression:'SET receivedAt=:received',ConditionExpression:'#s=:active AND fingerprint=:f AND inventoryId=:inventory AND createdAt=:created AND attribute_not_exists(receivedAt)',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':received':existing.createdAt,':active':'MARKDOWN_READ_ACTIVE',':f':job.fingerprint,':inventory':id,':created':existing.createdAt}}));}
-  catch(error){if((error as Error).name!=='ConditionalCheckFailedException')throw error;}
+  if(existing?.state!=='MARKDOWN_READ_ACTIVE'||existing.fingerprint!==job.fingerprint||existing.inventoryId!==id||typeof existing.createdAt!=='string'||!Number.isFinite(Date.parse(existing.createdAt)))return {kind:'blocked'};
+  // Join the actual active generation, including the cache-written / done-marker race.
+  // Repair only its missing index metadata; never overwrite a different read or price job.
+  if(existing.receivedAt!==undefined)return typeof existing.receivedAt==='string'&&Number.isFinite(Date.parse(existing.receivedAt))?{kind:'joined',requestedAt:existing.createdAt}:{kind:'blocked'};
+  try{await db.send(new UpdateCommand({TableName:queueTable(),Key:{id:job.id},UpdateExpression:'SET receivedAt=:received',ConditionExpression:'#s=:active AND fingerprint=:f AND inventoryId=:inventory AND createdAt=:created AND attribute_not_exists(receivedAt)',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':received':existing.createdAt,':active':'MARKDOWN_READ_ACTIVE',':f':job.fingerprint,':inventory':id,':created':existing.createdAt}}));return {kind:'joined',requestedAt:existing.createdAt};}
+  catch(error){if((error as Error).name!=='ConditionalCheckFailedException')throw error;return {kind:'blocked'};}
  }
 }
+
 async function getJob(id:string){return (await db.send(new GetCommand({TableName:queueTable(),Key:{id},ConsistentRead:true}))).Item as StoredJob|undefined;}
 export async function markdownJobForActor(actor:string,id:string){const r=await getJob(id);return r?.actor===actor?r.job:null;}
 export async function markdownJobsForActor(actor:string){
@@ -169,7 +181,7 @@ export async function processMarkdownQueue(deadline=Date.now()+35000){
  for(let offset=0;offset<(readers.Items?.length??0)&&Date.now()<deadline;offset++)await Promise.all((readers.Items??[]).slice(offset,offset+1).map(async indexed=>{
   const reader=(await db.send(new GetCommand({TableName:queueTable(),Key:{id:indexed.id},ConsistentRead:true}))).Item as ReadJob|undefined;if(!reader||reader.state!=='MARKDOWN_READ_ACTIVE')return;
   const observations:PriceCache['observations']={};let error:string|undefined,channel:MarkdownChannel='YAHOO';
-  try{if(hash(ctx.bindings.get(reader.inventoryId)??[])!==reader.fingerprint)throw Error('紐付けが更新されました。');for(const b of reader.bindings){channel=b.channel;observations[channel]=await observe(channel,reader.inventoryId,b.listingId);}}catch(e){error=priceReadError(e,channel);}
+  try{if(hash(ctx.bindings.get(reader.inventoryId)??[])!==reader.fingerprint)throw Error('紐付けが更新されました。');for(const b of reader.bindings){channel=b.channel;observations[channel]=await observe(channel,reader.inventoryId,b.listingId);}}catch(e){error=markdownPriceReadError(e,channel);}
   await db.send(new PutCommand({TableName:table,Item:{...cacheKey(reader.inventoryId),binding:reader.fingerprint,observations,checkedAt:new Date().toISOString(),error,...(error?{errorChannel:channel}:{})}}));
   await db.send(new UpdateCommand({TableName:queueTable(),Key:{id:reader.id},UpdateExpression:'SET #s=:done',ConditionExpression:'#s=:active AND fingerprint=:f',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':done':'MARKDOWN_READ_DONE',':active':'MARKDOWN_READ_ACTIVE',':f':reader.fingerprint}}));processed++;
  }));await db.send(new PutCommand({TableName:queueTable(),Item:{id:'MARKDOWN_READ_CURSOR',...(readers.LastEvaluatedKey?{cursor:readers.LastEvaluatedKey}:{})}}));return processed;

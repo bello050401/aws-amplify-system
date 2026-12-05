@@ -21,13 +21,14 @@ export async function buildMarkdownMercariRequest(product:ObservedProductRead,ne
  return {...request,variables:{...request.variables,input:{...request.variables.input,price:newPrice}}};
 }
 async function open(inventoryId:string,listingId:string){
- const runtime=createMercariHttpsRuntime();if(!runtime)throw Error('メルカリ接続がありません。');
- const session=await runtime.readSession();if(!session)throw Error('メルカリ接続期限を確認してください。');
+ const runtime=createMercariHttpsRuntime();if(!runtime)throw Error('MERCARI_NOT_CONFIGURED');
+ const session=await runtime.readSession();if(!session)throw Error('MERCARI_SESSION_EXPIRED');
  const binding=await resolveMercariMutationIdentity(inventoryId,listingId,runtime);if(!binding||binding.inventoryId!==inventoryId||binding.remoteProductId!==listingId||binding.shopId!==WEB_HTTP_SHOP_ID)throw Error('紐付けを確認できません。');
- const opened=await openMercariWebHttpCookieReadOnly(session);if(!opened.client||!(await opened.client.verifyTargetShop()).shopMatched)throw Error('対象ショップを確認できません。');
+ const opened=await openMercariWebHttpCookieReadOnly(session);if(!opened.client)throw Error(opened.status==='AUTH_REQUIRED'?'MERCARI_AUTH_REQUIRED':'MERCARI_SESSION_UNVERIFIED');
+ const shop=await opened.client.verifyTargetShop();if(!shop.shopMatched)throw Error(shop.status==='AUTH_REQUIRED'?'MERCARI_AUTH_REQUIRED':shop.status==='SHOP_MISMATCH'?'MERCARI_SHOP_MISMATCH':'MERCARI_SESSION_UNVERIFIED');
  const client=opened.client;
  let sku:string|null=binding.managementCode,variantId:string|null=null;
- const read=async()=>{if(session.expiresAtMs<=Date.now()+40000)throw Error('接続期限を確認してください。');const current=await resolveMercariMutationIdentity(inventoryId,listingId,runtime);if(current.fingerprint!==binding.fingerprint||current.source!==binding.source||current.shopId!==binding.shopId||current.remoteProductId!==binding.remoteProductId)throw Error('紐付けが変更されています。');const product=(await client.readProduct(listingId)).product;if(!product||product.id!==listingId||product.shopId!==binding.shopId||product.variants.length!==1)throw Error('商品識別を確認できません。');if(sku===null)sku=product.variants[0].skuCode;if(variantId===null)variantId=product.variants[0].id;if(product.variants[0].skuCode!==sku||product.variants[0].id!==variantId)throw Error('販売先のSKUまたはバリエーションが変更されています。');return product;};
+ const read=async()=>{if(session.expiresAtMs<=Date.now()+40000)throw Error('MERCARI_SESSION_EXPIRED');const current=await resolveMercariMutationIdentity(inventoryId,listingId,runtime);if(current.fingerprint!==binding.fingerprint||current.source!==binding.source||current.shopId!==binding.shopId||current.remoteProductId!==binding.remoteProductId)throw Error('紐付けが変更されています。');const result=await client.readProduct(listingId);if(result.status==='AUTH_REQUIRED')throw Error('MERCARI_AUTH_REQUIRED');const product=result.product;if(!product||product.id!==listingId||product.shopId!==binding.shopId||product.variants.length!==1)throw Error('商品識別を確認できません。');if(sku===null)sku=product.variants[0].skuCode;if(variantId===null)variantId=product.variants[0].id;if(product.variants[0].skuCode!==sku||product.variants[0].id!==variantId)throw Error('販売先のSKUまたはバリエーションが変更されています。');return product;};
  const saveVerified=async(status:'STATUS_OPENED'|'STATUS_UNOPENED')=>{if(binding.source==='native'&&binding.managementCode!==null)await runtime.saveVerifiedState({...binding,managementCode:binding.managementCode},status);};
  return {read,session,runtime,binding,saveVerified};
 }

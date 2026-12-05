@@ -3,10 +3,10 @@ export const MARKDOWN_CHANNELS=['YAHOO','BASE','MERCARI_SHOPS'] as const;
 export type MarkdownChannel=typeof MARKDOWN_CHANNELS[number];
 export type MarkdownObservation={inventoryId:string;channel:MarkdownChannel;listingId:string;price:number;title:string;quantity:number;active:boolean;fingerprint:string;checkedAt:string};
 export type MarkdownRow=WholesaleRow & {
- channels:Record<MarkdownChannel,{currentPrice:number|null;active:boolean;listingId:string|null;reason?:string}>;
- priceReadEligible?:boolean;eligible:boolean;blockReason?:string;mercariPublicUrl?:string;
+ channels:Record<MarkdownChannel,{currentPrice:number|null;active:boolean;listingId:string|null;reason?:string;lastObservedPrice?:number;lastObservedAt?:string}>;
+ priceReadEligible?:boolean;priceReadCheckedAt?:string|null;priceReadError?:string;eligible:boolean;blockReason?:string;mercariPublicUrl?:string;
 };
-export type MarkdownData={items:MarkdownRow[];checkedAt:string|null;snapshotVersion:string|null;canEdit:boolean;unlinkedCount:number;ambiguousCount:number;unlinked?:{productId:string;title:string}[];warnings:string[]};
+export type MarkdownData={catalogStale?:boolean;items:MarkdownRow[];checkedAt:string|null;snapshotVersion:string|null;canEdit:boolean;unlinkedCount:number;ambiguousCount:number;unlinked?:{productId:string;title:string}[];warnings:string[]};
 export type MarkdownQueueRequest={mutationId:string;snapshotVersion:string;termsAccepted:true;items:{id:string;expectedUpdatedAt:string;yahooPrice:number}[]};
 export type MarkdownChannelResult={channel:MarkdownChannel;status:'queued'|'running'|'succeeded'|'failed'|'unknown'|'skipped';currentPrice:number|null;newPrice:number|null;message?:string};
 export type MarkdownJob={id:string;status:'queued'|'running'|'complete'|'attention';createdAt:string;updatedAt:string;items:{id:string;name:string;channels:MarkdownChannelResult[]}[]};
@@ -68,4 +68,19 @@ export function mercariPublicListingUrl(listingId:string,link:string|null|undefi
      (url.hostname==='jp.mercari.com'&&url.pathname==='/shops/product/'+listingId))
    return 'https://jp.mercari.com/shops/product/'+listingId;
  }catch{return;}
+}
+
+/** Reference calculation only; this result is never a price-change request or eligibility proof. */
+export function referenceMarkdownPrices(row:MarkdownRow,yahooInput:string,mercariInput=''){
+ if(!/^[1-9]\d*$/.test(yahooInput)||!yen(Number(yahooInput)))return null;
+ const baseline=row.channels.YAHOO.currentPrice??row.channels.YAHOO.lastObservedPrice;
+ if(!yen(baseline)||Number(yahooInput)>=baseline)return null;
+ return {referenceOnly:true as const,channels:MARKDOWN_CHANNELS.map(channel=>{
+  const c=row.channels[channel],publicPrice=channel==='MERCARI_SHOPS'&&!!row.mercariPublicUrl&&/^[1-9]\d*$/.test(mercariInput)&&Number(mercariInput)>=300&&Number(mercariInput)<=9999999?Number(mercariInput):null;
+  const current=c.currentPrice??publicPrice??c.lastObservedPrice??null;
+  const source=c.currentPrice!==null?'認証済み現在価格':publicPrice!==null?'公開価格（参考）':c.lastObservedPrice!==undefined?'過去確認価格（参考）':'未確認';
+  const next=c.active&&yen(current)?Number(yahooInput)+current-baseline:null;
+  const newPrice=yen(next)&&(channel!=='MERCARI_SHOPS'||next>=300&&next<=9999999)?next:null;
+  return {channel,currentPrice:current,newPrice,source,checkedAt:c.currentPrice===null&&publicPrice===null?c.lastObservedAt:undefined};
+ })};
 }

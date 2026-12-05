@@ -30,5 +30,6 @@ export async function readSelectedPublicMarkdownAction(request:import('@/lib/lis
 export async function requestSelectedMarkdownPricesAction(request:import('@/lib/listing/markdownServer').MarkdownPriceReadRequest){
  const a=await access();
  const {requestSelectedMarkdownPrices}=await import('@/lib/listing/markdownServer');
- return requestSelectedMarkdownPrices(a.role,request);
+ try{return await requestSelectedMarkdownPrices(a.role,request);}
+ catch(error){if(error instanceof MarkdownRequestRejected)return {kind:'rejected' as const,message:error.message};throw error;}
 }

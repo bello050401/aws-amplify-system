@@ -15,3 +15,22 @@ test('public reads visit only explicit selected rows serially with spacing and s
  const stopped=await readSelectedMarkdownPublicPrices(['selected-1','selected-2','selected-3'],async id=>{assert.equal(active,0);active++;events.push('read:'+id);await Promise.resolve();active--;return {stopBatch:id==='selected-2',price:id==='selected-2'?null:12000};},(id)=>events.push('result:'+id),async()=>{events.push('wait');});
  assert.equal(stopped?.stopBatch,true);assert.deepEqual(events,['read:selected-1','result:selected-1','wait','read:selected-2','result:selected-2']);
 });
+
+
+test('selected price result waiting ignores old caches and distinguishes verified, failed and changed generations',async()=>{
+ const {selectedMarkdownPriceProgress}=await import('../app/inventory/(protected)/listings/markdownUi');
+ const items=[{id:'one',updatedAt:'v1'}],at='2026-12-05T01:00:00Z',base={id:'one',updatedAt:'v1',eligible:true};
+ assert.equal(selectedMarkdownPriceProgress([{...base,source:{priceReadCheckedAt:'2026-12-05T00:59:59Z'}}],items,at).status,'waiting');
+ assert.equal(selectedMarkdownPriceProgress([{...base,source:{priceReadCheckedAt:at}}],items,at).status,'ready');
+ const failed=selectedMarkdownPriceProgress([{...base,eligible:false,source:{priceReadCheckedAt:at,priceReadError:'Mercari auth expired'}}],items,at);assert.equal(failed.status,'attention');assert.match(failed.message!,/Mercari auth/);
+ assert.equal(selectedMarkdownPriceProgress([{...base,updatedAt:'v2'}],items,at).status,'changed');
+ assert.equal(selectedMarkdownPriceProgress([],items,at).status,'changed');
+});
+
+
+test('mixed joined read generations compare each item against its own durable receipt',async()=>{
+ const {selectedMarkdownPriceProgress}=await import('../app/inventory/(protected)/listings/markdownUi');
+ const items=[{id:'one',updatedAt:'v1',requestedAt:'2026-12-05T01:00:00Z'},{id:'two',updatedAt:'v1',requestedAt:'2026-12-05T02:00:00Z'}];
+ const rows=[{id:'one',updatedAt:'v1',eligible:true,source:{priceReadCheckedAt:'2026-12-05T01:01:00Z'}},{id:'two',updatedAt:'v1',eligible:true,source:{priceReadCheckedAt:'2026-12-05T02:01:00Z'}}];
+ assert.equal(selectedMarkdownPriceProgress(rows,items,'2026-12-05T03:00:00Z').status,'ready');
+});

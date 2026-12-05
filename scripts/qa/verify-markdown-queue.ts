@@ -54,7 +54,7 @@ async function fixture(mode='success'){
  };
  const mods:any={'server-only':{},'node:crypto':crypto,'@aws-sdk/lib-dynamodb':{GetCommand,PutCommand,BatchGetCommand,QueryCommand,TransactWriteCommand,UpdateCommand},'@aws-sdk/client-cognito-identity-provider':{AdminGetUserCommand,AdminListGroupsForUserCommand,CognitoIdentityProviderClient:Cognito},'@aws-sdk/client-lambda':{LambdaClient:class{},InvokeCommand:class{}},'../../amplify_outputs.json':{custom:{}},'@/lib/saleCandidates/store':{candidateConfig:()=>({tableName:'Q'})},'../inventory/categoryPersistence':{getInventoryRaw:async()=>structuredClone(rows.get('Inventory/'+id)),inventoryTable:(t:string)=>t},'./econveni/runtimeStore':{econveniDatabase:db,ECONVENI_WORKFLOW_TABLE:'EC',readEconveniCatalog:async()=>[],econveniStore:()=>({commitMarkdownPrice:async(_previous:any,next:any,checks:any[],reserve:boolean)=>{assert.equal(reserve,true);if(state.intervalWait){state.intervalWait=false;throw Object.assign(Error('WAIT_INTERVAL'),{code:'WAIT_INTERVAL'});}await db.send(new TransactWriteCommand({TransactItems:[{Put:{TableName:'EC',Item:next}},...checks]}));return next;}})},'./econveni/httpSession':{EconveniHttpSession:Session},'./econveni/accountWorkflow':{withEconveniAccount:async(_a:any,_b:any,_c:any,fn:any)=>fn()},'./econveni/credentials':{econveniCredentialStore:{credentials:async()=>({})}},'./econveni/manualSync':{readManualSync:async()=>({snapshot,links:[{inventoryId:id,productId:'123',revision:1}]})},'./wholesaleModel':{activeWholesaleBindings:()=>({bindings:new Map([[id,{productIds:['123']}]])})},'./econveni/manualSyncModel':{manualLinkKey:()=> 'ECONVENI#MANUAL_LINK#'+id},'./markdownYahoo':{observeMarkdownYahoo:async()=>observation(),executeMarkdownYahoo:execute},'./markdownBase':{},'./markdownMercari':{},'./markdown':model};
  if(!compiled){const r=await build({entryPoints:['lib/listing/markdownQueue.ts'],bundle:true,platform:'node',format:'cjs',write:false,plugins:[{name:'ports',setup(b){b.onResolve({filter:/.*/},a=>a.kind==='entry-point'?undefined:{path:a.path,external:true});}}]});compiled=r.outputFiles[0].text;}
- const module={exports:{}};vm.runInNewContext(compiled,{module,exports:module.exports,require:(k:string)=>{assert.ok(k in mods,k);return mods[k];},console,Date,Map,Set,Buffer,process:{env:{}},AbortSignal});const api=module.exports as any;
+ const module={exports:{}};vm.runInNewContext(compiled,{module,exports:module.exports,require:(k:string)=>{assert.ok(k in mods,k);return mods[k];},Error,console,Date,Map,Set,Buffer,process:{env:{}},AbortSignal});const api=module.exports as any;
  rows.set('EC/ECONVENI#MARKDOWN_PRICE#'+id,{pk:'ECONVENI#MARKDOWN_PRICE#'+id,binding:api.markdownBindingFingerprint(binding),observations:{YAHOO:observation()},checkedAt:now()});
  const row:any={id,name:'椅子',updatedAt:version,eligible:true,channels:{YAHOO:{active:true,listingId:'l1253936497',currentPrice:10000},BASE:{active:false,listingId:null,currentPrice:null},MERCARI_SHOPS:{active:false,listingId:null,currentPrice:null}}};
  const request={mutationId:'mutation-123',snapshotVersion,termsAccepted:true,items:[{id,expectedUpdatedAt:version,yahooPrice:8000}]};
@@ -83,4 +83,21 @@ test('public-link trial never authorizes acceptance while a marketplace price is
  f.row.eligible=false;f.row.blockReason='unverified';f.row.mercariPublicUrl='https://jp.mercari.com/shops/product/abcdefgh';
  await assert.rejects(f.api.enqueueMarkdown('owner',f.request,[f.row]),(error:Error)=>error.name==='MarkdownRequestRejected');
  assert.equal(f.rows.has('Q/markdown_mutation-123'),false);assert.equal(f.state.sends,0);assert.equal(f.state.econveniWrites,0);
+});
+
+
+test('read errors precisely distinguish Mercari expiry, rejected auth, missing configuration and shop mismatch',async()=>{
+ const f=await fixture();const error=(code:string,channel='MERCARI_SHOPS')=>f.api.markdownPriceReadError(Error(code),channel);
+ assert.match(error('MERCARI_SESSION_EXPIRED'),/期限が切れ/);assert.match(error('MERCARI_AUTH_REQUIRED'),/認証を受け付けません/);assert.match(error('MERCARI_NOT_CONFIGURED'),/未設定/);assert.match(error('MERCARI_SHOP_MISMATCH'),/ショップが一致しません/);
+ assert.match(error('AUTH_REQUIRED','YAHOO'),/ヤフオク.*再認証/);assert.equal(error('secret=<private>'),'販売先の情報を確認できません。');
+});
+
+
+test('read receipts identify actual joined generation after cache write and explicitly block changed bindings',async()=>{
+ const f=await fixture(),createdAt='2026-12-05T01:00:00Z';
+ const original={id:'markdown_read_'+id,inventoryId:id,state:'MARKDOWN_READ_ACTIVE',bindings:f.binding,fingerprint:f.api.markdownBindingFingerprint(f.binding),createdAt,receivedAt:createdAt};f.rows.set('Q/'+original.id,structuredClone(original));
+ f.rows.set('EC/ECONVENI#MARKDOWN_PRICE#'+id,{checkedAt:'2026-12-05T01:01:00Z',binding:original.fingerprint,observations:{YAHOO:{price:10000}}});
+ const joined=await f.api.requestMarkdownPriceRead(id,f.binding);assert.equal(joined.kind,'joined');assert.equal(joined.requestedAt,createdAt);assert.deepEqual(f.rows.get('Q/'+original.id),original);
+ const blocked=await f.api.requestMarkdownPriceRead(id,[{...f.binding[0],listingId:'changed'}]);assert.equal(blocked.kind,'blocked');assert.equal(f.state.sends,0);assert.equal(f.state.econveniWrites,0);
+ const fresh=await fixture();const receipt=await fresh.api.requestMarkdownPriceRead(id,fresh.binding);assert.equal(receipt.kind,'queued');assert.equal(receipt.requestedAt,fresh.rows.get('Q/markdown_read_'+id).createdAt);
 });
