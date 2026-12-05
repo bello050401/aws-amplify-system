@@ -1,4 +1,5 @@
 import {MonthlySalesGoals,type MonthlyGoalsPorts} from './MonthlySalesGoals';
+import {disposalSummaryLabel} from '../../../lib/inventory/disposalSummary';
 import React,{useEffect,useRef,useState} from "react";
 import {ActivityIndicator,Modal,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -88,6 +89,7 @@ function SalesSummaryScreen({monthlyGoals,load,offline,onOpen,canIssueDocuments=
         {loaded.forecastUnavailable?<Text style={s.hint}>集計日時を確認できないため、着地予測は算出できません。</Text>:null}
         <View style={s.tiles}>{totals&&[["売上高",yen(totals.totalSales)],["原価",yen(totals.totalCost)],["粗利益",yen(totals.totalProfit)],["原価率",totals.costRate.toFixed(1)+"%"],["送料（参考）",yen(totals.totalShipping)],["販売件数",totals.count+"件"],["平均販売単価",yen(totals.averageSalePrice)]].map(([label,value])=>tile(label,view.status==="ok"?value:"—"))}</View>
         <Text style={s.note}>送料は原価に含みません。</Text>
+        <Text style={s.note}>{disposalSummaryLabel(view.disposalSummary)}</Text>
         <View style={s.chart}><Text style={s.heading}>直近12ヶ月の推移</Text><SalesTrendChart key={month.year+"-"+month.month} points={view.trend}/></View>
         {analysisState.tab==='sales' && <NativeAnalysis state={{...analysisState,preset:'month',saleMonth:month.year+'-'+String(month.month).padStart(2,'0')}} change={onAnalysisChange} ports={analysis} offline={offline} onOpen={onOpen} today={analysisToday} salesGeneration={view.aggregateGeneration}/>}
       </>}

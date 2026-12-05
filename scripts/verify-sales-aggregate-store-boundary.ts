@@ -187,6 +187,19 @@ async function main() {
     check(mock.calls.get.length === 1, "★要件: 3ヶ月要求してもGetItemは1回のみ(スナップショットが単一アイテムのため)", String(mock.calls.get.length));
   }
 
+  // Current disposal reference stays identical when changing the selected month.
+  {
+    const disposalSummary={count:192,registeredCost:20630,unknownQuantityCount:175,unknownCostCount:0};
+    const snapshot={...snapshotItem([row("2026-09",1000,500,1)]),inventoryValueJson:JSON.stringify({disposalSummary})};
+    mock.__setGetResult({data:snapshot,errors:undefined});
+    const result=await store.getMonthlyAggregates(["2026-01","2026-09"]);
+    check(JSON.stringify(result.disposalSummary)===JSON.stringify(disposalSummary),"現在の破棄参考値は選択月によらず同じsnapshotから届く");
+    check(mock.calls.get.length===1&&result.aggregates.get("2026-09")?.totalProfit===500,"破棄参考値を取得しても追加読取・粗利控除を行わない");
+    mock.__setGetResult({data:{...snapshot,inventoryValueJson:'{invalid'},errors:undefined});
+    const broken=await store.getMonthlyAggregates(["2026-09"]);
+    check(broken.disposalSummary===null&&broken.failedMonths.length===0&&broken.aggregates.get("2026-09")?.totalSales===1000,"参考値破損でも既存売上は維持し破棄を0件と偽らない");
+  }
+
   console.log(`\n${passes} passed, ${failures} failed`);
   if (failures > 0) process.exit(1);
 }

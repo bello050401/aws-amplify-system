@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {disposalSummaryLabel} from '@/lib/inventory/disposalSummary';
 import {MonthlySalesGoals} from "@/components/inventory/MonthlySalesGoals";
 import {DailyPurchaseCosts} from "./DailyPurchaseCosts";
 import {readInventoryAnalysis} from "@/app/actions/inventoryAnalysis";
@@ -208,6 +209,8 @@ export default async function SalesPage(props: SalesPageProps) {
           <SummaryTile label="販売件数" value={view.status === "ok" ? `${summary.count}件` : "—"} />
           <SummaryTile label="平均販売単価" value={view.status === "ok" ? yen(Math.round(summary.averageSalePrice)) : "—"} />
         </div>
+
+        <p className="mb-6 text-[12px] leading-relaxed text-gray-600">{disposalSummaryLabel(view.disposalSummary)}</p>
 
         <div className="mb-6 max-w-3xl border border-gray-200 p-3">
           <p className="mb-2 text-[11px] font-bold text-gray-400">直近12ヶ月の推移</p>

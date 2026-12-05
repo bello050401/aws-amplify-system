@@ -68,7 +68,7 @@ export async function loadSalesSummary(year: number, month: number): Promise<Sal
   for (let i = 11; i >= 0; i--) months.push(shiftYearMonth(year, month, -i));
   const keys = months.map((m) => formatYearMonth(m.year, m.month));
 
-  const { aggregates, failedMonths } = await getMonthlyAggregates(keys).catch((err): MonthlyAggregatesResult => {
+  const { aggregates, failedMonths, disposalSummary } = await getMonthlyAggregates(keys).catch((err): MonthlyAggregatesResult => {
     // getMonthlyAggregates自体は例外を投げない設計だが、テーブル未
     // デプロイ等でモジュール読み込み自体が失敗するような想定外の
     // ケースに備え、呼び出し側でも黙って画面を落とさない。
@@ -106,6 +106,7 @@ export async function loadSalesSummary(year: number, month: number): Promise<Sal
   const status = statusOf(currentKey);
 
   return {
+    disposalSummary,
     year,
     month,
     status,

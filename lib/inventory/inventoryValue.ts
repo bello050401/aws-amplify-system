@@ -1,4 +1,5 @@
 import { inventoryCategoryIds } from './categories';
+import { buildDisposalSummary, type DisposalSummary } from './disposalSummary';
 
 /** Purchase price is the stored unit acquisition cost (imported freight is already included). */
 export const INVENTORY_VALUE_VERSION = 3;
@@ -21,6 +22,7 @@ export interface ValueSource {
 export interface ValueIssue { id: string; sku: string; name: string; reason: string }
 export interface ValueGroup { key: string; label: string; color: string; amount: number; quantity: number; count: number }
 export interface InventoryValue {
+  disposalSummary?: DisposalSummary | null;
   version: 2 | 3; asOf: string; total: number; quantity: number; count: number;
   groups: ValueGroup[]; other: { label: string; amount: number; quantity: number; count: number }[];
   issues: ValueIssue[]; issueCount: number; excluded: { label: string; amount: number; count: number }[];
@@ -82,7 +84,7 @@ export function buildInventoryValue(rows: readonly ValueSource[], categories: re
   }
   const total=groups.reduce((s,g)=>s+g.amount,0);
   if (!Number.isSafeInteger(total)) throw new Error('在庫金額が計算上限を超えています');
-  return {version:INVENTORY_VALUE_VERSION,asOf,total,quantity:groups.reduce((s,g)=>s+g.quantity,0),count:groups.reduce((s,g)=>s+g.count,0),groups,other:[],issues,issueCount,excluded:[...excluded.values()],unpricedCount};
+  return {version:INVENTORY_VALUE_VERSION,asOf,total,quantity:groups.reduce((s,g)=>s+g.quantity,0),count:groups.reduce((s,g)=>s+g.count,0),groups,other:[],issues,issueCount,excluded:[...excluded.values()],unpricedCount,disposalSummary:buildDisposalSummary(rows,categories)};
 }
 
 /** Fail closed for malformed or old snapshots; never turn a failed calculation into ¥0. */
