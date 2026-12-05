@@ -150,6 +150,8 @@ function select(build: AnalysisBuild, request: AnalysisRequest): Selection {
   const { asOf, coverageStart, coverageEnd, generation } = build.metadata;
   if (request.generation && request.generation !== generation) return { status: 'expired' };
   if (!Object.hasOwn(dimensions, target)) return { status: 'error' };
+  if (request.historyBasis !== undefined && (request.historyBasis !== 'current-v3' || target !== 'inventory' || !request.daily ||
+      build.inventoryValue.version !== 3 || build.metadata.accuracy !== 'reference-reconstructed')) return {status:'error'};
   if (request.rollingDays !== undefined && (request.rollingDays !== 30 || target !== 'sales' || start !== undefined || end !== undefined || request.daily !== undefined)) return { status: 'error' };
   if (request.daily) {
     const day = dateOnly(request.daily);
@@ -320,7 +322,7 @@ export function drilldownAnalysis(build: AnalysisBuild, request: DrilldownReques
     if (skuDimension && build.metadata.inventorySkuVersion !== 1) return { status: 'missing' };
 
     const signature = JSON.stringify([request.generation, target, selected.period?.start, selected.period?.end, daily, dimension, key, groupKindId,
-      ...(skuDimension ? [groupSku] : [])]);
+      ...(skuDimension ? [groupSku] : []), ...(request.historyBasis ? [request.historyBasis] : [])]);
     let offset = 0;
     if (cursor !== undefined) {
       if (cursor.length > 3000) return { status: 'error' };

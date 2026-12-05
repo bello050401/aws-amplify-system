@@ -47,6 +47,7 @@ export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay()
   const comparisonDay = selection.day ?? '';
   const availableDays = selection.days;
   const [showAvailableDays,setShowAvailableDays]=useState(false);
+  const [showOriginalDays,setShowOriginalDays]=useState(false);
   const historical = useAnalysis(ports?.load,comparing && anchor?.status==='ok' && !state.slice ? historicalRequest : null,!offline);
   const comparisonWide = useWindowDimensions().width >= 1000;
   const [showSkuNotes,setShowSkuNotes] = useState(false);
@@ -126,11 +127,13 @@ export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay()
       <Choices label="在庫の比較期間" value={selection.selected} options={selection.options} select={value=>change(selectInventoryComparison(value))}/>
       {availableDays.length>0 && <View style={s.section}><Text style={s.note}>比較できる記録日</Text><Choices label="記録のある比較日" value={selection.day??''} options={availableDays.slice(0,7).map(day=>({key:day,label:day.replace(/-/g,'/')}))} select={day=>change(selectInventoryComparison(day))}/>{availableDays.length>7 && <>{button('ほかの記録日を選ぶ',()=>setShowAvailableDays(value=>!value))}{showAvailableDays && <Choices label="ほかの比較日" value={selection.day??''} options={availableDays.slice(7).map(day=>({key:day,label:day.replace(/-/g,'/')}))} select={day=>{change(selectInventoryComparison(day));setShowAvailableDays(false);}}/>}</>}</View>}
       {selection.excluded>0 && <Text style={s.note}>旧基準など比較対象外の記録 {selection.excluded}日分。現在と同じ基準で比較できる日を表示しています。</Text>}
+      {selection.originalDays.length>0 && <View style={s.section}>{button('当時基準の保存記録を見る',()=>setShowOriginalDays(value=>!value))}{showOriginalDays && <><Text style={s.note}>保存当時の集計です。現在と対象範囲が異なる場合、増減は算出しません。</Text><Choices label="当時基準の記録日" value={state.inventoryCompareOriginal?selection.day??'':''} options={selection.originalDays.map(day=>({key:day,label:day.replace(/-/g,'/')}))} select={day=>change({...selectInventoryComparison(day),inventoryCompareOriginal:true})}/></>}</View>}
       {anchor?.status==='ok' && !availableDays.length && <Text style={s.note}>比較できる過去の記録はまだ確認できません。現在の集計は表示しています。</Text>}
     </View>}
     {comparing && api.data?.status==='ok' && historical.data?.status==='ok' && api.data.inventoryValue.version===historical.data.inventoryValue.version && (metric!=='skus' || historical.data.summary.skus!==undefined && api.data.summary.skus!==undefined) ? <NativeComparison current={api.data} prior={historical.data} currentRequest={request!} priorRequest={historicalRequest!} metric={metric} detailed={detailed} select={slice=>change({slice})}/> : comparing ? <>
       <View style={s.card} accessibilityLabel="過去の在庫の比較状況">
         <Text accessibilityRole="header" style={s.heading}>{selection.label} · {comparisonDay.replace(/-/g,'/')}</Text>
+        {historical.data?.status==='ok' && anchor?.status==='ok' && historical.data.inventoryValue.version!==anchor.inventoryValue.version && <><Text style={s.total}>当時基準の在庫金額 {historical.data.summary.records>0&&unknownAmount(historical.data.summary,'inventory')>=historical.data.summary.records?'—':formatMetric(historical.data.inventoryValue.total,'amount')}</Text><Text style={s.note}>{formatJstDateTime(historical.data.metadata.asOf)} JST 時点 · 原価未登録 {historical.data.inventoryValue.unpricedCount}件{historical.data.metadata.inventoryHistory?' · 当時の原本からの復元値':''}</Text></>}
         <Text accessibilityRole="alert" style={s.note}>{anchor?.status!=='ok' ? '基準の在庫データを取得すると比較できます。' : !historical.data ? '過去の在庫を読み込み中…' : historical.data.status==='ok' ? historical.data.inventoryValue.version!==anchor.inventoryValue.version ? 'この日の記録は旧基準の在庫金額です。対象範囲が異なるため現在値と比較できません。' : 'この時点のSKU内訳の記録はありません。' : historical.data.status==='missing' ? 'この日の在庫データはありません。記録のある日を選んでください。' : historical.data.status==='expired' ? 'この集計版は参照期限を過ぎました。' : '集計を取得できませんでした。'}</Text>
         {historical.data && ['error','expired'].includes(historical.data.status) && button('集計を再試行',historical.retry)}
       </View>
@@ -158,6 +161,8 @@ function NativeComparison({current,prior,currentRequest,priorRequest,metric,deta
   const [showHistory,setShowHistory]=useState(false);
   return <View style={s.section}>
     <Text style={s.note}>過去 {day(prior)} → 現在 {day(current)}</Text>
+    {priorRequest.historyBasis==='current-v3' && <Text style={s.note}>過去は当日のZAICO原本を現行基準で再集計した参考値です。表示の保存時刻時点の数量・単価を使用しています。BELLOだけで行った変更は含まれない場合があります。</Text>}
+    {priorRequest.historyBasis==='current-v3' && Boolean(prior.metadata.inventoryHistory?.unknownQuantityRecords) && <Text style={s.note}>当時の数量を確認できない {prior.metadata.inventoryHistory!.unknownQuantityRecords}件は、過去の金額・数量・SKUの集計から除外しています。</Text>}
     {prior.metadata.inventoryHistory && <View style={s.section}>{button('過去は復元データ',()=>setShowHistory(value=>!value))}{showHistory && <Text style={s.note}>当時の記録から在庫を復元しています。{inventoryHistorySummary(prior.metadata.inventoryHistory)} {prior.metadata.inventoryHistory.limitations.join(' ')}</Text>}</View>}
     {chartContent('inventory',metric,detailed).map(({title,dimension})=>{
       const rows=comparisonRows(current.summary.dimensions[dimension]??[],prior.summary.dimensions[dimension]??[],dimension,metric);

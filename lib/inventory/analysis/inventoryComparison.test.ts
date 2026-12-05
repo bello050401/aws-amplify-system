@@ -163,11 +163,11 @@ test('comparison availability validates manifests, keeps true zero days and read
  let calls=0;
  const db={send:async(command:BatchGetCommand)=>{
   calls++;assert(command instanceof BatchGetCommand);
-  const request=command.input.RequestItems!.snapshot;assert.equal(request.ConsistentRead,true);
+  const request=command.input.RequestItems!.snapshot;if(String(request.Keys![0].id).startsWith('analysis:h:')){calls--;return {};}assert.equal(request.ConsistentRead,true);
   assert.match(request.ProjectionExpression!,/analysisManifestJson/);
   assert(request.Keys!.every(key=>String(key.id).startsWith('analysis:d:')));
   return {Responses:{snapshot:items}};
  }} as Pick<DynamoDBDocumentClient,'send'>;
- assert.deepEqual(await inventoryHistoryAvailability(db,'snapshot',now,3),{days:['2026-11-12','2026-11-23','2026-11-24'],comparableDays:['2026-11-24']});
+ assert.deepEqual(await inventoryHistoryAvailability(db,'snapshot',now,3),{days:['2026-11-12','2026-11-23','2026-11-24'],comparableDays:['2026-11-24'],v3ArchiveDays:[],originalDays:['2026-11-12','2026-11-23','2026-11-24'],originalComparableDays:['2026-11-24']});
  assert.equal(calls,1);assert.equal(zero.inventoryValue.total,0);
 });

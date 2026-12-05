@@ -64,6 +64,7 @@ export interface AnalysisState {
   inventoryCompareWeeks: InventoryCompareWeeks;
   inventoryCompareDay?: string;
   inventoryCompareLatest?: boolean;
+  inventoryCompareOriginal?: boolean;
   breakdown: 'inventory'|'acquisitions';
   stockUnit: 'quantity'|'kinds';
   acquisitionUnit: 'amount'|'quantity'|'lots';
@@ -127,6 +128,7 @@ export function stateFromQuery(query:URLSearchParams, today:string):AnalysisStat
   if (validDay(get('compareDay')) && get('compareDay') <= today) state.inventoryCompareDay=get('compareDay');
   const compareWeeks = get('compareWeeks');
   state.inventoryCompareLatest = get('compareLatest') !== '0';
+  state.inventoryCompareOriginal = get('compareOriginal') === '1';
   if (compareWeeks === '2' || compareWeeks === '3' || compareWeeks === '4') state.inventoryCompareWeeks = Number(compareWeeks) as InventoryCompareWeeks;
   if (get('breakdown') === 'acquisitions') state.breakdown = 'acquisitions';
   if (get('stockUnit') === 'kinds') state.stockUnit = 'kinds';
@@ -147,7 +149,9 @@ export function stateFromQuery(query:URLSearchParams, today:string):AnalysisStat
     const start = get('detailStart'), end = get('detailEnd'), daily = get('detailDaily');
     if (request.target === 'inventory' && daily && !validDay(daily)) return state;
     const exact = request.target === 'sales' && validDay(start) && validDay(end) && start <= end ? {...request,start,end} : request;
-    const historical = exact.target === 'inventory' && validDay(daily) ? {...exact,daily} : exact;
+    const basis=get('detailHistoryBasis');
+    if(basis && (basis!=='current-v3'||exact.target!=='inventory'||!validDay(daily)))return state;
+    const historical = exact.target === 'inventory' && validDay(daily) ? {...exact,daily,...(basis==='current-v3'?{historyBasis:'current-v3' as const}:{})} : exact;
     state.slice = {dimension,key,label:get('sliceLabel').slice(0,160) || key,request:{...historical,generation}};
   }
   return state;
@@ -165,12 +169,14 @@ export function writeQuery(query:URLSearchParams, state:AnalysisState) {
     compareWeeks:state.inventoryCompareWeeks ? String(state.inventoryCompareWeeks) : '',
     compareDay:state.inventoryCompareDay ?? '',
     compareLatest:state.inventoryCompareLatest === false ? '0' : '',
+    compareOriginal:state.inventoryCompareOriginal ? '1' : '',
     reference:state.reference ? '1' : '',
     dimension:state.slice?.dimension ?? '', slice:state.slice?.key ?? '', sliceLabel:state.slice?.label ?? '',
     generation:state.slice?.request.generation ?? '',
     detailTarget:state.slice?.request.target === 'retailReference' ? 'retailReference' : '',
     detailStart:state.slice?.request.start ?? '', detailEnd:state.slice?.request.end ?? '',
     detailDaily:state.slice?.request.daily ?? '',
+    detailHistoryBasis:state.slice?.request.historyBasis ?? '',
   };
   for (const [key,value] of Object.entries(state.detailed)) fields['bands-'+key] = value ? '1' : '';
   for (const [key,value] of Object.entries(fields)) {
@@ -229,6 +235,7 @@ export function inventoryComparisonRequest(asOf:string,weeks:Exclude<InventoryCo
 /** Refuse a transport response for a different capture rather than mixing periods. */
 export function matchingAnalysisResult(request:AnalysisRequest,result:AnalysisResult):AnalysisResult {
   if (result.status !== 'ok') return result;
+  if (request.historyBasis==='current-v3' && (result.inventoryValue.version!==3||result.metadata.accuracy!=='reference-reconstructed'||!result.metadata.inventoryHistory)) return {status:'error'};
   if (request.generation && result.metadata.generation !== request.generation) return {status:'expired'};
   if (result.target !== request.target || (request.daily && result.metadata.coverageEnd !== request.daily)) return {status:'error'};
   return result;

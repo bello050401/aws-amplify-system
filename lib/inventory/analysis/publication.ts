@@ -2,7 +2,7 @@ import { ConditionalCheckFailedException, TransactionCanceledException } from '@
 import { BatchWriteCommand, DeleteCommand, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand, type BatchWriteCommandInput, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { SALES_AGGREGATE_SNAPSHOT_ID, serializeSnapshotMonths } from '../salesAggregateSnapshot';
 import type { SalesMonthlyAggregateRow } from '../salesAggregate';
-import { ANALYSIS_MAX_SHARDS, ANALYSIS_RETAIN_DAILY, ANALYSIS_RETAIN_GENERATIONS, ANALYSIS_RETENTION_INDEX, dailyKey, generationKey, isAnalysisGeneration, makeAnalysisManifest, parseAnalysisManifest, shardKey, ANALYSIS_TARGETS } from './publicationFormat';
+import { ANALYSIS_MAX_SHARDS, ANALYSIS_RETAIN_DAILY, ANALYSIS_RETAIN_GENERATIONS, ANALYSIS_RETENTION_INDEX, dailyKey, generationKey, historyDailyKey, historyGenerationKey, historyShardKey, HISTORY_DAILY_GROUP, HISTORY_GENERATION_GROUP, isAnalysisGeneration, makeAnalysisManifest, parseAnalysisManifest, shardKey, ANALYSIS_TARGETS } from './publicationFormat';
 import { jstDay } from './period';
 import type { AnalysisBuild } from './types';
 
@@ -148,6 +148,35 @@ export async function cleanAnalysisRetention(db: Db, table: string, now = Date.n
         await db.send(new DeleteCommand({ TableName: table, Key: { id }, ConditionExpression: 'generation = :generation',
           ExpressionAttributeValues: { ':generation': generation } })).catch(error => { if (!conditional(error)) throw error; });
       }
+    }
+  }
+  await cleanHistoricalRetention(db, table, seconds);
+}
+
+/** Archive v3 has independent ledgers so legacy cleanup can never delete its peers. */
+async function cleanHistoricalRetention(db: Db, table: string, seconds: number) {
+  for (const group of [HISTORY_DAILY_GROUP, HISTORY_GENERATION_GROUP]) {
+    const overdue = await db.send(new QueryCommand({
+      TableName: table, IndexName: ANALYSIS_RETENTION_INDEX, Limit: 12,
+      KeyConditionExpression: 'analysisRetentionGroup = :group AND analysisRetainUntil <= :now',
+      ExpressionAttributeValues: { ':group': group, ':now': seconds }, ProjectionExpression: 'id',
+    }));
+    for (const { id } of overdue.Items ?? []) {
+      if (typeof id !== 'string') continue;
+      const record = await get(db, table, id);
+      if (!record || record.analysisRetentionGroup !== group || !isAnalysisGeneration(record.generation) ||
+          typeof record.analysisRetainUntil !== 'number' || record.analysisRetainUntil > seconds) continue;
+      const generation = record.generation;
+      if (group === HISTORY_DAILY_GROUP) {
+        if (id !== historyDailyKey(jstDay(generation))) throw Error('ANALYSIS_RETENTION_INVALID');
+      } else {
+        const allowed = new Set(Array.from({ length: ANALYSIS_MAX_SHARDS }, (_, i) => historyShardKey(generation, 'inventory', i)));
+        if (id !== historyGenerationKey(generation) || !Array.isArray(record.analysisShardIds) ||
+            record.analysisShardIds.length > ANALYSIS_MAX_SHARDS || !record.analysisShardIds.every(key => allowed.has(key))) throw Error('ANALYSIS_RETENTION_INVALID');
+        await writeBatch(db, table, record.analysisShardIds.map(id => ({ DeleteRequest: { Key: { id } } })));
+      }
+      await db.send(new DeleteCommand({ TableName: table, Key: { id }, ConditionExpression: 'generation = :generation AND analysisRetainUntil <= :now',
+        ExpressionAttributeValues: { ':generation': generation, ':now': seconds } })).catch(error => { if (!conditional(error)) throw error; });
     }
   }
 }

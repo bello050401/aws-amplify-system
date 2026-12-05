@@ -1,7 +1,7 @@
 import {INVENTORY_VALUE_VERSION} from '../inventoryValue';
 import { BatchGetCommand, GetCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { dateOnly, jstDay, shiftDay } from './period';
-import { ANALYSIS_RETAIN_DAILY, ANALYSIS_RETAIN_GENERATIONS, ANALYSIS_TARGETS, dailyKey, generationKey, isAnalysisGeneration, parseAnalysisManifest, parseAnalysisShard, shardKey } from './publicationFormat';
+import { ANALYSIS_RETAIN_DAILY, ANALYSIS_RETAIN_GENERATIONS, ANALYSIS_TARGETS, dailyKey, generationKey, historyDailyKey, historyShardKey, isAnalysisGeneration, parseAnalysisManifest, parseAnalysisShard, shardKey } from './publicationFormat';
 import { drilldownAnalysis, queryAnalysis } from './query';
 import { isSkuDimension, isSkuGroupKey } from './skus';
 import type { AnalysisBuild, AnalysisRequest, AnalysisResult, DetailResult, Dimension, DrilldownRequest } from './types';
@@ -9,41 +9,51 @@ import type { AnalysisBuild, AnalysisRequest, AnalysisResult, DetailResult, Dime
 type Db = Pick<DynamoDBDocumentClient, 'send'>;
 type ReadResult = { status: 'ok'; build: AnalysisBuild } | { status: 'missing' | 'error' | 'expired' };
 const dimensions = new Set<Dimension>(['category', 'holding', 'holdingBand', 'holdingCount', 'lot', 'lotBand', 'skuCategory', 'skuHoldingCount']);
-const summaryKeys = ['target', 'start', 'end', 'daily', 'generation', 'rollingDays'];
+const summaryKeys = ['target', 'start', 'end', 'daily', 'generation', 'rollingDays', 'historyBasis'];
 const detailKeys = [...summaryKeys, 'dimension', 'key', 'groupKindId', 'groupSku', 'cursor', 'limit'];
 
-export async function inventoryHistoryAvailability(db:Db,table:string,now=Date.now(),version?:number):Promise<{days:string[];comparableDays:string[]}> {
+export async function inventoryHistoryAvailability(db:Db,table:string,now=Date.now(),version?:number):Promise<{days:string[];comparableDays:string[];v3ArchiveDays:string[];originalDays:string[];originalComparableDays:string[]}> {
   const today=jstDay(new Date(now).toISOString()),days=new Set<string>(),comparableDays=new Set<string>();
-  // Runtime already permits bounded primary-key reads. Do not require index Query permissions.
-  let pending=Array.from({length:ANALYSIS_RETAIN_DAILY/86400},(_,offset)=>({id:dailyKey(shiftDay(today,-offset))}));
-  for(let attempt=0;pending.length&&attempt<5;attempt++){
-    if(attempt)await new Promise(resolve=>setTimeout(resolve,25*2**(attempt-1)));
-    const expected=new Set(pending.map(key=>key.id)),returned=new Set<string>();
-    const result=await db.send(new BatchGetCommand({RequestItems:{[table]:{Keys:pending,ConsistentRead:true,
-      ProjectionExpression:'id, generation, analysisRetainUntil'+(version===undefined?'':', analysisManifestJson')}}}));
-    for(const item of result.Responses?.[table]??[]){
-      if(typeof item.id!=='string'||!expected.has(item.id))continue;
-      if(returned.has(item.id))throw Error('ANALYSIS_HISTORY_AVAILABILITY_INVALID');
-      returned.add(item.id);
-      if(!isAnalysisGeneration(item.generation)||Date.parse(item.generation)>now||
-        !Number.isSafeInteger(item.analysisRetainUntil)||item.analysisRetainUntil<=Math.floor(now/1000))continue;
-      const day=item.id.slice('analysis:d:'.length);
-      if(jstDay(item.generation)===day){
-        days.add(day);
-        if(version!==undefined){
-          try{if(parseAnalysisManifest(item.analysisManifestJson,item.generation).header.inventoryValue.version===version)comparableDays.add(day);}
-          catch{/* A damaged or absent manifest is never advertised as comparable. */}
+  const v3ArchiveDays=new Set<string>(),originalDays=new Set<string>(),originalComparableDays=new Set<string>();
+  // Each namespace has ninety keys, below BatchGet's one-hundred-key ceiling.
+  await Promise.all([false,true].map(async archive=>{
+    let pending=Array.from({length:ANALYSIS_RETAIN_DAILY/86400},(_,offset)=>({id:(archive?historyDailyKey:dailyKey)(shiftDay(today,-offset))}));
+    for(let attempt=0;pending.length&&attempt<5;attempt++){
+      if(attempt)await new Promise(resolve=>setTimeout(resolve,25*2**(attempt-1)));
+      const expected=new Set(pending.map(key=>key.id)),returned=new Set<string>();
+      const result=await db.send(new BatchGetCommand({RequestItems:{[table]:{Keys:pending,ConsistentRead:true,
+        ProjectionExpression:'id, generation, analysisRetainUntil'+(version===undefined&&!archive?'':', analysisManifestJson')}}}));
+      for(const item of result.Responses?.[table]??[]){
+        if(typeof item.id!=='string'||!expected.has(item.id))continue;
+        if(returned.has(item.id))throw Error('ANALYSIS_HISTORY_AVAILABILITY_INVALID');
+        returned.add(item.id);
+        if(!isAnalysisGeneration(item.generation)||Date.parse(item.generation)>now||
+          !Number.isSafeInteger(item.analysisRetainUntil)||item.analysisRetainUntil<=Math.floor(now/1000))continue;
+        const day=item.id.slice((archive?'analysis:h:v3:d:':'analysis:d:').length);
+        if(jstDay(item.generation)!==day)continue;
+        if(!archive){days.add(day);originalDays.add(day);}
+        let matching=false;
+        if(archive||version!==undefined){
+          try{
+            const header=parseAnalysisManifest(item.analysisManifestJson,item.generation).header;
+            if(header.metadata.coverageEnd!==day)continue;
+            if(archive&&(header.inventoryValue.version!==3||header.metadata.accuracy!=='reference-reconstructed'))continue;
+            matching=header.inventoryValue.version===version;
+          }catch{continue;}
         }
+        days.add(day);
+        if(archive)v3ArchiveDays.add(day);else originalDays.add(day);
+        if(matching){comparableDays.add(day);if(!archive)originalComparableDays.add(day);}
       }
+      const retry=new Set<string>();
+      pending=(result.UnprocessedKeys?.[table]?.Keys??[]).map(key=>{
+        if(typeof key.id!=='string'||!expected.has(key.id)||returned.has(key.id)||retry.has(key.id))throw Error('ANALYSIS_HISTORY_AVAILABILITY_INVALID');
+        retry.add(key.id);return {id:key.id};
+      });
     }
-    const retry=new Set<string>();
-    pending=(result.UnprocessedKeys?.[table]?.Keys??[]).map(key=>{
-      if(typeof key.id!=='string'||!expected.has(key.id)||returned.has(key.id)||retry.has(key.id))throw Error('ANALYSIS_HISTORY_AVAILABILITY_INVALID');
-      retry.add(key.id);return {id:key.id};
-    });
-  }
-  if(pending.length)throw Error('ANALYSIS_HISTORY_AVAILABILITY_INCOMPLETE');
-  return {days:[...days].sort(),comparableDays:[...comparableDays].sort()};
+    if(pending.length)throw Error('ANALYSIS_HISTORY_AVAILABILITY_INCOMPLETE');
+  }));
+  return {days:[...days].sort(),comparableDays:[...comparableDays].sort(),v3ArchiveDays:[...v3ArchiveDays].sort(),originalDays:[...originalDays].sort(),originalComparableDays:[...originalComparableDays].sort()};
 }
 
 export async function inventoryHistoryDays(db:Db,table:string,now=Date.now()):Promise<string[]> {
@@ -67,6 +77,7 @@ export function analysisRequest(value: unknown, detail: boolean): AnalysisReques
   if (request.rollingDays !== undefined && (request.rollingDays !== 30 || request.target !== 'sales' ||
       request.start !== undefined || request.end !== undefined || request.daily !== undefined)) return null;
   if (request.daily && (request.target !== 'inventory' || request.start || request.end)) return null;
+  if (request.historyBasis !== undefined && (request.historyBasis !== 'current-v3' || request.target !== 'inventory' || !request.daily)) return null;
   if (request.target === 'inventory' && (request.start || request.end)) return null;
   if (request.target === 'sales' && (request.start === undefined) !== (request.end === undefined)) return null;
   if (typeof request.start === 'string' && typeof request.end === 'string' &&
@@ -118,6 +129,8 @@ async function readShards(db: Db, table: string, keys: string[]) {
 
 export async function loadAnalysis(db: Db, table: string, request: AnalysisRequest, now = Date.now(), onReadError?: (error: unknown) => Promise<unknown>): Promise<ReadResult> {
   try {
+    if(request.historyBasis!==undefined&&(request.historyBasis!=='current-v3'||request.target!=='inventory'||!request.daily))return {status:'error'};
+    const archived=request.historyBasis==='current-v3';
     const seconds = Math.floor(now / 1000);
     const getPointer = async (id: string) => (await db.send(new GetCommand({
       TableName: table, Key: { id }, ConsistentRead: true,
@@ -125,11 +138,12 @@ export async function loadAnalysis(db: Db, table: string, request: AnalysisReque
     }))).Item;
     let pointer;
     if (request.daily) {
-      pointer = await getPointer(dailyKey(request.daily));
+      pointer = await getPointer((archived?historyDailyKey:dailyKey)(request.daily));
       if (!pointer || typeof pointer.analysisRetainUntil !== 'number' || pointer.analysisRetainUntil <= seconds) {
         return { status: request.generation ? 'expired' : 'missing' };
       }
       if (request.generation && request.generation !== pointer.generation) {
+        if(archived)return {status:'expired'};
         // A subsequent capture on the same JST day must not change the drilldown rows.
         pointer = await getPointer(generationKey(request.generation));
         if (!pointer?.analysisManifestJson || request.generation !== pointer.generation ||
@@ -149,19 +163,20 @@ export async function loadAnalysis(db: Db, table: string, request: AnalysisReque
     }
     if (!isAnalysisGeneration(pointer.generation)) return { status: 'error' };
     const manifest = parseAnalysisManifest(pointer.analysisManifestJson, pointer.generation);
+    if(archived&&(manifest.header.inventoryValue.version!==3||manifest.header.metadata.accuracy!=='reference-reconstructed'))return {status:'error'};
     // Different inventory bases cannot be compared. Other targets retain their original publications.
     if(request.target==='inventory'&&!request.daily&&manifest.header.inventoryValue.version!==INVENTORY_VALUE_VERSION)return {status:'missing'};
     if(manifest.header.metadata.accuracy==='reference-reconstructed'&&request.target!=='inventory')return {status:'missing'};
     if (request.daily && manifest.header.metadata.coverageEnd !== request.daily) return { status: 'error' };
     const descriptors = manifest.targets[request.target];
-    const keys = descriptors.map((_, index) => shardKey(pointer.generation, request.target, index));
+    const keys = descriptors.map((_, index) => (archived?historyShardKey:shardKey)(pointer.generation, request.target, index));
     const found = await readShards(db, table, keys);
     const build: AnalysisBuild = {
       ...manifest.header, inventory: [], sales: [], acquisitions: [], retailReference: [],
       [request.target]: descriptors.flatMap((descriptor, index) => parseAnalysisShard(found.get(keys[index]), descriptor)),
     };
     if(request.target==='inventory'&&!request.daily){
-      try{const history=await inventoryHistoryAvailability(db,table,now,build.inventoryValue.version);build.metadata={...build.metadata,inventoryHistoryAvailableDays:history.days,inventoryHistoryComparableDays:history.comparableDays};}
+      try{const history=await inventoryHistoryAvailability(db,table,now,build.inventoryValue.version);build.metadata={...build.metadata,inventoryHistoryAvailableDays:history.days,inventoryHistoryComparableDays:history.comparableDays,inventoryHistoryV3ArchiveDays:history.v3ArchiveDays,inventoryHistoryOriginalDays:history.originalDays,inventoryHistoryOriginalComparableDays:history.originalComparableDays};}
       catch{/* Availability is optional; its read failure must preserve the valid captured summary. */}
     }
     return { status: 'ok', build };

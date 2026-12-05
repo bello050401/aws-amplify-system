@@ -19,6 +19,12 @@ export function isAnalysisGeneration(value: unknown): value is string {
 export const generationKey = (generation: string) => 'analysis:g:' + generation;
 export const dailyKey = (day: string) => 'analysis:d:' + day;
 export const shardKey = (generation: string, target: Target, index: number) => 'analysis:s:' + generation + ':' + target + ':' + index;
+// Recalculated archive observations cannot replace a captured generation at the same timestamp.
+export const historyDailyKey = (day: string) => 'analysis:h:v3:d:' + day;
+export const historyGenerationKey = (generation: string) => 'analysis:h:v3:g:' + generation;
+export const historyShardKey = (generation: string, target: Target, index: number) => 'analysis:h:v3:s:' + generation + ':' + target + ':' + index;
+export const HISTORY_DAILY_GROUP = 'history-v3-daily';
+export const HISTORY_GENERATION_GROUP = 'history-v3-generation';
 export const hashPayload = (json: string) => createHash('sha256').update(json).digest('hex');
 
 type Header = Omit<AnalysisBuild, Target>;
@@ -26,7 +32,7 @@ type Shard = { hash: string; bytes: number; records: number };
 export type AnalysisManifest = { version: typeof ANALYSIS_VERSION; header: Header; targets: Record<Target, Shard[]> };
 export type AnalysisShard = { id: string; json: string };
 
-export function makeAnalysisManifest(build: AnalysisBuild) {
+export function makeAnalysisManifest(build: AnalysisBuild, historyBasis?: 'current-v3') {
   const { metadata, inventoryValue, categories, referenceExclusions } = build;
   if (!isAnalysisGeneration(metadata.generation) || metadata.generation !== metadata.asOf ||
       metadata.coverageEnd !== jstDay(metadata.asOf) || inventoryValue.asOf !== metadata.asOf) throw new Error('ANALYSIS_BUILD_GENERATION');
@@ -44,7 +50,7 @@ export function makeAnalysisManifest(build: AnalysisBuild) {
       targetBytes += bytes;
       if (targetBytes > ANALYSIS_MAX_TARGET_BYTES || shards.length >= ANALYSIS_MAX_SHARDS) throw new Error('ANALYSIS_SHARD_LIMIT');
       const json = '[' + parts.join(',') + ']';
-      shards.push({ id: shardKey(metadata.generation, target, entries.length), json });
+      shards.push({ id: (historyBasis ? historyShardKey : shardKey)(metadata.generation, target, entries.length), json });
       entries.push({ hash: hashPayload(json), bytes, records: parts.length });
       parts = [];
       bytes = 2;

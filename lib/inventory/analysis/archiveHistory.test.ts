@@ -67,11 +67,12 @@ test('all historical writes are atomic missing-only creates and never touch curr
   assert.equal(await publishHistoricalInventory(conflict as never,'snapshots',a,'test'),false);
   assert.equal(a.metadata.asOf,'2026-11-10T18:33:17.100Z');
 });
-test('availability uses only ninety consistent primary-key reads, ignoring missing, expired, future and malformed pointers',async()=>{
+test('availability uses bounded ninety-key namespaces, ignoring missing, expired, future and malformed pointers',async()=>{
   const ttl=Math.floor(Date.parse(now)/1000)+86400;let calls=0;
   const pointer=(day:string,generation=day+'T03:00:00.000Z',until=ttl)=>({id:'analysis:d:'+day,generation,analysisRetainUntil:until});
   const db={send:async(command:BatchGetCommand)=>{
     assert.ok(command instanceof BatchGetCommand);const request=command.input.RequestItems!.snapshots;
+    if(String(request.Keys![0].id).startsWith('analysis:h:'))return {};
     assert.equal(request.ConsistentRead,true);assert.equal(request.ProjectionExpression,'id, generation, analysisRetainUntil');
     assert.equal(request.Keys!.length,90);assert.equal(new Set(request.Keys!.map(k=>k.id)).size,90);
     assert.equal(request.Keys![0].id,'analysis:d:2026-11-26');assert.equal(request.Keys!.at(-1)!.id,'analysis:d:2026-08-29');calls++;
@@ -83,12 +84,12 @@ test('availability uses only ninety consistent primary-key reads, ignoring missi
 });
 test('availability retries only unprocessed daily keys and fails after bounded retries',async()=>{
   let calls=0;const ttl=Math.floor(Date.parse(now)/1000)+86400;
-  const db={send:async(command:BatchGetCommand)=>{calls++;const keys=command.input.RequestItems!.snapshots.Keys!;
+  const db={send:async(command:BatchGetCommand)=>{const keys=command.input.RequestItems!.snapshots.Keys!;if(String(keys[0].id).startsWith('analysis:h:'))return {};calls++;
     if(calls===1)return {Responses:{snapshots:[{id:'analysis:d:2026-11-11',generation:'2026-11-11T03:00:00.000Z',analysisRetainUntil:ttl}]},UnprocessedKeys:{snapshots:{Keys:[{id:'analysis:d:2026-10-28'}]}}};
     assert.deepEqual(keys,[{id:'analysis:d:2026-10-28'}]);return {Responses:{snapshots:[{id:'analysis:d:2026-10-28',generation:'2026-10-28T03:00:00.000Z',analysisRetainUntil:ttl}]}};
   }};
   assert.deepEqual(await inventoryHistoryDays(db as never,'snapshots',Date.parse(now)),['2026-10-28','2026-11-11']);assert.equal(calls,2);
-  calls=0;const busy={send:async(command:BatchGetCommand)=>{calls++;return {UnprocessedKeys:command.input.RequestItems};}};
+  calls=0;const busy={send:async(command:BatchGetCommand)=>{if(String(command.input.RequestItems!.snapshots.Keys![0].id).startsWith('analysis:h:'))return {};calls++;return {UnprocessedKeys:command.input.RequestItems};}};
   await assert.rejects(()=>inventoryHistoryDays(busy as never,'snapshots',Date.parse(now)),/INCOMPLETE/);assert.equal(calls,5);
 });
 test('availability failure preserves a valid captured inventory summary',async()=>{

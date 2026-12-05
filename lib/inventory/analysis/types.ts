@@ -5,6 +5,7 @@ export const UNKNOWN = '__unknown__';
 export type Confirmation = 'confirmed' | 'candidate' | 'unknown';
 export type Band = '1' | '2-3' | '4-8' | '9+' | 'unknown';
 export type Target = 'inventory' | 'sales' | 'acquisitions' | 'retailReference';
+export type InventoryHistoryBasis = 'current-v3';
 export type Metric = 'amount' | 'quantity' | 'kinds' | 'lots' | 'skus';
 export type SkuDimension = 'skuCategory' | 'skuHoldingCount';
 export type Dimension = 'category' | 'holding' | 'holdingBand' | 'holdingCount' | 'lot' | 'lotBand' | SkuDimension;
@@ -86,6 +87,9 @@ export interface AnalysisMetadata {
   /** Read-time inventory availability; never changes the stored captured generation. */
   inventoryHistoryAvailableDays?:string[];
   inventoryHistoryComparableDays?:string[];
+  inventoryHistoryV3ArchiveDays?:string[];
+  inventoryHistoryOriginalDays?:string[];
+  inventoryHistoryOriginalComparableDays?:string[];
 }
 export interface AnalysisBuild {
   metadata:AnalysisMetadata; inventoryValue:InventoryValue;
@@ -94,7 +98,7 @@ export interface AnalysisBuild {
   referenceExclusions:{unknownChannel:number; unknownCost:number; unverifiedOrigin:number; excluded:number; salesAmount:number};
 }
 export interface Period { start:string; end:string; cutoff:string; timezone:'Asia/Tokyo'; partial:boolean }
-export interface AnalysisRequest { target:Target; start?:string; end?:string; generation?:string; daily?:string; rollingDays?:30 }
+export interface AnalysisRequest { target:Target; start?:string; end?:string; generation?:string; daily?:string; rollingDays?:30; historyBasis?:InventoryHistoryBasis }
 export interface AnalysisResponse {
   status:'ok'; metadata:AnalysisMetadata; target:Target; period:Period|null;
   summary:Summary; inventoryValue:InventoryValue; referenceExclusions:AnalysisBuild['referenceExclusions'];
