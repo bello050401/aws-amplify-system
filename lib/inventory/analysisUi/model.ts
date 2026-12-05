@@ -63,6 +63,7 @@ export interface AnalysisState {
   inventoryMonth: string;
   inventoryCompareWeeks: InventoryCompareWeeks;
   inventoryCompareDay?: string;
+  inventoryCompareLatest?: boolean;
   breakdown: 'inventory'|'acquisitions';
   stockUnit: 'quantity'|'kinds';
   acquisitionUnit: 'amount'|'quantity'|'lots';
@@ -102,7 +103,7 @@ export function monthChoices(today:string) {
 
 export const initialAnalysisState = (today:string):AnalysisState => ({
   tab:'sales', preset:'current', saleMonth:today.slice(0,7), start:today.slice(0,7)+'-01', end:today,
-  inventoryMonth:'', inventoryCompareWeeks:0, inventoryCompareDay:'', breakdown:'inventory', stockUnit:'quantity', acquisitionUnit:'amount',
+  inventoryMonth:'', inventoryCompareWeeks:0, inventoryCompareDay:'', inventoryCompareLatest:true, breakdown:'inventory', stockUnit:'quantity', acquisitionUnit:'amount',
   detailed:{sales:false,inventory:false,breakdown:false,acquisitions:false}, reference:false, slice:null,
 });
 
@@ -125,6 +126,7 @@ export function stateFromQuery(query:URLSearchParams, today:string):AnalysisStat
   if (monthFormat.test(get('month'))) state.inventoryMonth = get('month');
   if (validDay(get('compareDay')) && get('compareDay') <= today) state.inventoryCompareDay=get('compareDay');
   const compareWeeks = get('compareWeeks');
+  state.inventoryCompareLatest = get('compareLatest') !== '0';
   if (compareWeeks === '2' || compareWeeks === '3' || compareWeeks === '4') state.inventoryCompareWeeks = Number(compareWeeks) as InventoryCompareWeeks;
   if (get('breakdown') === 'acquisitions') state.breakdown = 'acquisitions';
   if (get('stockUnit') === 'kinds') state.stockUnit = 'kinds';
@@ -162,6 +164,7 @@ export function writeQuery(query:URLSearchParams, state:AnalysisState) {
     month:state.inventoryMonth, breakdown:state.breakdown, stockUnit:state.stockUnit, acquisitionUnit:state.acquisitionUnit,
     compareWeeks:state.inventoryCompareWeeks ? String(state.inventoryCompareWeeks) : '',
     compareDay:state.inventoryCompareDay ?? '',
+    compareLatest:state.inventoryCompareLatest === false ? '0' : '',
     reference:state.reference ? '1' : '',
     dimension:state.slice?.dimension ?? '', slice:state.slice?.key ?? '', sliceLabel:state.slice?.label ?? '',
     generation:state.slice?.request.generation ?? '',

@@ -85,6 +85,7 @@ export interface AnalysisMetadata {
   acquisitionDailyVersion?:1;
   /** Read-time inventory availability; never changes the stored captured generation. */
   inventoryHistoryAvailableDays?:string[];
+  inventoryHistoryComparableDays?:string[];
 }
 export interface AnalysisBuild {
   metadata:AnalysisMetadata; inventoryValue:InventoryValue;

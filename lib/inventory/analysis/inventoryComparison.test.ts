@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {BatchGetCommand, GetCommand, type DynamoDBDocumentClient} from '@aws-sdk/lib-dynamodb';
 import {buildAnalysis} from './aggregate';
 import {dailyKey, makeAnalysisManifest, shardKey} from './publicationFormat';
-import {createAnalysisReader, loadAnalysis} from './reader';
+import {createAnalysisReader, inventoryHistoryAvailability, loadAnalysis} from './reader';
 import {analysisReturnHref, comparisonDay, initialAnalysisState, inventoryComparisonRequest, matchingAnalysisResult, stateFromQuery, writeQuery} from '../analysisUi/model';
 import type {AnalysisBuild} from './types';
 
@@ -152,4 +152,22 @@ test('old inventory history stays readable as old basis, current requires v3 and
  if(historical.status==='ok')assert.equal(historical.inventoryValue.version,2);
  assert.equal((await fixture.reader.summary({target:'inventory'})).status,'missing');
  assert.equal((await fixture.reader.summary({target:'sales'})).status,'ok');
+});
+
+test('comparison availability validates manifests, keeps true zero days and reads no inventory shards',async()=>{
+ const zero=buildAnalysis([],workflow,[],'2026-11-24T03:00:00.000Z','2026-11-24T03:00:00.000Z');
+ const old=capture('2026-11-12T03:00:00.000Z');old.inventoryValue.version=2;
+ old.inventoryValue.groups=old.inventoryValue.groups.filter(group=>!['hold','coordination','other'].includes(group.key));
+ const builds=[zero,old],items=builds.map(build=>({id:dailyKey(build.metadata.coverageEnd),generation:build.metadata.generation,analysisRetainUntil:Math.floor(now/1000)+86400,analysisManifestJson:JSON.stringify(makeAnalysisManifest(build).dailyManifest)}));
+ items.push({id:dailyKey('2026-11-23'),generation:'2026-11-23T03:00:00.000Z',analysisRetainUntil:Math.floor(now/1000)+86400,analysisManifestJson:'broken'});
+ let calls=0;
+ const db={send:async(command:BatchGetCommand)=>{
+  calls++;assert(command instanceof BatchGetCommand);
+  const request=command.input.RequestItems!.snapshot;assert.equal(request.ConsistentRead,true);
+  assert.match(request.ProjectionExpression!,/analysisManifestJson/);
+  assert(request.Keys!.every(key=>String(key.id).startsWith('analysis:d:')));
+  return {Responses:{snapshot:items}};
+ }} as Pick<DynamoDBDocumentClient,'send'>;
+ assert.deepEqual(await inventoryHistoryAvailability(db,'snapshot',now,3),{days:['2026-11-12','2026-11-23','2026-11-24'],comparableDays:['2026-11-24']});
+ assert.equal(calls,1);assert.equal(zero.inventoryValue.total,0);
 });

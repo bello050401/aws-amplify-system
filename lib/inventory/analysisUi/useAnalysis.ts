@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import type {AnalysisPorts, AnalysisRequest, AnalysisResult, DetailGroup, DetailItem, DetailResult, Slice} from './model';
-import {matchingAnalysisResult} from './model';
+import {startAnalysisLoad} from './analysisLoad';
 
 export function useAnalysis(load:AnalysisPorts['load']|undefined, request:AnalysisRequest|null, available=true) {
   const key = request ? JSON.stringify(request) : '';
@@ -8,20 +8,12 @@ export function useAnalysis(load:AnalysisPorts['load']|undefined, request:Analys
   const [attempt,setAttempt] = useState(0);
   useEffect(()=>{
     if (!load || !available || !key) return;
-    let active = true;
     const requested = JSON.parse(key) as AnalysisRequest;
-    void load(requested).then(
-      value=>{
-        if (!active) return;
-        setResult({key,value:matchingAnalysisResult(requested,value)});
-      },
-      ()=>{if (active) setResult({key,value:{status:'error'}});},
-    );
-    return ()=>{active = false;};
+    return startAnalysisLoad(load,requested,value=>setResult({key,value}));
   },[load,key,attempt,available]);
   return {
     data:!available || !load ? {status:'error'} as const : result?.key === key ? result.value : null,
-    retry:()=>{setResult(undefined);setAttempt(attempt+1);},
+    retry:()=>{setResult(undefined);setAttempt(previous=>previous+1);},
   };
 }
 

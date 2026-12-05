@@ -12,15 +12,15 @@ const dimensions = new Set<Dimension>(['category', 'holding', 'holdingBand', 'ho
 const summaryKeys = ['target', 'start', 'end', 'daily', 'generation', 'rollingDays'];
 const detailKeys = [...summaryKeys, 'dimension', 'key', 'groupKindId', 'groupSku', 'cursor', 'limit'];
 
-export async function inventoryHistoryDays(db:Db,table:string,now=Date.now()):Promise<string[]> {
-  const today=jstDay(new Date(now).toISOString()),days=new Set<string>();
+export async function inventoryHistoryAvailability(db:Db,table:string,now=Date.now(),version?:number):Promise<{days:string[];comparableDays:string[]}> {
+  const today=jstDay(new Date(now).toISOString()),days=new Set<string>(),comparableDays=new Set<string>();
   // Runtime already permits bounded primary-key reads. Do not require index Query permissions.
   let pending=Array.from({length:ANALYSIS_RETAIN_DAILY/86400},(_,offset)=>({id:dailyKey(shiftDay(today,-offset))}));
   for(let attempt=0;pending.length&&attempt<5;attempt++){
     if(attempt)await new Promise(resolve=>setTimeout(resolve,25*2**(attempt-1)));
     const expected=new Set(pending.map(key=>key.id)),returned=new Set<string>();
     const result=await db.send(new BatchGetCommand({RequestItems:{[table]:{Keys:pending,ConsistentRead:true,
-      ProjectionExpression:'id, generation, analysisRetainUntil'}}}));
+      ProjectionExpression:'id, generation, analysisRetainUntil'+(version===undefined?'':', analysisManifestJson')}}}));
     for(const item of result.Responses?.[table]??[]){
       if(typeof item.id!=='string'||!expected.has(item.id))continue;
       if(returned.has(item.id))throw Error('ANALYSIS_HISTORY_AVAILABILITY_INVALID');
@@ -28,7 +28,13 @@ export async function inventoryHistoryDays(db:Db,table:string,now=Date.now()):Pr
       if(!isAnalysisGeneration(item.generation)||Date.parse(item.generation)>now||
         !Number.isSafeInteger(item.analysisRetainUntil)||item.analysisRetainUntil<=Math.floor(now/1000))continue;
       const day=item.id.slice('analysis:d:'.length);
-      if(jstDay(item.generation)===day)days.add(day);
+      if(jstDay(item.generation)===day){
+        days.add(day);
+        if(version!==undefined){
+          try{if(parseAnalysisManifest(item.analysisManifestJson,item.generation).header.inventoryValue.version===version)comparableDays.add(day);}
+          catch{/* A damaged or absent manifest is never advertised as comparable. */}
+        }
+      }
     }
     const retry=new Set<string>();
     pending=(result.UnprocessedKeys?.[table]?.Keys??[]).map(key=>{
@@ -37,7 +43,11 @@ export async function inventoryHistoryDays(db:Db,table:string,now=Date.now()):Pr
     });
   }
   if(pending.length)throw Error('ANALYSIS_HISTORY_AVAILABILITY_INCOMPLETE');
-  return [...days].sort();
+  return {days:[...days].sort(),comparableDays:[...comparableDays].sort()};
+}
+
+export async function inventoryHistoryDays(db:Db,table:string,now=Date.now()):Promise<string[]> {
+  return (await inventoryHistoryAvailability(db,table,now)).days;
 }
 
 export function analysisRequest(value: unknown, detail: true): DrilldownRequest | null;
@@ -151,7 +161,7 @@ export async function loadAnalysis(db: Db, table: string, request: AnalysisReque
       [request.target]: descriptors.flatMap((descriptor, index) => parseAnalysisShard(found.get(keys[index]), descriptor)),
     };
     if(request.target==='inventory'&&!request.daily){
-      try{build.metadata={...build.metadata,inventoryHistoryAvailableDays:await inventoryHistoryDays(db,table,now)};}
+      try{const history=await inventoryHistoryAvailability(db,table,now,build.inventoryValue.version);build.metadata={...build.metadata,inventoryHistoryAvailableDays:history.days,inventoryHistoryComparableDays:history.comparableDays};}
       catch{/* Availability is optional; its read failure must preserve the valid captured summary. */}
     }
     return { status: 'ok', build };

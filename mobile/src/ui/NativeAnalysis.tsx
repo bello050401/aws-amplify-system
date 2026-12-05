@@ -3,10 +3,11 @@ import {ActivityIndicator,Image,Pressable,StyleSheet,Text,useWindowDimensions,Vi
 import Svg,{Circle,Path,Text as SvgText} from 'react-native-svg';
 import {formatJstDateTime} from '../../../lib/inventory/sales';
 import {
-  analysisRequest,summaryRequest,inventoryComparisonRequest,arcPath,categoryBasisLabel,chartBasis,chartContent,detailItemKey,detailMetricFor,displayRows,formatMetric,graphSegments,groupingFor,holdingBasisLabel,skuHoldingNote,inventoryCompositionNote,jstDay,metricFor,metricLabel,
+  analysisRequest,summaryRequest,arcPath,categoryBasisLabel,chartBasis,chartContent,detailItemKey,detailMetricFor,displayRows,formatMetric,graphSegments,groupingFor,holdingBasisLabel,skuHoldingNote,inventoryCompositionNote,jstDay,metricFor,metricLabel,
   unknownAmount,type AnalysisResult,type AnalysisRequest,type AnalysisPorts,type AnalysisState,type Bucket,type DetailGroup,type DetailItem,type Dimension,type DisplayRow,type Metric,type ProductFact,type Slice,type Target,
 } from '../../../lib/inventory/analysisUi/model';
 import {comparisonRows,signedChange,formatPercentagePointDelta,inventoryHistorySummary,comparisonBuckets} from '../../../lib/inventory/analysisUi/comparison';
+import {inventoryComparisonSelection,selectInventoryComparison} from '../../../lib/inventory/analysisUi/inventoryComparisonSelection';
 import {useAnalysis,useDetail} from '../../../lib/inventory/analysisUi/useAnalysis';
 import {NativeWholesaleSales} from './NativeWholesaleSales';
 
@@ -21,9 +22,9 @@ export interface NativeAnalysisProps {
   onOpen:(id:string)=>void;
 }
 
-const button = (label:string,press:()=>void,selected?:boolean) =>
+const button = (label:string,press:()=>void,selected?:boolean,disabled=false) =>
   <Pressable accessibilityRole="button" accessibilityState={selected === undefined ? undefined : {selected}}
-    onPress={press} style={[s.button,selected&&s.active]}><Text style={[s.buttonText,selected&&s.activeText]}>{label}</Text></Pressable>;
+    disabled={disabled} onPress={press} style={[s.button,disabled&&{opacity:.4},selected&&s.active]}><Text style={[s.buttonText,selected&&s.activeText]}>{label}</Text></Pressable>;
 
 export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay(),inventoryRead,salesGeneration}:NativeAnalysisProps) {
   const skuTab = state.tab === 'breakdown';
@@ -39,12 +40,12 @@ export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay()
   const purchaseGeneration = purchase.data?.status === 'ok' ? purchase.data.metadata.generation : null;
   const compare = acquisition && state.acquisitionUnit === 'amount' && !!purchaseGeneration;
   const reference = useAnalysis(ports?.load,state.reference && compare && purchaseGeneration ? {target:'retailReference',generation:purchaseGeneration} : null,!offline);
-  const comparing = request?.target === 'inventory' && (state.inventoryCompareWeeks > 0 || Boolean(state.inventoryCompareDay));
   const anchor = api.data;
-  const weeksRequest = inventoryComparisonRequest(anchor?.status==='ok' ? anchor.metadata.asOf : today+'T00:00:00+09:00',state.inventoryCompareWeeks || 2);
-  const historicalRequest = state.inventoryCompareDay ? {target:'inventory' as const,daily:state.inventoryCompareDay} : weeksRequest;
-  const comparisonDay = historicalRequest.daily!;
-  const availableDays = anchor?.status==='ok' ? (anchor.metadata.inventoryHistoryAvailableDays??[]).filter(day=>day < anchor.metadata.coverageEnd).sort().reverse() : [];
+  const selection = inventoryComparisonSelection(state,anchor,today);
+  const historicalRequest = selection.request;
+  const comparing = request?.target === 'inventory' && Boolean(historicalRequest);
+  const comparisonDay = selection.day ?? '';
+  const availableDays = selection.days;
   const [showAvailableDays,setShowAvailableDays]=useState(false);
   const historical = useAnalysis(ports?.load,comparing && anchor?.status==='ok' && !state.slice ? historicalRequest : null,!offline);
   const comparisonWide = useWindowDimensions().width >= 1000;
@@ -122,12 +123,14 @@ export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay()
   if (offline) return <Text style={s.note}>通信できる状態で集計を確認してください。</Text>;
   return <View style={s.section}>
     {request?.target === 'inventory' && <View style={s.section}>
-      <Choices label="在庫の比較期間" value={state.inventoryCompareDay ? 'date' : String(state.inventoryCompareWeeks)} options={[{key:'0',label:'現在のみ'},{key:'2',label:'2週間前'},{key:'3',label:'3週間前'},{key:'4',label:'4週間前'}] as const} select={weeks=>change({inventoryCompareWeeks:Number(weeks) as 0|2|3|4,inventoryCompareDay:''})}/>
-      {availableDays.length>0 && <View style={s.section}>{button('記録のある日から選ぶ',()=>setShowAvailableDays(value=>!value))}{showAvailableDays && <Choices label="記録のある比較日" value={state.inventoryCompareDay??''} options={availableDays.map(day=>({key:day,label:day.replace(/-/g,'/')}))} select={day=>{change({inventoryCompareDay:day,inventoryCompareWeeks:0});setShowAvailableDays(false);}}/>}</View>}
+      <Choices label="在庫の比較期間" value={selection.selected} options={selection.options} select={value=>change(selectInventoryComparison(value))}/>
+      {availableDays.length>0 && <View style={s.section}><Text style={s.note}>比較できる記録日</Text><Choices label="記録のある比較日" value={selection.day??''} options={availableDays.slice(0,7).map(day=>({key:day,label:day.replace(/-/g,'/')}))} select={day=>change(selectInventoryComparison(day))}/>{availableDays.length>7 && <>{button('ほかの記録日を選ぶ',()=>setShowAvailableDays(value=>!value))}{showAvailableDays && <Choices label="ほかの比較日" value={selection.day??''} options={availableDays.slice(7).map(day=>({key:day,label:day.replace(/-/g,'/')}))} select={day=>{change(selectInventoryComparison(day));setShowAvailableDays(false);}}/>}</>}</View>}
+      {selection.excluded>0 && <Text style={s.note}>旧基準など比較対象外の記録 {selection.excluded}日分。現在と同じ基準で比較できる日を表示しています。</Text>}
+      {anchor?.status==='ok' && !availableDays.length && <Text style={s.note}>比較できる過去の記録はまだ確認できません。現在の集計は表示しています。</Text>}
     </View>}
-    {comparing && api.data?.status==='ok' && historical.data?.status==='ok' && api.data.inventoryValue.version===historical.data.inventoryValue.version && (metric!=='skus' || historical.data.summary.skus!==undefined && api.data.summary.skus!==undefined) ? <NativeComparison current={api.data} prior={historical.data} currentRequest={request!} priorRequest={historicalRequest} metric={metric} detailed={detailed} select={slice=>change({slice})}/> : comparing ? <>
+    {comparing && api.data?.status==='ok' && historical.data?.status==='ok' && api.data.inventoryValue.version===historical.data.inventoryValue.version && (metric!=='skus' || historical.data.summary.skus!==undefined && api.data.summary.skus!==undefined) ? <NativeComparison current={api.data} prior={historical.data} currentRequest={request!} priorRequest={historicalRequest!} metric={metric} detailed={detailed} select={slice=>change({slice})}/> : comparing ? <>
       <View style={s.card} accessibilityLabel="過去の在庫の比較状況">
-        <Text accessibilityRole="header" style={s.heading}>{state.inventoryCompareDay ? '指定日' : state.inventoryCompareWeeks+'週間前'} · {comparisonDay.replace(/-/g,'/')}</Text>
+        <Text accessibilityRole="header" style={s.heading}>{selection.label} · {comparisonDay.replace(/-/g,'/')}</Text>
         <Text accessibilityRole="alert" style={s.note}>{anchor?.status!=='ok' ? '基準の在庫データを取得すると比較できます。' : !historical.data ? '過去の在庫を読み込み中…' : historical.data.status==='ok' ? historical.data.inventoryValue.version!==anchor.inventoryValue.version ? 'この日の記録は旧基準の在庫金額です。対象範囲が異なるため現在値と比較できません。' : 'この時点のSKU内訳の記録はありません。' : historical.data.status==='missing' ? 'この日の在庫データはありません。記録のある日を選んでください。' : historical.data.status==='expired' ? 'この集計版は参照期限を過ぎました。' : '集計を取得できませんでした。'}</Text>
         {historical.data && ['error','expired'].includes(historical.data.status) && button('集計を再試行',historical.retry)}
       </View>
@@ -192,10 +195,10 @@ function NativeComparison({current,prior,currentRequest,priorRequest,metric,deta
 }
 
 function Choices<K extends string>({label,value,options,select}:{
-  label:string; value:K; options:readonly {key:K;label:string}[]; select:(key:K)=>void;
+  label:string; value:K; options:readonly {key:K;label:string;disabled?:boolean}[]; select:(key:K)=>void;
 }) {
   return <View accessibilityLabel={label} style={s.controls}>{options.map(option=><React.Fragment key={option.key}>
-    {button(option.label,()=>select(option.key),value===option.key)}
+    {button(option.label,()=>select(option.key),value===option.key,option.disabled)}
   </React.Fragment>)}</View>;
 }
 

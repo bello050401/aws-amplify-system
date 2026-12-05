@@ -5,11 +5,12 @@ import {usePathname,useSearchParams} from 'next/navigation';
 import {useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {formatJstDateTime} from '../../../../../lib/inventory/sales';
 import {
-  analysisRequest,inventoryComparisonRequest,chartBasis,chartContent,detailMetricFor,firstMonth,formatMetric,groupingFor,inventoryCompositionNote,skuHoldingNote,jstDay,metricFor,metricLabel,monthChoices,
+  analysisRequest,chartBasis,chartContent,detailMetricFor,firstMonth,formatMetric,groupingFor,inventoryCompositionNote,skuHoldingNote,jstDay,metricFor,metricLabel,monthChoices,
   PERIODS,stateFromQuery,summaryRequest,TABS,unknownAmount,writeQuery,type AnalysisPorts,type AnalysisResult,type AnalysisState,
   type DisplayRow,type Metric,type Slice,type Dimension,
 } from '../../../../../lib/inventory/analysisUi/model';
 import {comparisonBuckets} from '../../../../../lib/inventory/analysisUi/comparison';
+import {inventoryComparisonSelection,selectInventoryComparison} from '../../../../../lib/inventory/analysisUi/inventoryComparisonSelection';
 import {useAnalysis} from '../../../../../lib/inventory/analysisUi/useAnalysis';
 import {AnalysisDetail} from './AnalysisDetail';
 import {AnalysisDonut} from './AnalysisDonut';
@@ -52,12 +53,12 @@ export function SalesAnalysis({ports,today=jstDay(),productLinks=false,managemen
   const purchaseGeneration = purchase.data?.status === 'ok' ? purchase.data.metadata.generation : null;
   const compare = acquisition && state.acquisitionUnit === 'amount' && !!purchaseGeneration;
   const reference = useAnalysis(ports?.load,state.reference && compare && purchaseGeneration ? {target:'retailReference',generation:purchaseGeneration} : null);
-  const comparing = request?.target === 'inventory' && (state.inventoryCompareWeeks > 0 || Boolean(state.inventoryCompareDay));
   const anchor = data;
-  const weeksRequest = inventoryComparisonRequest(anchor?.status==='ok' ? anchor.metadata.asOf : today+'T00:00:00+09:00',state.inventoryCompareWeeks || 2);
-  const historicalRequest = state.inventoryCompareDay ? {target:'inventory' as const,daily:state.inventoryCompareDay} : weeksRequest;
-  const comparisonDay = historicalRequest.daily!;
-  const availableDays = anchor?.status==='ok' ? (anchor.metadata.inventoryHistoryAvailableDays??[]).filter(day=>day < anchor.metadata.coverageEnd).sort().reverse() : [];
+  const selection = inventoryComparisonSelection(state,anchor,today);
+  const historicalRequest = selection.request;
+  const comparing = request?.target === 'inventory' && Boolean(historicalRequest);
+  const comparisonDay = selection.day ?? '';
+  const availableDays = selection.days;
   const historical = useAnalysis(ports?.load,comparing && anchor?.status==='ok' && !state.slice ? historicalRequest : null);
   const source = useRef<HTMLElement | SVGElement | null>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -90,14 +91,14 @@ export function SalesAnalysis({ports,today=jstDay(),productLinks=false,managemen
     showSummaryTotal={state.tab !== 'inventory'}/>;
   const graphs = <>
     {request?.target === 'inventory' && <div className="analysis-comparison-controls">
-      <Choices label="在庫の比較期間" value={state.inventoryCompareDay ? 'date' : String(state.inventoryCompareWeeks)}
-        options={[{key:'0',label:'現在のみ'},{key:'2',label:'2週間前'},{key:'3',label:'3週間前'},{key:'4',label:'4週間前'}] as const}
-        select={weeks=>update({inventoryCompareWeeks:Number(weeks) as 0|2|3|4,inventoryCompareDay:''})}/>
-      {availableDays.length>0 && <label className="analysis-field">記録のある日から選ぶ<select aria-label="記録のある比較日" value={state.inventoryCompareDay??''} onChange={event=>update({inventoryCompareDay:event.target.value,inventoryCompareWeeks:0})}><option value="">日付を選択</option>{availableDays.map(day=><option key={day} value={day}>{day.replaceAll('-','/')}</option>)}</select></label>}
+      <Choices label="在庫の比較期間" value={selection.selected} options={selection.options} select={value=>update(selectInventoryComparison(value))}/>
+      {availableDays.length>0 && <label className="analysis-field">比較できる記録日<select aria-label="記録のある比較日" value={selection.day??''} onChange={event=>update(selectInventoryComparison(event.target.value))}><option value="">日付を選択</option>{availableDays.map(day=><option key={day} value={day}>{day.replaceAll('-','/')}</option>)}</select></label>}
+      {selection.excluded>0 && <p className="analysis-note">旧基準など比較対象外の記録 {selection.excluded}日分。現在と同じ基準で比較できる日を表示しています。</p>}
+      {anchor?.status==='ok' && !availableDays.length && <p className="analysis-note">比較できる過去の記録はまだ確認できません。現在の集計は表示しています。</p>}
     </div>}
-    {comparing && data?.status==='ok' && historical.data?.status==='ok' && data.inventoryValue.version===historical.data.inventoryValue.version && (metric!=='skus' || historical.data.summary.skus!==undefined && data.summary.skus!==undefined) ? <AnalysisComparison current={data} prior={historical.data} currentRequest={request!} priorRequest={historicalRequest} metric={metric} detailed={detailed} select={select}/> : comparing ? <>
+    {comparing && data?.status==='ok' && historical.data?.status==='ok' && data.inventoryValue.version===historical.data.inventoryValue.version && (metric!=='skus' || historical.data.summary.skus!==undefined && data.summary.skus!==undefined) ? <AnalysisComparison current={data} prior={historical.data} currentRequest={request!} priorRequest={historicalRequest!} metric={metric} detailed={detailed} select={select}/> : comparing ? <>
       <section className="analysis-card" role="status" aria-label="過去の在庫の比較状況">
-        <h2 className="analysis-comparison-heading">{state.inventoryCompareDay ? '指定日' : state.inventoryCompareWeeks+'週間前'} · {comparisonDay.replaceAll('-','/')}</h2>
+        <h2 className="analysis-comparison-heading">{selection.label} · {comparisonDay.replaceAll('-','/')}</h2>
         <p>{anchor?.status!=='ok' ? '基準の在庫データを取得すると比較できます。' : !historical.data ? '過去の在庫を読み込み中…' : historical.data.status==='ok' ? historical.data.inventoryValue.version!==anchor.inventoryValue.version ? 'この日の記録は旧基準の在庫金額です。対象範囲が異なるため現在値と比較できません。' : 'この時点のSKU内訳の記録はありません。' : historical.data.status==='missing' ? 'この日の在庫データはありません。記録のある日を選んでください。' : historical.data.status==='expired' ? 'この集計版は参照期限を過ぎました。' : '集計を取得できませんでした。'}</p>
         {historical.data && ['error','expired'].includes(historical.data.status) && <button type="button" className="analysis-button" onClick={historical.retry}>集計を再試行</button>}
       </section>
@@ -157,11 +158,11 @@ function CustomDateRange({start,end,today,apply}:{start:string;end:string;today:
 }
 
 function Choices<K extends string>({label,options,value,select}:{
-  label:string; options:readonly {key:K;label:string}[]; value:K; select:(key:K)=>void;
+  label:string; options:readonly {key:K;label:string;disabled?:boolean}[]; value:K; select:(key:K)=>void;
 }) {
   return <div className="analysis-choices" role="group" aria-label={label}>
     {options.map(option=><button type="button" className="analysis-choice" key={option.key}
-      aria-pressed={option.key===value} onClick={()=>select(option.key)}>{option.label}</button>)}
+      disabled={option.disabled} aria-pressed={option.key===value} onClick={()=>select(option.key)}>{option.label}</button>)}
   </div>;
 }
 
