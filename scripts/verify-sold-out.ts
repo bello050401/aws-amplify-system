@@ -1,3 +1,5 @@
+import {createYahooPaymentReconciler} from '../lib/saleCandidates/yahooPaymentReconciler';
+import {yahooPaymentKey,YAHOO_PAYMENT_QUEUE_STATE} from '../lib/saleCandidates/yahooPaymentModel';
 import {applyInventoryUpdateExpression} from "../lib/inventory/historyTransaction";
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -33,8 +35,8 @@ function fixture(quantity=5,withCandidate=false,overrides:Partial<SoldOutPorts>=
     for(const op of input.TransactItems) {
       if(op.Update){const u=op.Update,current=staged.get(`${u.TableName}/${u.Key.id}`),v=u.ExpressionAttributeValues;
         if(u.TableName==='Candidates'){
-          if(current?.state!=='PENDING'||current.updatedAt!==v[':version'])throw Object.assign(Error('candidate conflict'),{name:'TransactionCanceledException'});
-          staged.set(`${u.TableName}/${u.Key.id}`,{...current,state:v[':done'],result:v[':result'],updatedAt:v[':now']});continue;
+          if(current?.state!==(v[':applied']?'DONE':'PENDING')||current.updatedAt!==v[':version'])throw Object.assign(Error('candidate conflict'),{name:'TransactionCanceledException'});
+          staged.set(`${u.TableName}/${u.Key.id}`,v[':applied']?applyInventoryUpdateExpression(current,u):{...current,state:v[':done'],result:v[':result'],updatedAt:v[':now']});continue;
         }
         if(!current||current.updatedAt!==v[':version']||current.quantity!==v[':quantity']||current.outboundBatchId||current.outboundArrivalBatchId)throw Object.assign(Error('conditional'),{name:'TransactionCanceledException'});
         const updated=applyInventoryUpdateExpression(current,u);staged.set(`${u.TableName}/${u.Key.id}`,updated);
@@ -50,7 +52,7 @@ function fixture(quantity=5,withCandidate=false,overrides:Partial<SoldOutPorts>=
   const run=createSoldOutService({db,table:x=>x,categories:async()=>[{id:'active',name:'販売中'},{id:'sold',name:'売り切れ'},{id:'other',name:'業者間'}],nextSku:async()=>`NEW-${randomUUID()}`,now:()=>time,copyPhotos:async(row,child)=>{state.copies++;if(state.photoFailure)throw Error('copy failed');return (row.images as Record<string,unknown>[]).map((image:any)=>({...image,storageKey:`inventory/${child}/${image.type}.jpg`}));},discardPhotos:async()=>{state.deleted++;},...(withCandidate?{saleCommit:(result:any,now:string)=>createCandidateStore(db,'Candidates').commit(candidate,'actor',result,now)}:{}),...overrides});
   const request:SoldOutRequest={inventoryId:id,mutationId:randomUUID(),expectedUpdatedAt:time,quantity:1,name:'売却分の商品名',saleEndDate:'2026-10-20',externalProductId:'sale-id',market:'直接取引',salePrice:5000};
   if(withCandidate){request.sourceCandidateId=candidate.id;request.saleCommission=0;}
-  return {source,state,run,request,candidate,get:(key:string)=>rows.get(`Inventory/${key}`),inventory:()=>[...rows].filter(([k])=>k.startsWith('Inventory/')).map(([,v])=>v),rows:()=>rows};
+  return {source,state,run,request,candidate,db,get:(key:string)=>rows.get(`Inventory/${key}`),inventory:()=>[...rows].filter(([k])=>k.startsWith('Inventory/')).map(([,v])=>v),rows:()=>rows};
 }
 test('Yahoo payment settlement tolerates only category order changes, not missing or added categories',async()=>{
  for(const [categories,allowed] of [[['other','active'],true],[['active'],false],[['active','other','extra'],false]] as const){
@@ -160,3 +162,32 @@ for(const [market,prefix] of [['ベイス','【BASE】'],['ヤフオク','【ヤ
  assert.deepEqual(await f.run(request,'actor'),result);assert.equal(f.state.transactions,1);const history=[...f.rows().values()].find((x:any)=>x.fieldName==='売却登録');assert.equal(JSON.parse(history.newValue).changes.name,sold.name);
 });
 test('仕入れ管理接頭辞を売却5→3+2に反映し、社内メモと数量履歴を保持',async()=>{const f=fixture(5),title=importedStockTitle('【検品】椅子',5,'脚','RESTAGE');f.rows().set('Inventory/'+f.source.id,{...f.source,name:title.name,customFields:JSON.stringify({[STOCK_TITLE_META]:title.metadata})});const result=await f.run({...f.request,quantity:2,name:title.name},'actor');assert.equal(f.get(result.sourceId).name,'【在庫3】【検品】椅子');assert.equal(f.get(result.soldId).name,'【在庫2】【検品】椅子');const history=[...f.rows().values()].find((x:any)=>x.fieldName==='売却登録');assert.equal(JSON.parse(history.newValue).changes.name,f.get(result.soldId).name);assert.equal(JSON.parse(history.newValue).remainingName,f.get(result.sourceId).name);});
+
+for(const available of [1,4])test('unpaid Yahoo '+available+': partial isolates sold stock, full keeps deferred compatibility',async()=>{
+ const candidateId='a'.repeat(64),auctionId='g1247424811';
+ const f=fixture(available,false,{categories:async()=>[{id:'active',name:'販売中'},{id:'sold',name:'売り切れ'},{id:'other',name:'業者間'},{id:'unpaid',name:'入金待ち'}],yahooPayment:{candidateId,auctionId,waiting:true}});
+ f.rows().set('Category/unpaid',{id:'unpaid'});
+ const request={...f.request,market:'ヤフオク',externalProductId:auctionId,sourceCandidateId:candidateId,saleCommission:0};
+ const r=await f.run(request,'actor'),sold=f.get(r.soldId),source=f.get(f.source.id);
+ assert.equal(sold.saleEndDate,null);assert.equal(JSON.parse(sold.customFields).__belloYahooPayment.state,'WAITING');
+ assert.deepEqual(sold.categoryIds,['other','sold','unpaid']);
+ if(available>1){assert.notEqual(r.soldId,r.sourceId);assert.equal(r.quantityDeferred,undefined);assert.equal(source.quantity,3);assert.equal(sold.quantity,1);assert.deepEqual(source.categoryIds,['active','other']);assert.equal(JSON.parse(source.customFields).__belloYahooPayment,undefined);assert.equal(f.state.copies,1);assert.equal(JSON.parse(sold.customFields).__belloSale.sourceInventoryId,r.sourceId);}
+ else {assert.equal(r.soldId,r.sourceId);assert.equal(r.quantityDeferred,true);assert.equal(f.state.copies,0);}
+ assert.deepEqual(await f.run(request,'actor'),r);assert.equal(f.state.transactions,1);
+});
+
+test('unpaid partial pays child only once, preserving remaining three and payment queue identity',async()=>{
+ const candidateId='a'.repeat(64),auctionId='g1247424811';
+ const f=fixture(4,false,{categories:async()=>[{id:'active',name:'販売中'},{id:'sold',name:'売り切れ'},{id:'other',name:'業者間'},{id:'unpaid',name:'入金待ち'}],yahooPayment:{candidateId,auctionId,waiting:true}});
+ f.rows().set('Category/unpaid',{id:'unpaid',name:'入金待ち'});f.rows().set('Category/sold',{id:'sold',name:'売り切れ'});f.rows().set('Category/other',{id:'other',name:'業者間'});
+ const r=await f.run({...f.request,market:'ヤフオク',externalProductId:auctionId,sourceCandidateId:candidateId,saleCommission:0},'actor');
+ const candidate={id:candidateId,state:'DONE',source:'GMAIL',channel:'YAHOO',identifierType:'AUCTION',orderId:auctionId,updatedAt:r.updatedAt,yahooPaymentState:'WAITING',result:r};
+ f.rows().set('Candidates/'+candidateId,candidate);
+ const queue={id:yahooPaymentKey(candidateId),state:YAHOO_PAYMENT_QUEUE_STATE,candidateId,auctionId,receivedAt:r.updatedAt,...r};f.rows().set('Candidates/'+queue.id,queue);
+ const reconciler=createYahooPaymentReconciler(f.db,'Candidates',x=>x);
+ assert.equal(await reconciler.settle(queue),'waiting');
+ f.rows().set('Candidates/'+candidateId,{...candidate,yahooPaymentNotice:{receivedAt:'2026-12-06T01:00:00.000Z'}});
+ const remaining=structuredClone(f.get(r.sourceId));assert.equal(await reconciler.settle(queue),'applied');
+ assert.deepEqual(f.get(r.sourceId),remaining);assert.equal(f.get(r.sourceId).quantity,3);assert.equal(f.get(r.soldId).quantity,1);assert.equal(f.get(r.soldId).saleEndDate,'2026-12-06');assert.deepEqual(f.get(r.soldId).categoryIds,['other','sold']);assert.equal(f.rows().has('Candidates/'+queue.id),false);
+ assert.equal(f.rows().get('Candidates/'+candidateId).saleDate,'2026-12-06');assert.equal(await reconciler.settle(queue),'skipped');assert.equal(f.state.transactions,2);
+});

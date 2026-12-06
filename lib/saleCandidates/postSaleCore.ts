@@ -164,7 +164,7 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
   }
   if(channel===soldChannel){
    if(channel==='YAHOO'&&c.result!.remainingQuantity>0){
-    if(c.result!.quantityDeferred){rows.push({channel,externalId:c.externalListingId??'',operation:'MANUAL',state:'BLOCKED',message:'入金確認後に売却済みページを保持して新しく再出品します。'});continue;}
+    if(c.result!.quantityDeferred||c.yahooPaymentState==='WAITING'){rows.push({channel,externalId:c.externalListingId??'',operation:'MANUAL',state:'BLOCKED',message:'入金確認後に売却済みページを保持して新しく再出品します。'});continue;}
     const soldId=c.externalListingId||(c.identifierType==='AUCTION'?c.orderId:'');
     const current=remote?.channels.YAHOO;
    if(prior?.adjustment&&started.has(channel)){if(packSizes.YAHOO!==undefined&&packSizes.YAHOO!==prior.unitsPerListing)throw new PostSaleError('処理開始後は点数を変更できません。');rows.push({...prior,state:'READY'});continue;}
@@ -227,7 +227,7 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
  const paymentRebase=p.quantityDeferred&&p.sourceVersion!==current.source.updatedAt&&await settledYahooContinuation(candidateId,p.sourceId,p.sourceVersion,p.remaining);
  if(paymentRebase){p.sourceVersion=current.source.updatedAt;p.quantityDeferred=false;}
  if(p.expiresAt<Date.now()||p.sourceVersion!==current.source.updatedAt||p.soldChannel!==current.soldChannel||p.rows.some(r=>r.channel===current.soldChannel&&r.operation!=='RELIST'&&r.operation!=='MANUAL'&&!(r.channel==='MERCARI_SHOPS'&&r.operation==='STOCK'&&p.remaining>0)))throw new PostSaleError('確認期限または対象の商品が変わりました。');
- if(ports.automatic&&p.rows.some(r=>r.channel===p.soldChannel&&!(p.remaining>0&&(r.channel==='YAHOO'&&r.operation==='RELIST'||r.channel==='MERCARI_SHOPS'&&r.operation==='STOCK'))&&!(p.quantityDeferred&&r.operation==='MANUAL')))throw new PostSaleError('販売先への操作を確認してください。');
+ if(ports.automatic&&p.rows.some(r=>r.channel===p.soldChannel&&!(p.remaining>0&&(r.channel==='YAHOO'&&r.operation==='RELIST'||r.channel==='MERCARI_SHOPS'&&r.operation==='STOCK'))&&!((p.quantityDeferred||current.c.yahooPaymentState==='WAITING')&&r.operation==='MANUAL')))throw new PostSaleError('販売先への操作を確認してください。');
  if(p.rows.some(r=>r.state==='READY'&&r.requiresTerms)&&!terms)throw new PostSaleError('Yahoo!オークションのガイドラインを確認してください。');
  let completedDesktopRow:Row|undefined;
  if(p.nextAt&&p.nextAt>Date.now()){

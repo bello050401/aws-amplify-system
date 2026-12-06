@@ -1,0 +1,46 @@
+{
+  "taskId": "task_a3aaa045248c48856c",
+  "baseCommit": "03b0490d9790e329316824fea577a9285fc25eaf",
+  "worker": {
+    "model": "gpt-6.1-sol",
+    "reasoningEffort": "medium"
+  },
+  "managedEcoRun": false,
+  "worktree": "E:/bello-worktrees/bruno-unsold-payment-20261206",
+  "cause": "Yahoo partial WAITING reservation kept source quantity 4 and unpaid category; subsequent ZAICO split updated source to 3 without relocating reservation.",
+  "behavior": [
+    "Unpaid partial sale atomically creates a sold child and retains only original categories on remainder.",
+    "Full and pre-existing deferred reservations keep old settlement path.",
+    "Payment changes only sold child date/categories and candidate date, with no additional quantity decrement.",
+    "Yahoo relist waits for payment; existing other-channel actions remain supported.",
+    "Exact auction/quantity/categories/date/price remote child can reuse existing sold child after fresh revalidation.",
+    "Missing or mismatched auction evidence holds duplicate import/export, including barcode-only child first observed after payment."
+  ],
+  "verification": {
+    "soldOut": 37,
+    "automation": 34,
+    "zaicoRunner": 43,
+    "identity": 5,
+    "actualPostSaleCoreFixture": "pass",
+    "typecheck": "pass on final source",
+    "targetedLint": "pass on final source",
+    "localBuild": "pass with Google font-only fixture; normal font fetch stalled and was interrupted",
+    "awsScratch": "not run; no new scratch tables or paid test resources",
+    "businessData": "no writes by implementation worker",
+    "liveEC": "no actions by implementation worker",
+    "production": "pending independent final review and release",
+    "saleAutomationWorkerBundle": "pass"
+  },
+  "excludedChange": "Windows Defender quarantined existing scripts/qa/inventory-edit-ui/empty.cjs during rg scan (os225); deletion is not part of release.",
+  "independentReview": {
+    "reviewer": "bruno_review",
+    "model": "gpt-6.1-sol",
+    "reasoningEffort": "medium",
+    "result": "pass; no remaining P1/P2",
+    "findingsFixed": [
+      "Revalidate matching sold child from fresh row before linking remote source.",
+      "Hold barcode-only duplicate even when payment preceded first remote pull."
+    ],
+    "independentTests": "identity5, runner43, sold-out37, automation34 and actual post-sale safety pass"
+  }
+}

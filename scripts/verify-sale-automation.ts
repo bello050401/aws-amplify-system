@@ -107,3 +107,9 @@ test('privacy removes contact spans, preserves name, question, product URL and s
  assert.equal(redactInquiryContacts('住所：群馬県前橋市\n三河町二丁目1-2-3\nサンプルマンション\n電話番号:090-1234-5678\n椅子はありますか？'),'住所：群馬県\n[住所削除]\n[住所削除]\n電話番号:[連絡先削除]\n椅子はありますか？');
  assert.equal(redactInquiryRecord({lastReadBy:'staff@example.invalid',digest:'08012345678'}).lastReadBy,'staff@example.invalid');
 });
+
+test('already split unpaid Yahoo waits without relisting and without replaying sale',async()=>{
+ const f=flow();f.setCandidate({...c,channel:'YAHOO',state:'DONE',yahooPaymentState:'WAITING',result:{sourceId:id,soldId:'sold-child',remainingQuantity:3,soldQuantity:1,updatedAt:now}});
+ f.plan.soldChannel='YAHOO';f.plan.remaining=3;f.plan.rows=[{channel:'BASE',operation:'STOCK',state:'READY'},{channel:'YAHOO',operation:'MANUAL',state:'BLOCKED'}];
+ await runAutomaticSale(f.job,f.p);assert.equal(f.counts().saleWrites,0);assert.equal(f.job.reason,'WAITING_PAYMENT');assert.equal(f.job.state,'SALE_AUTO_ACTIVE');
+});

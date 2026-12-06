@@ -67,6 +67,31 @@ export function harness(){
 let checks=0;
 async function test(name:string,fn:()=>Promise<void>){await fn();checks++;console.log('PASS '+name);}
 async function main(){
+  await test('Payment before first barcode-only remote pull holds duplicate import',async()=>{
+    const h=harness();h.control={...h.control,phase:'ACTIVE',initialCompletedAt:'2026-10-20T00:00:00Z'};
+    h.rows.set('paid-child',{id:'paid-child',quantity:1,barcode:'2026102100001',saleEndDate:'2026-10-21',categoryIds:[],updatedAt:'2026-10-20T00:00:00Z',customFields:JSON.stringify({__belloSale:{sourceInventoryId:'parent'},__belloYahooPayment:{state:'APPLIED',auctionId:'g1247424811'}})});
+    h.remotes.set('2',{...remote(2),quantity:'1'});await h.run();assert.equal(h.rows.size,1);assert.equal(h.calls.filter(c=>c.method==='POST'||c.method==='PATCH').length,0);assert.match(h.control.lastError!,/対応を確認/);
+  });
+  await test('Unpaid split latest-row race cannot import over a payment or quantity edit',async()=>{
+    const h=harness();h.control={...h.control,phase:'ACTIVE',initialCompletedAt:'2026-10-20T00:00:00Z'};
+    const sold=await h.masters.resolve('Category','売り切れ'),unpaid=await h.masters.resolve('Category','入金待ち');
+    const child={id:'sold-child',quantity:1,categoryIds:[sold,unpaid],market:'ヤフオク',externalProductId:'g1247424811',salePrice:5000,updatedAt:'2026-10-20T00:00:00Z',customFields:JSON.stringify({__belloSale:{sourceInventoryId:'parent'},__belloYahooPayment:{state:'WAITING',auctionId:'g1247424811'}})};
+    h.rows.set(child.id,child);h.remotes.set('2',{...remote(2),quantity:'1',category:'売り切れ,入金待ち',optional_attributes:{'⚫︎市場':'ヤフオク','⚫︎商品ID':'g1247424811','⚫︎販売価格':'5000'}});
+    h.port.inventory=async id=>{const value=h.rows.get(id);return value?{...value,quantity:2}:undefined;};
+    await h.run();assert.equal(h.rows.get(child.id)!.quantity,1);assert.equal(h.rows.get(child.id)!.sourceInventoryId,undefined);assert.match(h.control.lastError!,/対応を確認/);assert.equal(h.calls.filter(c=>c.method==='POST'||c.method==='PATCH').length,0);
+  });
+  for(const matched of [true,false])await test('Unpaid split remote '+(matched?'reuses exact sold child without POST':'holds mismatched sold child without import or POST'),async()=>{
+    const h=harness();h.control={...h.control,phase:'ACTIVE',initialCompletedAt:'2026-10-20T00:00:00Z'};
+    const sold=await h.masters.resolve('Category','売り切れ'),unpaid=await h.masters.resolve('Category','入金待ち');
+    const child={id:'sold-child',quantity:1,categoryIds:[sold,unpaid],market:'ヤフオク',externalProductId:'g1247424811',salePrice:5000,updatedAt:'2026-10-20T00:00:00Z',customFields:JSON.stringify({__belloSale:{sourceInventoryId:'parent'},__belloYahooPayment:{state:'WAITING',candidateId:'candidate',auctionId:'g1247424811'}})};
+    h.rows.set(child.id,child);h.remotes.set('2',{...remote(2),quantity:matched?'1':'2',category:'売り切れ,入金待ち',optional_attributes:{'⚫︎市場':'ヤフオク','⚫︎商品ID':'g1247424811','⚫︎販売価格':'5000'}});
+    await h.run();assert.equal(h.rows.size,1);assert.equal(h.calls.filter(c=>c.method==='POST').length,0);
+    if(matched){assert.equal(h.rows.get(child.id)!.sourceInventoryId,'2');assert.equal(JSON.parse(h.rows.get(child.id)!.customFields).__belloYahooPayment.state,'WAITING');}
+    else {assert.match(h.control.lastError!,/対応を確認/);assert.equal(h.rows.get(child.id)!.quantity,1);
+      h.rows.set(child.id,{...child,saleEndDate:'2026-10-21',customFields:JSON.stringify({__belloSale:{sourceInventoryId:'parent'},__belloYahooPayment:{state:'APPLIED',candidateId:'candidate',auctionId:'g1247424811'}})});
+      await h.tick();assert.equal(h.rows.size,1);assert.equal(h.calls.filter(c=>c.method==='POST').length,0);assert.equal(h.rows.get(child.id)!.saleEndDate,'2026-10-21');
+    }
+  });
   await test('New dispatch field upgrades old baselines without phantom writes or erasure',async()=>{
     const h=harness();h.seed();await h.run();h.calls.length=0;
     const state=h.states.get('one')!;

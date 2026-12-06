@@ -81,9 +81,9 @@ export function createSoldOutService(ports: SoldOutPorts) {
     await persistence.validateCategoryIds(after);
     const split = request.quantity < source.quantity;
     const now = new Date(Math.max(Date.parse(ports.now?.() ?? new Date().toISOString()),Date.parse(source.updatedAt)+1)).toISOString();
-    if (payment?.waiting) {
+    if (payment?.waiting && !split) {
       // Keep physical quantity, title, prices and photos unchanged until payment.
-      // A partial reservation keeps the remaining stock's original categories.
+      // Partial sales use the atomic split below: only the sold child awaits payment.
       const waitingCategories = split ? [...new Set([...before,unpaid!.id])] : after;
       const result:SoldOutResult={sourceId:source.id,soldId:source.id,soldQuantity:request.quantity,remainingQuantity:source.quantity-request.quantity,sourceQuantity:source.quantity,quantityDeferred:true,updatedAt:now};
       const marker={candidateId:payment.candidateId,auctionId:payment.auctionId,state:'WAITING',quantityDeferred:true,sourceQuantity:source.quantity,sourceMarket:source.market??'',sourceExternalProductId:source.externalProductId??'',beforeCategoryIds:before,waitingCategoryIds:waitingCategories,unpaidCategoryId:unpaid!.id,request};

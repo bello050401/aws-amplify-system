@@ -1,3 +1,4 @@
+import {unpaidSaleMatch} from './unpaidSaleMatch';
 import {randomUUID} from 'node:crypto';
 import {applyFields,localFields,normalizeSharedFields,outgoingPatch,remoteFields,type Masters,type Row} from './mapping';
 import {changedFields,equal,reconcileFields,type SharedFields} from './protocol';
@@ -138,6 +139,15 @@ export async function runTransition(p:TransitionPort){
       return;
     }
     const proposed=await remoteFields(remote,masters);
+    if(!active(local)){
+      const matched=unpaidSaleMatch([...byId.values()],proposed.fields,sourceId);
+      if(!matched&&state?.status==='ERROR'&&String(state.error).includes('同じオークションの入金待ち売却在庫'))throw Error(state.error);
+      if(matched){
+        local=await p.inventory(matched.id);
+        if(!local||unpaidSaleMatch([local],proposed.fields,sourceId)?.id!==matched.id)throw Error('同じオークションの入金待ち売却在庫があります。数量・カテゴリ・出品IDの対応を確認するまでZAICO同期を保留します。');
+        state=stateById.get(matched.id)??state;
+      }
+    }
     // Recover older creates where ZAICO's generated code was misclassified as
     // a rejected field. Only accept the exact code observed at creation, while
     // the original request and the current local code are both still blank.
@@ -269,6 +279,10 @@ export async function runTransition(p:TransitionPort){
       if(remote)await acceptRemote(remote,window.initial);
       else await acceptRemote({id:Number(state.sourceId),deleted:true} as V2Inventory,window.initial);
     }
+  }
+  if([...stateById.values()].some(s=>s.status==='ERROR'&&String(s.error).includes('同じオークションの入金待ち売却在庫'))){
+    control=await p.saveControl({...control,...statusSummary(),work:null,nextRunAt:p.now()+control.pollMinutes*60_000,lastError:'入金待ち売却在庫とZAICOの対応を確認してください。重複作成を防ぐため送信を保留しています。'});
+    return;
   }
   if(window.initial){
     const failures=[...stateById.values()].filter(s=>s.status==='ERROR');

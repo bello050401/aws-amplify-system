@@ -25,7 +25,7 @@ const mods={
  '@/lib/listing/base/adapter':{setManualBaseStock:async(id,q,t)=>{calls.push(['STOCK',id,q]);stock=q;title=t;if(remoteFailure)throw Error('Lost response');}}
 };
 mods['./store']=mods['@/lib/saleCandidates/store'];const module={exports:{}};vm.runInNewContext(built.outputFiles[0].text,{module,exports:module.exports,require:k=>{if(!(k in mods))throw Error('Unexpected dependency '+k);return mods[k];},Date,Map,Set,console});
-const {reviewPostSale,executePostSale}=module.exports;const reset=()=>{blankFromSync=false;soldCategory=false;plans.clear();calls=[];stock=5;title='【在庫5】椅子';version='v1';sourceCount=null;soldCount=2;saleIdentity=true;fullSale=false;soldOrder='order';soldVersion=null;selling=false;deleted=false;remoteFailure=false;observation={remote:null,reviews:{}};reviewFailure=false;};
+const {reviewPostSale,executePostSale}=module.exports;const reset=()=>{paymentState=undefined;deferred=false;blankFromSync=false;soldCategory=false;plans.clear();calls=[];stock=5;title='【在庫5】椅子';version='v1';sourceCount=null;soldCount=2;saleIdentity=true;fullSale=false;soldOrder='order';soldVersion=null;selling=false;deleted=false;remoteFailure=false;observation={remote:null,reviews:{}};reviewFailure=false;};
 // Resuming a BASE receipt suppresses the shared live read. Yahoo still gets its own preflight.
 {
   const adapter=mods['@/lib/listing/econveni/saleAdjustment'];
@@ -116,6 +116,10 @@ reset();remaining=0;fullSale=true;version='v2';soldOrder='other-order';await ass
 reset();remaining=0;fullSale=true;version='v2';selling=true;await assert.rejects(()=>reviewPostSale('c','owner'),/販売中に戻/);assert.equal(calls.length,0);
 reset();deleted=true;await assert.rejects(()=>reviewPostSale('c','owner'),/状態を確認/);assert.equal(calls.length,0);
 reset();remaining=3;market='YAHOO';soldVersion='v2';soldOrder='different';await assert.rejects(()=>reviewPostSale('c','owner'),/数量または注文/);assert.equal(calls.length,0);
+reset();remaining=3;market='YAHOO';fullSale=false;paymentState='WAITING';
+p=await reviewPostSale('c','owner');assert.equal(p.quantityDeferred,false);assert.equal(p.rows.find(r=>r.channel==='YAHOO').operation,'MANUAL');assert.equal(p.rows.find(r=>r.channel==='YAHOO').state,'BLOCKED');
+await executePostSale('c','owner',p.token,true);assert(!calls.some(c=>c[0]==='RELIST'));assert.equal(sourceCount,null);assert.equal(plans.get('SALE_EC#c').state,'ATTENTION');
+paymentState='APPLIED';p=await reviewPostSale('c','owner');assert.equal(p.rows.find(r=>r.channel==='YAHOO').operation,'RELIST');
 reset();remaining=0;market='YAHOO';fullSale=true;paymentState='WAITING';p=await reviewPostSale('c','owner');assert.equal(p.rows.length,2);assert(!p.rows.some(r=>r.channel==='YAHOO'));assert.equal(calls.length,0);await executePostSale('c','owner',p.token,true);assert.deepEqual(calls,[['STOP','BASE'],['STOP','MERCARI_SHOPS']]);
 reset();remaining=0;market='YAHOO';fullSale=true;paymentState='APPLIED';version='v2';p=await reviewPostSale('c','owner');await executePostSale('c','owner',p.token,true);assert.deepEqual(calls,[['STOP','BASE'],['STOP','MERCARI_SHOPS']]);
 
