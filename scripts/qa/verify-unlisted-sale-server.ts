@@ -1,3 +1,6 @@
+import {createDirectSaleConcurrencyGuard} from '../../lib/inventory/directSaleConcurrencyGuard';
+import {isDeepStrictEqual} from 'node:util';
+import {createDirectSaleAdmission} from '../../lib/saleCandidates/directSaleAdmission';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import vm from 'node:vm';
@@ -21,7 +24,7 @@ async function load(file:string,mods:Record<string,unknown>){
  vm.runInNewContext(compiled.get(file)!,{module,exports:module.exports,require:(key:string)=>{assert.ok(key in mods,'Unexpected dependency '+key);return mods[key];},console,Date,Map,Set});
  return module.exports as any;
 }
-async function fixture(quantity=3){
+export async function fixture(quantity=3){
  const id=randomUUID(),at='2026-11-25T00:00:00.000Z',candidateId='a'.repeat(64);
  let rows=new Map<string,any>([['Inventory/'+id,{id,quantity,name:'椅子',sku:'B1',updatedAt:at,categoryId:'active',categoryIds:['active'],customFields:'{}',images:[],market:'',externalProductId:''}],...['active','sold'].map(id=>['Category/'+id,{id}]) as [string,any][]]);
  const state={role:'ADMIN',sessionRole:'ADMIN',owner:'admin',external:0,transactions:0,copies:0,lost:false,beforeCommit:null as null|(()=>void),scanCount:0,reads:[] as any[]};
@@ -30,8 +33,9 @@ async function fixture(quantity=3){
  function check(op:any,current:any){
   const names=op.ExpressionAttributeNames??{},values=op.ExpressionAttributeValues??{};
   const expression=(op.ConditionExpression??'').replace(/#\w+/g,(x:string)=>names[x]??x);
+  if(expression==='attribute_not_exists(leaseUntil) OR leaseUntil < :now'){if(current?.leaseUntil!==undefined&&current.leaseUntil>=values[':now'])throw conflict();return;}
   for(const m of expression.matchAll(/attribute_not_exists\((\w+)\)/g))if(current?.[m[1]]!==undefined)throw conflict();
-  for(const m of expression.matchAll(/\b(\w+)\s*=\s*(:\w+)/g))if(current?.[m[1]]!==values[m[2]])throw conflict();
+  for(const m of expression.matchAll(/\b(\w+)\s*=\s*(:\w+)/g))if(!isDeepStrictEqual(current?.[m[1]],values[m[2]]))throw conflict();
  }
  const db={send:async(command:any)=>{
   const p=command.input;
@@ -64,12 +68,12 @@ async function fixture(quantity=3){
   '@/lib/inventory/soldOutCore':{createSoldOutService},'@/lib/inventory/soldOutPhotos':{copySoldOutPhotos:async()=>{state.copies++;return [];},discardSoldOutPhotos:async()=>{}},
   '@/lib/inventory/soldOutInput':input,'@/lib/inventory/unlistedSaleGuard':{verifyUnlistedSale:verify},'@/lib/inventory/mutationSession':{inventoryMutationSession:async()=>({role:state.sessionRole,owner:state.owner})},
   '@/lib/saleCandidates/store':{candidateStore:()=>store,candidateConfig:()=>({tableName:'Candidates'})},'@/lib/saleCandidates/yahooPaymentModel':{yahooPaymentPlan},
-  '@/lib/saleCandidates/saleBinding':{ensureAutomaticSaleBinding:external},'@/lib/listing/econveni/saleAdjustment':{refreshSaleBinding:external},'@/lib/saleCandidates/desktopJobs':{verifyMercariSale:external},'@/lib/saleCandidates/automationStockLock':locks,
+  '@/lib/saleCandidates/saleBinding':{ensureAutomaticSaleBinding:external},'@/lib/listing/econveni/saleAdjustment':{refreshSaleBinding:external},'@/lib/saleCandidates/desktopJobs':{verifyMercariSale:external},'@/lib/saleCandidates/automationStockLock':locks,'@/lib/saleCandidates/directSaleAdmission':{createDirectSaleAdmission},'@/lib/inventory/directSaleConcurrencyGuardServer':{verifyDirectSaleConcurrency:createDirectSaleConcurrencyGuard(db,'EC','OLD')},'@/lib/listing/econveni/runtimeStore':{ECONVENI_WORKFLOW_TABLE:'EC'},
  });
  const request:input.SoldOutRequest={inventoryId:id,mutationId:randomUUID(),expectedUpdatedAt:at,quantity:1,name:'売却した椅子',saleEndDate:'2026-11-25',externalProductId:'invoice-1',market:'直接取引',salePrice:5000,saleCommission:0,withoutEconveniListing:true};
  const candidate=(channel='DIRECT',source='INVOICE')=>{rows.set('Candidates/'+candidateId,{id:candidateId,channel,source,state:'PENDING',updatedAt:at,orderId:'invoice-1',identifierType:'INVOICE'});request.sourceCandidateId=candidateId;};
  const legacy=createSoldOutService({db,table:s=>s,categories:async()=>[{id:'active',name:'販売中'},{id:'sold',name:'売り切れ'}],nextSku:async()=>'NEW',copyPhotos:async()=>[],discardPhotos:async()=>{}});
- return {id,at,candidateId,state,request,candidate,verify,legacy,run:(r=request)=>action.registerSoldOut(r),get:(k:string)=>rows.get(k),put:(k:string,r:any)=>rows.set(k,r)};
+ return {id,at,candidateId,state,request,candidate,verify,legacy,rows:()=>rows,run:(r=request)=>action.registerSoldOut(r),get:(k:string)=>rows.get(k),put:(k:string,r:any)=>rows.set(k,r)};
 }
 
 for(const amount of [1,3])test(`actual admin action + service: sell ${amount}/3, audit, retry and stock conservation`,async()=>{
@@ -95,8 +99,8 @@ test('actual action rejects online candidate forged as direct, malformed mode an
  for(const field of ['role','sessionRole'] as const){const f=await fixture();f.state[field]='USER';assert.equal((await f.run()).code,'FORBIDDEN');assert.equal(f.state.reads.length,0);}
  for(const market of ['ベイス','メルカリSHOP','ヤフオク','メルカリ','ラクマ','バッタヤライブ']){const f=await fixture();assert.equal((await f.run({...f.request,market})).code,'INVALID');assert.equal(f.state.external,0);}
 });
-test('default path still requires binding; absent and false modes share legacy receipt digest',async()=>{
- const f=await fixture();assert.equal((await f.run({...f.request,withoutEconveniListing:false})).ok,false);assert.equal(f.state.external,1);
+test('ordinary direct path needs no binding; absent and false modes share legacy receipt digest',async()=>{
+ const f=await fixture();assert.equal((await f.run({...f.request,withoutEconveniListing:false})).ok,true);assert.equal(f.state.external,0);
  // Core-level legacy receipts predate the explicit mode and must remain replayable.
  const legacy=await fixture();const request={...legacy.request,withoutEconveniListing:undefined};
  const result=await legacy.legacy(request,'admin');assert.deepEqual(await legacy.legacy({...request,withoutEconveniListing:false},'admin'),result);assert.equal(legacy.state.transactions,1);

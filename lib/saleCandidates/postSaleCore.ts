@@ -1,7 +1,7 @@
 import 'server-only';
 import {randomUUID} from 'node:crypto';
 import {futureMercariRemoval} from './mercariRemovalPolicy';
-import {GetCommand,PutCommand,ScanCommand,UpdateCommand} from '@aws-sdk/lib-dynamodb';
+import {GetCommand,PutCommand,ScanCommand,TransactWriteCommand} from '@aws-sdk/lib-dynamodb';
 import {candidateStore} from '@/lib/saleCandidates/store';
 import {getInventoryRaw, inventoryDdb, inventoryTable} from '@/lib/inventory/categoryPersistence';
 import {econveniDatabase as db,ECONVENI_WORKFLOW_TABLE as table} from '@/lib/listing/econveni/runtimeStore';
@@ -235,7 +235,13 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
   if(first?.state==='READY'&&first.channel==='MERCARI_SHOPS'&&['STOCK','STOP'].includes(first.operation)&&first.targetQuantity!==undefined&&ports.desktopMercariComplete&&await ports.desktopMercariComplete({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:first.externalId,title:String(current.source.name),targetQuantity:first.targetQuantity}))completedDesktopRow=first;
   else return p;
  }
- await db.send(new UpdateCommand({TableName:table,Key:key(candidateId),UpdateExpression:'SET #s=:busy,executionLeaseUntil=:lease'+(paymentRebase?',sourceVersion=:sourceVersion,quantityDeferred=:deferred':''),ConditionExpression:'#s=:review AND #t=:token'+(resume?' AND executionLeaseUntil<:now':'')+(paymentRebase?' AND sourceVersion=:previousVersion':''),ExpressionAttributeNames:{'#s':'state','#t':'token'},ExpressionAttributeValues:{':busy':'EXECUTING',':review':p.state,':token':token,':lease':Date.now()+210000,...(resume?{':now':Date.now()}:{}),...(paymentRebase?{':sourceVersion':p.sourceVersion,':previousVersion':previousSourceVersion,':deferred':false}:{})}}));
+ // A new direct sale fences this plan in its inventory commit. Conversely, an
+ // old EC execution may acquire its lease only while the same stock version
+ // still exists. The two transactions cannot both win with stale quantities.
+ await db.send(new TransactWriteCommand({TransactItems:[
+  {ConditionCheck:{TableName:inventoryTable('Inventory'),Key:{id:p.sourceId},ConditionExpression:'updatedAt=:v AND (attribute_not_exists(isDeleted) OR isDeleted=:no OR isDeleted=:empty) AND (attribute_not_exists(deletedAt) OR deletedAt=:empty)',ExpressionAttributeValues:{':v':p.sourceVersion,':no':false,':empty':null}}},
+  {Update:{TableName:table,Key:key(candidateId),UpdateExpression:'SET #s=:busy,executionLeaseUntil=:lease'+(paymentRebase?',sourceVersion=:sourceVersion,quantityDeferred=:deferred':''),ConditionExpression:'#s=:review AND #t=:token'+(resume?' AND executionLeaseUntil<:now':'')+(paymentRebase?' AND sourceVersion=:previousVersion':''),ExpressionAttributeNames:{'#s':'state','#t':'token'},ExpressionAttributeValues:{':busy':'EXECUTING',':review':p.state,':token':token,':lease':Date.now()+210000,...(resume?{':now':Date.now()}:{}),...(paymentRebase?{':sourceVersion':p.sourceVersion,':previousVersion':previousSourceVersion,':deferred':false}:{})}}},
+ ]}));
  p.state='EXECUTING';
  p.executionLeaseUntil=Date.now()+210000;
  p.nextAt=undefined;

@@ -1,0 +1,35 @@
+{
+  "taskId": "task_abfa27b0826247278a",
+  "worker": {
+    "model": "gpt-6.1-sol",
+    "reasoningEffort": "medium"
+  },
+  "baseCommit": "3391a2b44e6f36539a1610a207a539a633b84315",
+  "intent": "Accept a distinct ordinary direct sale with blank optional transaction ID despite a completed prior split sale whose external continuation remains idle. Never replay the manually completed incident.",
+  "behavior": [
+    "Direct registration does not require online listing ID/binding; explicit unlisted provenance remains separate.",
+    "Admission occurs after idempotent receipt lookup and source version validation. Old sale/lock/plan/receipts remain unchanged.",
+    "Known idle partial adjustment receipts are revision-fenced; active/unknown EC or desktop work remains blocked.",
+    "Both EC account leases, same-inventory workflow and legacy Yahoo state are fenced with inventory sale commit.",
+    "Old EC execution acquires its lease atomically with inventory version verification, preventing stale remaining-quantity sends.",
+    "Direct ID label is optional on Web and StaffApp."
+  ],
+  "verification": {
+    "actionAndCore": 15,
+    "concurrencyGuard": 4,
+    "soldOut": 37,
+    "actualPostSaleSafety": "PASS including source change before lease and null isDeleted",
+    "webNativeForms": "PASS",
+    "iosComponent": "PASS with fake save",
+    "iphoneBrowser": "Parent observed 390x844 input/review/save on isolated preview; browser preview remaining2 persistence not verified. Server fixture commits remaining2 and idempotent retries.",
+    "typecheck": "PASS",
+    "lint": "PASS",
+    "localBuild": "PASS with Google font-only fixture; cloud normal-font build required",
+    "workerBundle": "PASS",
+    "independentReview": "PASS, no remaining P1/P2; principal suites independently rerun"
+  },
+  "businessDataWrites": false,
+  "externalEcActions": false,
+  "production": "pending latest production merge and release",
+  "excludedChange": "Windows Defender quarantine of existing qa empty.cjs is outside release scope"
+}

@@ -37,7 +37,7 @@ export function SoldOutScreen({item,ports,onCancel,onSaved}:{item:InventoryItem;
       {Number(quantity)>0&&Number(quantity)<item.quantity&&stockCountTitle(item.name,item.quantity-Number(quantity))!==item.name&&<Text style={s.note}>残る商品のタイトル：{stockCountTitle(item.name,item.quantity-Number(quantity))}</Text>}
       <Text style={s.label}>商品名</Text><TextInput accessibilityLabel="商品名" value={name} onChangeText={setName} multiline maxLength={2000} editable={!locked} style={[s.input,{minHeight:74}]}/>
       <Text style={s.label}>販売終了日</Text><DateField label="販売終了日" value={date} onChange={setDate} disabled={locked}/>
-      <Text style={s.label}>ID</Text><TextInput accessibilityLabel="ID" value={id} onChangeText={setId} maxLength={256} editable={!locked} style={s.input}/>
+      <Text style={s.label}>{market==='直接取引'?'取引ID（任意）':'ID'}</Text><TextInput accessibilityLabel="ID" value={id} onChangeText={setId} maxLength={256} editable={!locked} style={s.input}/>
       <Pressable {...choiceKeyboard} accessibilityRole="checkbox" aria-checked={withoutListing} accessibilityLabel="eコンビニに出品しない" accessibilityState={{checked:withoutListing,disabled:locked}} disabled={locked} onPress={changeWithoutListing} style={s.choice}><Text style={s.value}>{withoutListing?'☑':'☐'}　eコンビニに出品しない</Text></Pressable>
       <Text style={s.note}>eコンビニに一度も出品していない商品を、身内への販売や直接取引で売却登録します。市場が未設定・ネット販売の場合は「直接取引」に切り替えます。</Text>
       <Text style={s.label}>市場</Text><Pressable accessibilityRole="button" accessibilityLabel="市場" disabled={locked} onPress={()=>setChoosing(true)} style={s.input}><Text style={s.value}>{market||'未設定'}　⌄</Text></Pressable>

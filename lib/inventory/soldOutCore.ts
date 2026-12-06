@@ -26,6 +26,7 @@ export interface SoldOutPorts {
   /** Worker-only: an authenticated payment settles the durable reservation. */
   settlingYahooPayment?: boolean;
   /** Server-only local EC evidence checks, committed atomically with the sale. */
+  verifyIndependentDirect?: (source:Row)=>Promise<InventoryTransaction>;
   verifyUnlisted?: (inventoryId:string)=>Promise<InventoryTransaction>;
 }
 /** Both inventory records, category links and the retry receipt commit together. */
@@ -58,6 +59,7 @@ export function createSoldOutService(ports: SoldOutPorts) {
     if (source.listingPartition === 'MERGED' || source.outboundBatchId || source.outboundArrivalBatchId) throw new SoldOutError('INVALID','出庫処理中または合算済みのため、処理が完了してから売却登録してください。');
     validateSoldOut(request, source.quantity, source.market ?? '');
     if(request.withoutEconveniListing===true&&!ports.verifyUnlisted)throw new SoldOutError('INVALID','eコンビニへの出品状況を確認してください。');
+    const directChecks=ports.verifyIndependentDirect?await ports.verifyIndependentDirect(source):[];
     const unlistedChecks=request.withoutEconveniListing===true?await ports.verifyUnlisted!(source.id):[];
     const masters = await ports.categories();
     const soldMaster = masters.filter(c=>c.name==='売り切れ'), activeMaster = masters.filter(c=>c.name==='販売中');
@@ -100,7 +102,7 @@ export function createSoldOutService(ports: SoldOutPorts) {
     if(request.saleCommission!==undefined)changes.saleCommission=request.saleCommission;
     const result: SoldOutResult = {sourceId:source.id,soldId,remainingQuantity:source.quantity-request.quantity,soldQuantity:request.quantity,updatedAt:now,...unlistedIntent};
     let images: unknown[] = [];
-    const writes: InventoryTransaction = [...unlistedChecks];
+    const writes: InventoryTransaction = [...unlistedChecks,...directChecks];
     // Version check also excludes a concurrent outbound reservation.
     const soldValues=(values:Row)=>request.sourceCandidateId?withSoldChannelTitle(managedStockTitleChange(values,source),request.market):managedStockTitleChange(values,source);
     const update = (values:Row,sold=false) => {

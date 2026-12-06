@@ -1,4 +1,7 @@
 'use server';
+import {verifyDirectSaleConcurrency} from '@/lib/inventory/directSaleConcurrencyGuardServer';
+import {createDirectSaleAdmission} from '@/lib/saleCandidates/directSaleAdmission';
+import {ECONVENI_WORKFLOW_TABLE} from '@/lib/listing/econveni/runtimeStore';
 import {revalidatePath} from 'next/cache';
 import {getInventoryRole} from '@/lib/amplify/requireInventoryUser';
 import {inventoryDdb,inventoryTable,getInventoryRaw} from '@/lib/inventory/categoryPersistence';
@@ -39,11 +42,12 @@ export async function registerSoldOut(request:SoldOutRequest):Promise<{ok:true;r
         return {ok:true,result:candidate.result};
       }
     }
+    const independentDirect=request.market==='直接取引'&&request.withoutEconveniListing!==true&&(!candidate||candidate.channel==='DIRECT'&&['DIRECT','INVOICE'].includes(candidate.source));
     const stockOwner=await automationStockOwner(inventoryDdb,candidateConfig().tableName,request.inventoryId);
-    if(stockOwner&&stockOwner!==candidate?.id&&!(request.withoutEconveniListing===true&&!candidate))throw new SoldOutError('CONFLICT','同じ在庫の前の売却処理が未完了です。販売先の処理結果を先に確認してください。');
-    if(candidate&&!await claimAutomationStock(inventoryDdb,candidateConfig().tableName,request.inventoryId,candidate.id))throw new SoldOutError('CONFLICT','同じ在庫の前の売却処理が未完了です。');
+    if(stockOwner&&stockOwner!==candidate?.id&&!independentDirect&&!(request.withoutEconveniListing===true&&!candidate))throw new SoldOutError('CONFLICT','同じ在庫の前の売却処理が未完了です。販売先の処理結果を先に確認してください。');
+    if(candidate&&!independentDirect&&!await claimAutomationStock(inventoryDdb,candidateConfig().tableName,request.inventoryId,candidate.id))throw new SoldOutError('CONFLICT','同じ在庫の前の売却処理が未完了です。');
     const channel=candidate?.channel==='MERCARI'?'MERCARI_SHOPS':candidate?.channel;
-    const linked=request.withoutEconveniListing===true?true:channel&&channel!=='DIRECT'&&candidate?.externalListingId
+    const linked=independentDirect||request.withoutEconveniListing===true?true:channel&&channel!=='DIRECT'&&candidate?.externalListingId
       ?await ensureAutomaticSaleBinding(request.inventoryId,channel,candidate.externalListingId,actor)
       :!!await refreshSaleBinding(request.inventoryId);
     if(!linked)throw new SoldOutError('INVALID','売却登録の前にeコンビニと商品を紐付け、最新の出品IDを確認してください。');
@@ -53,10 +57,10 @@ export async function registerSoldOut(request:SoldOutRequest):Promise<{ok:true;r
       const verification=await verifyMercariSale(candidate,inventory);
       if(verification.status!=='DONE')throw new SoldOutError('INVALID','接続中のパソコンでメルカリShopsの商品名と写真を確認してください。確認依頼は重複せず保持しています。');
     }
-    const execute=createSoldOutService({verifyUnlisted:verifyUnlistedSale,yahooPayment:yahooPaymentPlan(candidate),db:inventoryDdb,table:inventoryTable,categories:listCategories,copyPhotos:copySoldOutPhotos,discardPhotos:discardSoldOutPhotos,nextSku:async()=>{
+    const execute=createSoldOutService({...(independentDirect?{verifyIndependentDirect:async(source:Record<string,unknown>)=>(await Promise.all([createDirectSaleAdmission(inventoryDdb,candidateConfig().tableName,ECONVENI_WORKFLOW_TABLE,candidate?.id)(source),verifyDirectSaleConcurrency(String(source.id))])).flat()}:{}),verifyUnlisted:verifyUnlistedSale,yahooPayment:yahooPaymentPlan(candidate),db:inventoryDdb,table:inventoryTable,categories:listCategories,copyPhotos:copySoldOutPhotos,discardPhotos:discardSoldOutPhotos,nextSku:async()=>{
       const result=await serverDataClient.mutations.generateInventorySku(inventoryAuthMode);
       if(!result.data||result.errors?.length)throw Error('管理番号を作成できませんでした。');return result.data;
-    },...(candidate||request.withoutEconveniListing===true?{saleCommit:(result:SoldOutResult,now:string)=>[...(request.withoutEconveniListing===true?unlistedSaleStockGuard(candidateConfig().tableName,request.inventoryId,candidate?.id):automationStockGuard(candidateConfig().tableName,request.inventoryId,candidate!.id)),...(candidate?candidateStore().commit(candidate,actor,result,now):[])]}:{})});
+    },...(candidate||request.withoutEconveniListing===true?{saleCommit:(result:SoldOutResult,now:string)=>[...(independentDirect?[]:request.withoutEconveniListing===true?unlistedSaleStockGuard(candidateConfig().tableName,request.inventoryId,candidate?.id):automationStockGuard(candidateConfig().tableName,request.inventoryId,candidate!.id)),...(candidate?candidateStore().commit(candidate,actor,result,now):[])]}:{})});
     const result=await execute(request,actor);
     clearInventoryCountCache();
     revalidatePath('/inventory'); revalidatePath(`/inventory/${result.sourceId}`); revalidatePath(`/inventory/${result.soldId}`);

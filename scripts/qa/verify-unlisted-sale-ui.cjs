@@ -21,7 +21,7 @@ async function harness(entry,name,props,native=false,platform="ios",browser={}){
   const saved=[];const render=await harness('components/sales/SaleRegistrationForm.tsx','SaleRegistrationForm',{item:fixture,save:async r=>{saved.push(r);return{ok:true,result:{}};},onComplete(){},onCancel(){}});
   let tree=render();assert.equal(checkbox(tree).props.checked,false);
   checkbox(tree).props.onChange({target:{checked:true}});tree=render();assert.equal(field(tree,'市場').props.value,'直接取引');assert(text(tree).includes('「直接取引」に切り替えます'));
-  assert.deepEqual(all(field(tree,'市場')).filter(n=>n.type==='option').map(n=>n.props.value),['直接取引','雑収入','トレファク業者間','リステージ業者間']);
+  assert.deepEqual(all(field(tree,'市場')).filter(n=>n.type==='option').map(n=>n.props.value),['直接取引','雑収入','トレファク業者間','リステージ業者間','その他の業者']);
   field(tree,'売却数量').props.onChange({target:{value:String(saleQuantity)}});tree=render();button(tree,'内容確認').props.onClick();tree=render();assert(text(tree).includes('出品なし（紐付けせずに売却登録）'));
   assert.equal(button(tree,'売却を確定').props.disabled,true);find(tree,n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});tree=render();await button(tree,'売却を確定').props.onClick();assert.equal(saved.length,1);assert.equal(saved[0].withoutEconveniListing,true);assert.equal(saved[0].quantity,saleQuantity);assert.equal(saved[0].salePrice,saleQuantity*1000);
  }
