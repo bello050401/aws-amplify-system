@@ -2487,8 +2487,8 @@ const schema = a.schema({
     })
     .identifier(["id"])
     .authorization((allow) => [
-      allow.group("ADMIN"),
-      allow.group("EDITOR"),
+      allow.group("ADMIN").to(["read"]),
+      allow.group("EDITOR").to(["read"]),
       allow.group("VIEWER").to(["read"]),
     ]),
 

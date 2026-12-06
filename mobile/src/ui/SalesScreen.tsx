@@ -15,6 +15,7 @@ import {useAnalysis} from '../../../lib/inventory/analysisUi/useAnalysis';
 import type {InventoryValueView} from '../../../lib/inventory/inventoryValue';
 export interface SalesResponse {view:SalesSummaryView;forecast:null|{averageDailySales:number;projectedMonthEndSales:number;month:number;today:number;totalDaysInMonth:number};forecastUnavailable:boolean;items?:SalesTargetItem[]}
 interface SalesProps {
+  recalculateSales?: (signal?:AbortSignal)=>Promise<void>;
   load:(year:number,month:number,items?:boolean)=>Promise<SalesResponse>;
   loadInventoryValue?:(month?:string)=>Promise<InventoryValueView>;
   analysis?:NativeAnalysisProps['ports'];
@@ -57,13 +58,32 @@ export function SalesScreen(props:SalesProps) {
         : <ScrollView contentContainerStyle={s.body}>{renderAnalysis()}</ScrollView>}
   </View>;
 }
-function SalesSummaryScreen({monthlyGoals,load,offline,onOpen,canIssueDocuments=false,legacyMonth:month,onLegacyMonthChange:setMonth,renderSaleOperation,analysis,analysisState,onAnalysisChange,today:analysisToday}:SalesProps){
+function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,canIssueDocuments=false,legacyMonth:month,onLegacyMonthChange:setMonth,renderSaleOperation,analysis,analysisState,onAnalysisChange,today:analysisToday}:SalesProps){
   const today=nowInJst(new Date());
   const [data,setData]=useState<SalesResponse|null>(null);const [error,setError]=useState("");const [busy,setBusy]=useState(false);
   const version=useRef(0);
+  const refreshFlight=useRef<AbortController|null>(null);
+  const latestRefresh=useRef<(preserve?:boolean)=>Promise<void>>(async()=>{});
+  const [recalculating,setRecalculating]=useState(false);
+  const [refreshMessage,setRefreshMessage]=useState('');
+  const [refreshFailed,setRefreshFailed]=useState(false);
+  useEffect(()=>()=>{refreshFlight.current?.abort();},[]);
+  const recalculate=async()=>{
+    if(!recalculateSales||offline||refreshFlight.current)return;
+    const controller=new AbortController();refreshFlight.current=controller;
+    setRecalculating(true);setRefreshMessage('');setRefreshFailed(false);
+    try {
+      await recalculateSales(controller.signal);
+      if(controller.signal.aborted)return;
+      await latestRefresh.current(true);
+      if(!controller.signal.aborted)setRefreshMessage('再集計が完了しました。');
+    }catch(e){if(!controller.signal.aborted){setRefreshFailed(true);setRefreshMessage(e instanceof Error?e.message:'再集計を確認できませんでした。再度お試しください。');}}
+    finally{if(refreshFlight.current===controller)refreshFlight.current=null;if(!controller.signal.aborted)setRecalculating(false);}
+  };
   const [picker,setPicker]=useState(false);const [pickYear,setPickYear]=useState(today.year);
-  const refresh=async()=>{const attempt=++version.current;setError("");setData(null);if(offline){setBusy(false);setError("【圏外です】売上は通信できる状態で確認してください。");return;}setBusy(true);
-    try{const value=await load(month.year,month.month);if(attempt===version.current)setData(value);}catch{if(attempt===version.current)setError("売上を取得できませんでした。再読み込みしてください。");}finally{if(attempt===version.current)setBusy(false);}};
+  const refresh=async(preserve=false)=>{const attempt=++version.current;setError("");if(!preserve)setData(null);if(offline){setBusy(false);setError("【圏外です】売上は通信できる状態で確認してください。");if(preserve)throw Error("集計は完了しましたが、圏外のため最新の売上を表示できません。通信復旧後に再読み込みしてください。");return;}setBusy(true);
+    try{const value=await load(month.year,month.month);if(attempt===version.current)setData(value);}catch{if(attempt===version.current)setError("売上を取得できませんでした。再読み込みしてください。");if(preserve)throw Error("集計は完了しましたが、最新の売上を表示できませんでした。再読み込みしてください。");}finally{if(attempt===version.current)setBusy(false);}};
+  latestRefresh.current=refresh;
   useEffect(()=>{void refresh();return()=>{version.current++;};},[month.year,month.month,offline,load]);
   const yen=(n:number)=>"¥"+Math.round(n).toLocaleString("ja-JP");
   const loaded = !offline && data?.view.year===month.year && data.view.month===month.month ? data : null;
@@ -82,6 +102,12 @@ function SalesSummaryScreen({monthlyGoals,load,offline,onOpen,canIssueDocuments=
 
     </View>
     <ScrollView contentContainerStyle={s.body}>
+      {recalculateSales&&<View style={{marginBottom:12,gap:6}}>
+        <Pressable accessibilityRole="button" accessibilityLabel="売上を再集計" accessibilityState={{disabled:recalculating||offline,busy:recalculating}} disabled={recalculating||offline} onPress={()=>void recalculate()} style={{minHeight:44,padding:12,borderWidth:1,borderColor:'#b7c6c0',borderRadius:8,alignItems:'center',opacity:offline?0.5:1}}><Text style={{fontWeight:'700',color:'#264e47'}}>{recalculating?'集計中…':'売上を再集計'}</Text></Pressable>
+        {recalculating?<Text style={s.hint}>集計中です。完了すると売上が更新されます。</Text>:null}
+        {refreshMessage?<Text accessibilityRole={refreshFailed?'alert':undefined} accessibilityLiveRegion="polite" style={refreshFailed?s.error:s.hint}>{refreshMessage}</Text>:null}
+      </View>}
+
       {busy?<ActivityIndicator accessibilityLabel="売上を読み込み中"/>:null}{error?<Text accessibilityRole="alert" style={s.error}>{error}</Text>:null}
       {view&&<>
         <Text style={s.hint}>{view.status==="ok"&&view.aggregateRebuiltAt?"集計："+formatJstDateTime(view.aggregateRebuiltAt)+" JST":view.status==="missing"?"この月は未集計です。売上が0円という意味ではありません。":"集計を取得できませんでした。"}</Text>

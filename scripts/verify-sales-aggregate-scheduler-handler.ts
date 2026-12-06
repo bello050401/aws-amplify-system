@@ -37,7 +37,7 @@ const DYNAMO_MOCK_URL = mocksDir + "salesAggregateScheduler.dynamo.mock.cjs";
 
 registerHooks({
   resolve(specifier: string, context: { parentURL?: string }, nextResolve: (s: string, c: unknown) => unknown) {
-    const fromHandler = context.parentURL?.endsWith("/functions/sales-aggregate-scheduler/handler.ts") || context.parentURL?.includes("/lib/inventory/analysis/");
+    const fromHandler = context.parentURL?.endsWith("/functions/sales-aggregate-scheduler/handler.ts") || context.parentURL?.includes("/lib/inventory/analysis/") || context.parentURL?.endsWith('/lib/inventory/salesRefreshLease.ts');
     if (fromHandler && (specifier === "@aws-sdk/client-dynamodb" || specifier === "@aws-sdk/lib-dynamodb")) {
       return { url: DYNAMO_MOCK_URL, shortCircuit: true };
     }
@@ -128,6 +128,27 @@ async function main() {
     check(typeof lastRunStatus?.errorMessage === "string" && lastRunStatus.errorMessage.length > 0, "失敗理由がerrorMessageに記録される", lastRunStatus?.errorMessage);
   }
 
+  {
+    const {createSalesRefreshStore}=await import('@/lib/inventory/salesRefreshLease');
+    const {createSalesRefreshService}=await import('@/lib/inventory/salesRefreshService');
+    const {randomUUID}=await import('node:crypto');
+    const store=createSalesRefreshStore(mock.DynamoDBDocumentClient.from(),'mock-run-status-table');
+    const events:unknown[]=[];
+    const service=createSalesRefreshService({store,requestId:randomUUID,invoke:async event=>{events.push(event);}});
+    mock.__configure({items:[invItem('M1','2026-09-05',23000,6000)]});
+    const starts=await Promise.all([service.start(),service.start(),service.start()]);
+    check(events.length===1&&new Set(starts.map(s=>s.runId)).size===1,'同時クリックは1回だけ起動');
+    const scheduled=await handler();
+    check(scheduled.skipped===true&&mock.calls.snapshotPuts.length===0,'手動受付中は定期実行を重複させない');
+    const result=await handler(events[0]);
+    check(result.published===true&&result.zaicoDelta==='manual-refresh-only','手動実行は集計のみ公開して外部同期を起動しない');
+    check((await service.read(starts[0].runId)).state==='success','公開世代が一致した場合だけ画面へ成功を返す');
+    const duplicate=await handler(events[0]);
+    check(duplicate.skipped===true&&mock.calls.snapshotPuts.length===1,'Lambda再配信でも二重集計しない');
+    const snapshot=mock.__getSnapshotStorage();
+    const failure=createSalesRefreshService({store,requestId:randomUUID,invoke:async()=>{throw Error('network');}});
+    check((await failure.start()).state==='failed'&&mock.__getSnapshotStorage()===snapshot,'起動失敗は失敗表示し前回売上を保持');
+  }
   console.log(`\n${passes} passed, ${failures} failed`);
   if (failures > 0) process.exit(1);
 }
