@@ -23,6 +23,7 @@ import {SalesAnalysisTabs} from './analysis/SalesAnalysis';
 import {ProductionSalesAnalysis} from './analysis/ProductionSalesAnalysis';
 import './analysis/analysis.css';
 import {loadInventoryValue} from '@/lib/inventory/inventoryValueStore';
+import {SalesRecalculateButton} from './SalesRecalculateButton';
 
 interface SalesPageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -133,6 +134,7 @@ export default async function SalesPage(props: SalesPageProps) {
             もの。0円と「まだ集計されていない」を絶対に混同させない。
             2026-09-11 世代整合性修正 §4: 表示はJSTへ変換する
             (formatJstDateTime)——以前のUTC文字列切り出しは廃止した。 */}
+        {(role === 'ADMIN' || role === 'EDITOR') && <SalesRecalculateButton/>}
         {view.status === "ok" && view.aggregateRebuiltAt && (
           <p className="mb-2 text-[11px] text-gray-400">
             集計は {formatJstDateTime(view.aggregateRebuiltAt)} JST 時点のものです。

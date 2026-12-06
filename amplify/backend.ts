@@ -1117,6 +1117,12 @@ new Alarm(integrityAlarmStack, "IntegrityAlertAlarm", {
 // ─────────────────────────────────────────────────────────────────────
 const salesAggregateSnapshotTable = backend.data.resources.tables["SalesAggregateSnapshot"];
 const salesAggregateRunStatusTable = backend.data.resources.tables["SalesAggregateRunStatus"];
+// Server-only invocation configuration; clients never receive AWS invocation credentials.
+backend.addOutput({ custom: { salesRefresh: {
+  functionName: backend.salesAggregateScheduler.resources.lambda.functionName,
+  tableName: salesAggregateRunStatusTable.tableName,
+  region: Stack.of(salesAggregateRunStatusTable).region,
+} } });
 
 const inventoryAnalysisMetadataTable = backend.data.resources.tables["InventoryAnalysisMetadata"];
 // Analysis classifications and saved quantity plans are user-managed data.
@@ -1177,6 +1183,25 @@ if (process.env.AWS_APP_ID === 'd4hkkg7dty2du' && process.env.AWS_BRANCH === 'cl
       }),
       new PolicyStatement({
         actions: ['dynamodb:ConditionCheckItem'], resources: [inventoryAnalysisMetadataTable.tableArn],
+        conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['current'] } },
+      }),
+    ],
+  });
+}
+
+// Separate stack avoids data -> function -> data dependency cycles.
+if (process.env.AWS_APP_ID === 'd4hkkg7dty2du' && process.env.AWS_BRANCH === 'claude/inventory-management-system-5vbvc7') {
+  const refreshStack = backend.createStack('SalesRefreshRuntime');
+  new ManagedPolicy(refreshStack, 'SalesRefreshRuntimePolicy', {
+    roles: [Role.fromRoleName(refreshStack, 'SalesRefreshWebRole', 'BelloAmplifyStagingComputeRole')],
+    statements: [
+      new PolicyStatement({
+        actions: ['lambda:InvokeFunction'],
+        resources: [backend.salesAggregateScheduler.resources.lambda.functionArn],
+      }),
+      new PolicyStatement({
+        actions: ['dynamodb:GetItem', 'dynamodb:UpdateItem'],
+        resources: [salesAggregateRunStatusTable.tableArn],
         conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['current'] } },
       }),
     ],

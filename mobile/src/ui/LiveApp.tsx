@@ -3,7 +3,7 @@ import {wholesalePorts} from '../runtime/service';
 import {WholesaleRejectedError} from '../domain/wholesale';
 import {partnerCatalogPorts} from '../runtime/service';
 import {ListPreferences} from '../domain/listPreferences';
-import {readInventoryValue,readInventoryAnalysis,inventoryQuantityPlanning,monthlyGoalsPorts} from '../runtime/service';
+import {readInventoryValue,readInventoryAnalysis,inventoryQuantityPlanning,monthlyGoalsPorts,recalculateSales} from '../runtime/service';
 import { settingsPath } from "../../../lib/inventory/quantityPlanning/presentation";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -178,6 +178,7 @@ export function LiveApp() {
     loadCategories: readFilterCategories,
     uploadPhoto: uploadInventoryPhoto,
     loadSales: readSales,
+    recalculateSales,
     monthlyGoals: monthlyGoalsPorts,
     loadInventoryValue: readInventoryValue,
     analysis: readInventoryAnalysis,
@@ -235,7 +236,7 @@ export function LiveApp() {
     const results=await Promise.allSettled([ports?.snapshot.clearOnLogout(),ports?.searchCatalogStore?.clearOnLogout(),ports?.listPhotoCache?.clearOnLogout(),signOut(),clearLocalSession(),Image.clearDiskCache(),Image.clearMemoryCache()]);
     if(results.some(r=>r.status==='rejected'))setMessage("画面を閉じましたが、端末の保存情報を消去できない項目があります。ブラウザのサイトデータを消去してください。");
   };
-  if (ports) return <StaffApp key={userId} ports={ports} offline={offline} onLogout={logout} writesEnabled={canEdit && mobileWritesEnabled()}
+  if (ports) return <StaffApp key={userId} ports={{...ports,recalculateSales:access?.owner===userId && ["ADMIN","EDITOR"].includes(access.role)?ports.recalculateSales:undefined}} offline={offline} onLogout={logout} writesEnabled={canEdit && mobileWritesEnabled()}
     canManagePartnerCatalog={access?.owner===userId && access.role==="ADMIN"}
     partnerCatalogAccessRevoked={!!access && access.owner===userId && access.role!=="ADMIN"}
     canIssueDocuments={!offline && access?.owner===userId && access.role==="ADMIN"}

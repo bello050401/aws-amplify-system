@@ -1,5 +1,7 @@
+import { createSalesRefreshStore } from '@/lib/inventory/salesRefreshLease';
+import { beginSalesRefreshExecution } from '@/lib/inventory/salesRefreshExecution';
 import { ConditionalCheckFailedException, DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, ScanCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBDocumentClient, ScanCommand, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { buildMonthlyAggregates } from "@/lib/inventory/salesAggregate";
 import { buildAnalysis } from '@/lib/inventory/analysis/aggregate';
 import { createAnalysisMetadataStore } from '@/lib/inventory/analysis/metadata';
@@ -12,9 +14,7 @@ import { normalizedCapturedSalesRecords } from "@/lib/inventory/analysis/salesPr
 import { planScheduledZaicoDelta } from "@/lib/inventory/scheduledZaicoDelta";
 import { ZAICO_SYNC_JOB_ID } from "@/lib/inventory/zaicoSyncJobId";
 import {
-  SALES_AGGREGATE_RUN_STATUS_ID,
   buildSuccessRunStatusFields,
-  type SalesAggregateRunState,
 } from "@/lib/inventory/salesAggregateFreshness";
 
 /**
@@ -107,57 +107,12 @@ async function scanInventory(): Promise<InvRow[]> {
   return out;
 }
 
-interface RunStatusFields {
-  state: SalesAggregateRunState;
-  startedAt?: string;
-  completedAt?: string | null;
-  lastSuccessAt?: string | null;
-  publishedGeneration?: string | null;
-  monthsInSnapshot?: number | null;
-  sourceRecordCount?: number | null;
-  errorMessage?: string | null;
-  durationMs?: number | null;
-}
-
-/**
- * SalesAggregateRunStatus(1行のみ)を更新する。既存行をGetItemで読んで
- * から渡された差分だけ上書きする —— "RUNNING"へ遷移するときに
- * lastSuccessAt等の直近の実績を消さないため。
- */
-async function writeRunStatus(fields: RunStatusFields): Promise<void> {
-  const now = new Date().toISOString();
-  const existing = await ddb
-    .send(new GetCommand({ TableName: RUN_STATUS_TABLE, Key: { id: SALES_AGGREGATE_RUN_STATUS_ID } }))
-    .then((r) => r.Item as (RunStatusFields & { createdAt?: string }) | undefined);
-
-  await ddb.send(
-    new PutCommand({
-      TableName: RUN_STATUS_TABLE,
-      Item: {
-        id: SALES_AGGREGATE_RUN_STATUS_ID,
-        __typename: "SalesAggregateRunStatus",
-        createdAt: existing?.createdAt ?? now,
-        updatedAt: now,
-        startedAt: existing?.startedAt ?? now,
-        completedAt: existing?.completedAt ?? null,
-        lastSuccessAt: existing?.lastSuccessAt ?? null,
-        publishedGeneration: existing?.publishedGeneration ?? null,
-        monthsInSnapshot: existing?.monthsInSnapshot ?? null,
-        sourceRecordCount: existing?.sourceRecordCount ?? null,
-        errorMessage: existing?.errorMessage ?? null,
-        durationMs: existing?.durationMs ?? null,
-        ...fields,
-      },
-    }),
-  );
-}
-
-export const handler = async () => {
+export const handler = async (event?: unknown) => {
   const startedAt = new Date().toISOString();
   // 世代IDは「この実行の開始時刻」— ISO文字列は辞書順=時系列順になる
   // ので、後段のConditionExpressionが追加の読み取り無しで
   // 「今publishされている世代より新しいか」を比較できる。
-  const generation = startedAt;
+  let generation = startedAt;
   const t0 = Date.now();
 
   if (!INVENTORY_TABLE || !SNAPSHOT_TABLE || !RUN_STATUS_TABLE) {
@@ -167,7 +122,10 @@ export const handler = async () => {
     );
   }
 
-  await writeRunStatus({ state: "RUNNING", startedAt, completedAt: null, errorMessage: null });
+  const refreshStore = createSalesRefreshStore(ddb, RUN_STATUS_TABLE);
+  const lease = await beginSalesRefreshExecution(refreshStore, event);
+  if (!lease) return { ok: true, skipped: true, reason: "already-running-or-delivered" };
+  generation = lease.runId;
 
   try {
     const rows = (await scanInventory()).filter((r) => !r.deletedAt);
@@ -182,9 +140,9 @@ export const handler = async () => {
     const metadataTable = process.env.INVENTORY_ANALYSIS_METADATA_TABLE_NAME;
     if (!metadataTable) throw new Error('Inventory analysis metadata table is not configured');
     const metadata = await createAnalysisMetadataStore(ddb, metadataTable).forRebuild();
-    const analysis = buildAnalysis(rows, categories, metadata.rows, startedAt, generation);
+    const analysis = buildAnalysis(rows, categories, metadata.rows, generation, generation);
     analysis.metadata.metadataEpoch = metadata.epoch;
-    const records = normalizedCapturedSalesRecords(rows, startedAt);
+    const records = normalizedCapturedSalesRecords(rows, generation);
 
     const recomputed = buildMonthlyAggregates(records);
 
@@ -202,21 +160,20 @@ export const handler = async () => {
     // buildSuccessRunStatusFields)に委ね、publishedGenerationキーの省略
     // (undefined値を持たせない)をverify-sales-aggregate-snapshot.tsの単体
     // テストで直接検証できるようにしている(2026-09-11 審査対応)。
-    await writeRunStatus(
-      buildSuccessRunStatusFields({
+    const recorded = await refreshStore.finish(lease, "EXECUTING", { ...buildSuccessRunStatusFields({
         completedAt,
         generation,
         published,
         monthsInSnapshot: recomputed.length,
         sourceRecordCount: records.length,
         durationMs: Date.now() - t0,
-      }),
-    );
+      }), published }, Date.now());
+    if (!recorded) throw new Error("Sales refresh execution lease was lost");
 
     console.log(
       `[sales-aggregate-scheduler] ✓ ${published ? "公開" : "より新しい世代が既にあるため公開スキップ"} / ${recomputed.length}ヶ月 / 在庫${records.length}件 / ${Date.now() - t0}ms`,
     );
-    const zaicoDelta = await queueZaicoDelta().catch((error) => {
+    const zaicoDelta = event && typeof event === "object" && "source" in event && event.source === "sales-refresh-manual" ? "manual-refresh-only" : await queueZaicoDelta().catch((error) => {
       console.error("[sales-aggregate-scheduler] ZAICO差分同期の予約に失敗。次回の定期実行で再試行します", error);
       return "queue-failed";
     });
@@ -227,12 +184,12 @@ export const handler = async () => {
     // 失敗しても、公開ポインタ(=このスナップショット自体)は一切
     // 変更されていない——前回公開された世代がそのまま完全な形で残る
     // (欠落も二重計上も起きない、resource.tsコメント参照)。
-    await writeRunStatus({
+    await refreshStore.finish(lease, "EXECUTING", {
       state: "FAILED",
       completedAt: new Date().toISOString(),
       errorMessage: message,
-      durationMs: Date.now() - t0,
-    }).catch((statusErr) => {
+      durationMs: Date.now() - t0, published: false,
+    }, Date.now()).catch((statusErr) => {
       console.error("[sales-aggregate-scheduler] 実行状態の記録にも失敗", statusErr);
     });
     throw err;

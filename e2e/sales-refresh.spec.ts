@@ -1,5 +1,27 @@
 import {test,expect} from '@playwright/test';
 const token='e2e-local-test-token-not-a-real-secret-32c';
+for(const width of [390,1440])test(`manual refresh completes and keeps totals on failure ${width}`,async({page,baseURL},info)=>{
+ await page.context().addCookies([{name:'__inv_e2e_role',value:'ADMIN:'+token,url:baseURL!}]);
+ await page.setViewportSize({width,height:900});
+ let posts=0,polls=0,fail=false;
+ const runId='2026-12-06T12:00:00.000Z';
+ await page.route('**/api/inventory/sales-refresh*',async route=>{
+  if(route.request().method()==='POST')posts++;else polls++;
+  await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({runId,state:fail?'failed':polls>0?'success':'pending'})});
+ });
+ await page.goto('/inventory/sales');
+ await page.getByRole('button',{name:'再集計',exact:true}).click();
+ await expect(page.getByRole('button',{name:'集計中',exact:true})).toBeDisabled();
+ await expect(page.getByText('売上高',{exact:true}).first()).toBeVisible();
+ await expect(page.getByText('再集計が完了しました。',{exact:true})).toBeVisible({timeout:15000});
+ expect(posts).toBe(1);expect(polls).toBe(1);
+ await page.screenshot({path:info.outputPath(`recalculated-${width}.png`),fullPage:true});
+ fail=true;
+ await page.getByRole('button',{name:'再集計',exact:true}).click();
+ await expect(page.getByRole('alert').filter({hasText:'再集計に失敗しました。'})).toBeVisible();
+ await expect(page.getByText('売上高',{exact:true}).first()).toBeVisible();
+ await expect(page.getByRole('button',{name:'再集計',exact:true})).toBeEnabled();
+});
 for(const width of [390,1440])test(`sales refresh page preserves KPIs and independent purchase/goals ${width}`,async({page,baseURL},info)=>{
  await page.context().addCookies([{name:'__inv_e2e_role',value:'ADMIN:'+token,url:baseURL!}]);
  await page.setViewportSize({width,height:900});

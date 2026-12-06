@@ -13,6 +13,7 @@ import { SecureTokenStorage } from "./secureTokenStorage";
 import { isInventoryItem } from "../domain/snapshot";
 import { isInventoryGallery, type InventoryGallery, type InventoryItem, type InventoryOptions, type InventoryThumbnail, type PendingPhoto, type UploadedPhoto } from "../domain/inventory";
 import { isMobileFeatures, type MobileFeatures } from "../domain/access";
+import {waitForSalesRefresh} from '../../../lib/inventory/salesRefreshClient';
 import type {SalesResponse} from "../ui/SalesScreen";
 import type {MonthlyGoalsPorts} from '../ui/MonthlySalesGoals';
 import {validGoals,validGoalMonth} from '../../../lib/inventory/monthlyGoals';
@@ -406,6 +407,18 @@ export async function readSales(year:number,month:number,items=false):Promise<Sa
   if(value.owner!==session.owner)throw new Error("売上を取得できませんでした。");
   return value;
 }
+export async function recalculateSales(signal?: AbortSignal): Promise<void> {
+  const session = await authenticatedSession();
+  await waitForSalesRefresh({ url: API_ORIGIN+'/api/mobile/sales/refresh', signal,
+    headers: {'X-Bello-Mobile':'1', ...(session.cookie ? {Cookie:session.cookie} : {})},
+    fetcher: async (url, init) => {
+      const response = await monitoredFetch(url, init);
+      if(response.ok) { const body = await response.clone().json(); if(body.owner !== session.owner) throw Error('ログイン状態を確認してください。'); }
+      return response;
+    },
+  });
+}
+
 export const monthlyGoalsPorts: MonthlyGoalsPorts = {
   async load(month) {
     const session=await authenticatedSession();
