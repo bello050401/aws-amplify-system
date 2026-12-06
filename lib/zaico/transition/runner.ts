@@ -139,13 +139,14 @@ export async function runTransition(p:TransitionPort){
       return;
     }
     const proposed=await remoteFields(remote,masters);
+    let adoptedSale=false;
     if(!active(local)){
       const matched=unpaidSaleMatch([...byId.values()],proposed.fields,sourceId);
       if(!matched&&state?.status==='ERROR'&&String(state.error).includes('同じオークションの入金待ち売却在庫'))throw Error(state.error);
       if(matched){
         local=await p.inventory(matched.id);
         if(!local||unpaidSaleMatch([local],proposed.fields,sourceId)?.id!==matched.id)throw Error('同じオークションの入金待ち売却在庫があります。数量・カテゴリ・出品IDの対応を確認するまでZAICO同期を保留します。');
-        state=stateById.get(matched.id)??state;
+        state=stateById.get(matched.id)??state;adoptedSale=true;
       }
     }
     // Recover older creates where ZAICO's generated code was misclassified as
@@ -167,8 +168,9 @@ export async function runTransition(p:TransitionPort){
       return;
     }
     if(local?.outboundBatchId)throw Error('出庫処理中のため同期を次回に延期します。');
-    let changes=proposed.fields,conflicts:unknown[]=[];
-    if(!initial&&local&&state?.localBase){
+    // Linking a separately created source must not erase the recorded sale or its photo copies.
+    let changes=adoptedSale?{}:proposed.fields,conflicts:unknown[]=[];
+    if(!adoptedSale&&!initial&&local&&state?.localBase){
       const decision=reconcileFields(state.localBase,localFields(local),proposed.fields);
       changes=decision.toBello;conflicts=decision.conflicts;
     }
@@ -180,7 +182,7 @@ export async function runTransition(p:TransitionPort){
       local={id,sku:await p.generateSku(),sourceSystem:'ZAICO',sourceInventoryId:sourceId,listingPartition:'ACTIVE',images:[],createdBy:'ZAICO暫定同期'};
     }
     const before=localFields(local);
-    const update=applyFields(local,changes,proposed.raw);
+    const update=applyFields(local,changes,adoptedSale?undefined:proposed.raw);
     if(local.sourceSystem!=='ZAICO'||String(local.sourceInventoryId)!==sourceId){
       update.sourceSystem='ZAICO';update.sourceInventoryId=sourceId;
     }
@@ -190,7 +192,7 @@ export async function runTransition(p:TransitionPort){
     if(state?.imageAttempt&&remote.item_image?.url){
       state={...state,imageExport:{fingerprint:state.imageAttempt.fingerprint,url:remote.item_image.url},imageAttempt:null};
     }
-    const withImages=await p.syncImage(local,remote,state?.imageExport?.url);
+    const withImages=adoptedSale?local:await p.syncImage(local,remote,state?.imageExport?.url);
     if(!equal(local.images,withImages.images))update.images=withImages.images;
     const hasChange=!local.updatedAt||Object.keys(changedFields(before,{...before,...changes})).length||
       update.customFields!==local.customFields||update.images!==undefined||update.sourceInventoryId!==undefined;
@@ -203,7 +205,8 @@ export async function runTransition(p:TransitionPort){
     if(hasChange)await p.history(saved,changedFields(before,localFields(saved)));
     byId.set(saved.id,saved);bySource.set(sourceId,saved);
     // Local-only changes stay different from the shared baseline until sent.
-    const baseline=initial||!state?localFields(saved):{...state.localBase,...changes};
+    // Keep preserved sale values as pending BELLO differences against the observed remote.
+    const baseline=adoptedSale?proposed.fields:initial||!state?localFields(saved):{...state.localBase,...changes};
     for(const [key,value] of Object.entries(localFields(saved)))if(equal(value,proposed.fields[key]))baseline[key]=value;
     if(state&&state.inventoryId!==saved.id){
       await save({...state,status:'DELETED',resolvedTo:saved.id,error:null});

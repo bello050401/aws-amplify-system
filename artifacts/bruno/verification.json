@@ -29,7 +29,8 @@
     "businessData": "no writes by implementation worker",
     "liveEC": "no actions by implementation worker",
     "production": "pending independent final review and release",
-    "saleAutomationWorkerBundle": "pass"
+    "saleAutomationWorkerBundle": "pass",
+    "cancelledRelease": "Amplify795 stopped in BUILD before Hosting deployment after additional preservation issue found; followup release pending"
   },
   "excludedChange": "Windows Defender quarantined existing scripts/qa/inventory-edit-ui/empty.cjs during rg scan (os225); deletion is not part of release.",
   "independentReview": {
@@ -41,6 +42,7 @@
       "Revalidate matching sold child from fresh row before linking remote source.",
       "Hold barcode-only duplicate even when payment preceded first remote pull."
     ],
-    "independentTests": "identity5, runner43, sold-out37, automation34 and actual post-sale safety pass"
+    "independentTests": "identity5, runner43, sold-out37, automation34 and actual post-sale safety pass",
+    "followup": "PASS; adopted remote source retains child title, commission and photo copies; syncImage is not invoked; second tick preserves values; runner43 independently passed"
   }
 }
