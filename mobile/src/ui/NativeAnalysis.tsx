@@ -6,7 +6,7 @@ import {
   analysisRequest,summaryRequest,arcPath,categoryBasisLabel,chartBasis,chartContent,detailItemKey,detailMetricFor,displayRows,formatMetric,graphSegments,groupingFor,holdingBasisLabel,skuHoldingNote,inventoryCompositionNote,jstDay,metricFor,metricLabel,
   unknownAmount,type AnalysisResult,type AnalysisRequest,type AnalysisPorts,type AnalysisState,type Bucket,type DetailGroup,type DetailItem,type Dimension,type DisplayRow,type Metric,type ProductFact,type Slice,type Target,
 } from '../../../lib/inventory/analysisUi/model';
-import {comparisonRows,signedChange,formatPercentagePointDelta,inventoryHistorySummary,comparisonBuckets} from '../../../lib/inventory/analysisUi/comparison';
+import {inventoryScopeNotice,comparisonRows,signedChange,formatPercentagePointDelta,inventoryHistorySummary,comparisonBuckets} from '../../../lib/inventory/analysisUi/comparison';
 import {inventoryComparisonSelection,selectInventoryComparison} from '../../../lib/inventory/analysisUi/inventoryComparisonSelection';
 import {useAnalysis,useDetail} from '../../../lib/inventory/analysisUi/useAnalysis';
 import {NativeWholesaleSales} from './NativeWholesaleSales';
@@ -163,6 +163,7 @@ function NativeComparison({current,prior,currentRequest,priorRequest,metric,deta
     <Text style={s.note}>過去 {day(prior)} → 現在 {day(current)}</Text>
     {priorRequest.historyBasis==='current-v3' && <Text style={s.note}>過去は当日のZAICO原本を現行基準で再集計した参考値です。表示の保存時刻時点の数量・単価を使用しています。BELLOだけで行った変更は含まれない場合があります。</Text>}
     {priorRequest.historyBasis==='current-v3' && Boolean(prior.metadata.inventoryHistory?.unknownQuantityRecords) && <Text style={s.note}>当時の数量を確認できない {prior.metadata.inventoryHistory!.unknownQuantityRecords}件は、過去の金額・数量・SKUの集計から除外しています。</Text>}
+    {inventoryScopeNotice(current.inventoryValue,prior.inventoryValue) && <Text style={s.note}>{inventoryScopeNotice(current.inventoryValue,prior.inventoryValue)}</Text>}
     {prior.metadata.inventoryHistory && <View style={s.section}>{button('過去は復元データ',()=>setShowHistory(value=>!value))}{showHistory && <Text style={s.note}>当時の記録から在庫を復元しています。{inventoryHistorySummary(prior.metadata.inventoryHistory)} {prior.metadata.inventoryHistory.limitations.join(' ')}</Text>}</View>}
     {chartContent('inventory',metric,detailed).map(({title,dimension})=>{
       const rows=comparisonRows(current.summary.dimensions[dimension]??[],prior.summary.dimensions[dimension]??[],dimension,metric);

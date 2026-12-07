@@ -5,7 +5,7 @@ import {buildAnalysis} from './aggregate';
 import {dailyKey, makeAnalysisManifest, shardKey} from './publicationFormat';
 import {createAnalysisReader, inventoryHistoryAvailability, loadAnalysis} from './reader';
 import {analysisReturnHref, comparisonDay, initialAnalysisState, inventoryComparisonRequest, matchingAnalysisResult, stateFromQuery, writeQuery} from '../analysisUi/model';
-import type {AnalysisBuild} from './types';
+import type {AnalysisBuild, Bucket} from './types';
 
 const currentAsOf = '2026-11-25T15:00:00.000Z'; // November 26 in Japan.
 const now = Date.parse(currentAsOf);
@@ -42,6 +42,30 @@ function historicalDb(builds:AnalysisBuild[]) {
   }} as Pick<DynamoDBDocumentClient,'send'>;
   return {db,records,reads,reader:createAnalysisReader({authorize:async()=>true,load:request=>loadAnalysis(db,'snapshot',request,now)})};
 }
+
+test('legacy daily chair buckets merge into dining for summaries, SKU groups and drilldowns without rewriting captures',async()=>{
+  const old=capture('2026-11-12T03:00:00.000Z');
+  old.inventory[0].category='chair-unspecified';
+  old.inventory[1].category='dining-chair';
+  old.categories.push({id:'chair-unspecified',label:'椅子（用途未分類）'});
+  const fixture=historicalDb([old]),before=JSON.stringify([...fixture.records]);
+  const request={target:'inventory' as const,daily:'2026-11-12'};
+  const result=await fixture.reader.summary(request);
+  assert.equal(result.status,'ok');if(result.status!=='ok')throw Error();
+  assert.deepEqual([result.summary.amount,result.summary.quantity,result.summary.records],[3200,10,4]);
+  for(const dimension of ['category','skuCategory'] as const){
+    const buckets:Bucket[]=result.summary.dimensions[dimension]!;
+    assert.ok(!buckets.some(bucket=>bucket.key==='chair-unspecified'));
+    const dining:Bucket=buckets.find(bucket=>bucket.key==='dining-chair')!;
+    assert.deepEqual([dining.amount,dining.quantity,dining.records],[300,2,2]);
+    if(dimension==='skuCategory')assert.equal(dining.skus,1);
+    const detail=await fixture.reader.detail({...request,generation:old.metadata.generation,dimension,key:'dining-chair'});
+    assert.equal(detail.status,'ok');if(detail.status!=='ok')throw Error();
+    assert.equal(detail.items.reduce((sum,item)=>sum+(item.type==='record'?1:item.group.count),0),2);
+  }
+  assert.equal(JSON.stringify([...fixture.records]),before);
+  assert.equal(old.inventory[0].category,'chair-unspecified');
+});
 
 test('comparison dates use the captured JST day across month, year and leap boundaries',()=>{
   assert.deepEqual(inventoryComparisonRequest(currentAsOf,2),{target:'inventory',daily:'2026-11-12'});

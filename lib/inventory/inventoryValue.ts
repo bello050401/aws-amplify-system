@@ -23,6 +23,7 @@ export interface ValueIssue { id: string; sku: string; name: string; reason: str
 export interface ValueGroup { key: string; label: string; color: string; amount: number; quantity: number; count: number }
 export interface InventoryValue {
   disposalSummary?: DisposalSummary | null;
+  excludesOfficeEquipment?: true;
   version: 2 | 3; asOf: string; total: number; quantity: number; count: number;
   groups: ValueGroup[]; other: { label: string; amount: number; quantity: number; count: number }[];
   issues: ValueIssue[]; issueCount: number; excluded: { label: string; amount: number; count: number }[];
@@ -32,7 +33,7 @@ export interface InventoryValue {
 export type InventoryValueView = { status: 'ok'; value: InventoryValue } | { status: 'missing' | 'error' };
 
 // Exact workflow labels used by existing inventory/sales workflows. No substring matching.
-const excludedCategories = new Set(['破棄','廃棄','発送完了','発送済み','売り切れ','入金待ち','未入金','売り切れ 未入金','出荷指示済','出荷指示済み','無償提供']);
+const excludedCategories = new Set(['破棄','廃棄','発送完了','発送済み','売り切れ','入金待ち','未入金','売り切れ 未入金','出荷指示済','出荷指示済み','無償提供','事務所備品']);
 const groupAliases:Record<string,string>={
   '補修待ち':'repair','保留':'hold','コーディネート用':'coordination','リース/コーディネート':'coordination','撮影待ち':'photo','出品待ち':'listing','五十嵐さん':'listing',
   '販売中':'selling','出品中':'selling','複数在庫 未出品':'selling','複数在庫未出品':'selling','業者間':'wholesale',
@@ -44,11 +45,13 @@ const groupPriority=['wholesale','coordination','hold','repair','photo','listing
 export function selectInventoryValueRow(row: ValueSource, masters: ReadonlyMap<string,string>) {
   const labels = inventoryCategoryIds(row).map(id=>masters.get(id)??'不明なカテゴリ');
   const mappedKeys=[...new Set(labels.map(keyForLabel).filter(Boolean))];
-  // Special purpose labels take precedence; each inventory record contributes once.
-  const groupKey=groupPriority.find(key=>mappedKeys.includes(key))??'other';
-  const excludedLabel = labels.find(label=>excludedCategories.has(label));
   const quantity=row.quantity??0;
   const validQuantity=Number.isSafeInteger(quantity)&&quantity>=0;
+  // Special purpose labels take precedence; each inventory record contributes once.
+  // Unassigned multiple-stock merchandise belongs to selling; office supplies are excluded from inventory.
+  const fallback=validQuantity&&quantity>=2&&!labels.includes('事務所備品')?'selling':'other';
+  const groupKey=groupPriority.find(key=>mappedKeys.includes(key))??fallback;
+  const excludedLabel = labels.find(label=>excludedCategories.has(label));
   const validPrice=Number.isSafeInteger(row.purchasePrice)&&row.purchasePrice!>=0;
   const amount=validPrice&&validQuantity?row.purchasePrice!*quantity:0;
   if(!Number.isSafeInteger(amount))throw new Error('在庫金額が計算上限を超えています');
@@ -84,7 +87,7 @@ export function buildInventoryValue(rows: readonly ValueSource[], categories: re
   }
   const total=groups.reduce((s,g)=>s+g.amount,0);
   if (!Number.isSafeInteger(total)) throw new Error('在庫金額が計算上限を超えています');
-  return {version:INVENTORY_VALUE_VERSION,asOf,total,quantity:groups.reduce((s,g)=>s+g.quantity,0),count:groups.reduce((s,g)=>s+g.count,0),groups,other:[],issues,issueCount,excluded:[...excluded.values()],unpricedCount,disposalSummary:buildDisposalSummary(rows,categories)};
+  return {version:INVENTORY_VALUE_VERSION,excludesOfficeEquipment:true,asOf,total,quantity:groups.reduce((s,g)=>s+g.quantity,0),count:groups.reduce((s,g)=>s+g.count,0),groups,other:[],issues,issueCount,excluded:[...excluded.values()],unpricedCount,disposalSummary:buildDisposalSummary(rows,categories)};
 }
 
 /** Fail closed for malformed or old snapshots; never turn a failed calculation into ¥0. */

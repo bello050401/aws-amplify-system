@@ -53,13 +53,13 @@ test('v3 archive atomically coexists with same-timestamp v2 and preserves legacy
   const legacy=await f.reader.summary({target:'inventory',daily:day,generation:asOf});
   const revised=await f.reader.summary({target:'inventory',daily:day,generation:asOf,historyBasis:'current-v3'});
   assert.equal(legacy.status,'ok');assert.equal(revised.status,'ok');
-  if(legacy.status==='ok'&&revised.status==='ok'){assert.equal(legacy.inventoryValue.version,2);assert.equal(legacy.inventoryValue.total,200);assert.equal(revised.inventoryValue.total,300);assert.equal(revised.metadata.asOf,asOf);}
+  if(legacy.status==='ok'&&revised.status==='ok'){assert.equal(legacy.inventoryValue.version,2);assert.equal(legacy.inventoryValue.total,200);assert.equal(revised.inventoryValue.total,200);assert.equal(revised.metadata.asOf,asOf);}
   const live=structuredClone(archive);live.metadata.accuracy='captured-current-source';delete live.metadata.inventoryHistory;
   live.metadata.generation=live.metadata.asOf=live.inventoryValue.asOf=new Date(now).toISOString();live.metadata.coverageEnd='2026-12-05';
   const liveManifest=makeAnalysisManifest(live);f.items.set('current',{generation:live.metadata.generation,analysisManifestJson:JSON.stringify(liveManifest.manifest)});
   // Current v3 retains the existing captured namespace, independently of archive v3.
   for(const s of liveManifest.shards)f.items.set(s.id,{id:s.id,analysisShardJson:s.json});
-  const current=await f.reader.summary({target:'inventory'});assert.equal(current.status,'ok');if(current.status==='ok')assert.equal(current.inventoryValue.total,300);
+  const current=await f.reader.summary({target:'inventory'});assert.equal(current.status,'ok');if(current.status==='ok')assert.equal(current.inventoryValue.total,200);
 });
 
 test('archive basis validates inputs, never falls back, and rejects cross-basis cursors',async()=>{

@@ -1,5 +1,6 @@
 import { Sha256 } from '@aws-crypto/sha256-js';
 import { CATEGORY_COLORS } from './categoryFromTitle';
+import { withInventoryDisplayCategories } from './displayCategories';
 import { withCurrentHoldingCounts } from './holdings';
 import { positive } from './normalize';
 import { summarizeWholesale } from './wholesale';
@@ -211,6 +212,7 @@ function summarizeAcquisitionDays(facts:readonly Fact[],unlocatedRecords:number)
 
 export function queryAnalysis(build: AnalysisBuild, request: AnalysisRequest, onError?: (error: unknown) => void): AnalysisResult {
   try {
+    if (request.target === 'inventory') build = withInventoryDisplayCategories(build);
     const selected = select(build, request);
     if (selected.status !== 'ok') return selected;
     return {
@@ -306,6 +308,7 @@ function publicDetailItem(item: DetailItem, target: Target, generation: string):
 export function drilldownAnalysis(build: AnalysisBuild, request: DrilldownRequest, onError?: (error: unknown) => void): DetailResult {
   try {
     if (typeof request.generation !== 'string' || !request.generation) return { status: 'error' };
+    if (request.target === 'inventory') build = withInventoryDisplayCategories(build);
     const selected = select(build, request);
     if (selected.status !== 'ok') return selected;
     const { target, dimension, key, groupKindId, groupSku, daily, cursor } = request;

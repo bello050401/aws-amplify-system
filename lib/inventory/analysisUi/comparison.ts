@@ -41,3 +41,8 @@ export function formatPercentagePointDelta(value:number|null) {
   if (value===null) return '—';
   return signedChange(Number(value.toFixed(1)),magnitude=>magnitude.toFixed(1)+'pt');
 }
+
+/** Old captures cannot identify office supplies reliably from product titles. */
+export function inventoryScopeNotice(current:import('../inventoryValue').InventoryValue,prior:import('../inventoryValue').InventoryValue):string|null {
+  return current.excludesOfficeEquipment && !prior.excludesOfficeEquipment ? '現在は事務所備品を除外しています。過去との増減には、集計条件の変更が含まれる場合があります。' : null;
+}

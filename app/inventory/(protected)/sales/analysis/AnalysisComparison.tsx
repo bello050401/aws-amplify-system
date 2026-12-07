@@ -1,7 +1,7 @@
 'use client';
 import {arcPath,chartBasis,chartContent,formatMetric,graphSegments,inventoryCompositionNote,skuHoldingNote,unknownAmount,type AnalysisResult,type AnalysisRequest,type Metric,type Slice} from '../../../../../lib/inventory/analysisUi/model';
 import {formatJstDateTime} from '../../../../../lib/inventory/sales';
-import {comparisonRows,signedChange,formatPercentagePointDelta,inventoryHistorySummary} from '../../../../../lib/inventory/analysisUi/comparison';
+import {inventoryScopeNotice,comparisonRows,signedChange,formatPercentagePointDelta,inventoryHistorySummary} from '../../../../../lib/inventory/analysisUi/comparison';
 type Capture=Extract<AnalysisResult,{status:'ok'}>;
 export function AnalysisComparison({current,prior,currentRequest,priorRequest,metric,detailed,select}:{current:Capture;prior:Capture;currentRequest:AnalysisRequest;priorRequest:AnalysisRequest;metric:Metric;detailed:boolean;select:(slice:Slice)=>void}) {
   const day=(capture:Capture)=>capture.metadata.coverageEnd.replaceAll('-','/');
@@ -9,6 +9,7 @@ export function AnalysisComparison({current,prior,currentRequest,priorRequest,me
     <p className="analysis-note">過去 {day(prior)} → 現在 {day(current)}</p>
     {priorRequest.historyBasis==='current-v3' && <p className="analysis-note" role="status">過去は当日のZAICO原本を現行基準で再集計した参考値です。表示の保存時刻時点の数量・単価を使用しています。BELLOだけで行った変更は含まれない場合があります。</p>}
     {priorRequest.historyBasis==='current-v3' && Boolean(prior.metadata.inventoryHistory?.unknownQuantityRecords) && <p className="analysis-note">当時の数量を確認できない {prior.metadata.inventoryHistory!.unknownQuantityRecords}件は、過去の金額・数量・SKUの集計から除外しています。</p>}
+    {inventoryScopeNotice(current.inventoryValue,prior.inventoryValue) && <p className="analysis-sku-notes">{inventoryScopeNotice(current.inventoryValue,prior.inventoryValue)}</p>}
     {prior.metadata.inventoryHistory && <details className="analysis-sku-notes"><summary>過去は復元データ</summary><p>当時の記録から在庫を復元しています。</p><p>{inventoryHistorySummary(prior.metadata.inventoryHistory)}</p><p>{prior.metadata.inventoryHistory.limitations.join(' ')}</p></details>}
     {chartContent('inventory',metric,detailed).map(({title,dimension})=>{
       const rows=comparisonRows(current.summary.dimensions[dimension]??[],prior.summary.dimensions[dimension]??[],dimension,metric);

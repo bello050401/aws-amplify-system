@@ -1,9 +1,20 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {comparisonRows,signedChange,formatPercentagePointDelta,inventoryHistorySummary} from './comparison';
+import {comparisonRows,signedChange,formatPercentagePointDelta,inventoryHistorySummary,inventoryScopeNotice} from './comparison';
+import {buildInventoryValue} from '../inventoryValue';
 import {stateFromQuery,writeQuery,type Bucket} from './model';
 import {createFixtures} from './fixtures';
 const bucket=(key:string,value:number,color='#123456',unknown=false):Bucket=>({key,label:key,color,amount:value,gross:value,returns:0,quantity:value,grossQuantity:value,returnedQuantity:0,kinds:1,lots:1,records:1,skus:value,unknown:{amount:unknown?1:0,cost:unknown?1:0,quantity:0,category:0,kind:0,lot:0,channel:0,origin:0,date:0}});
+
+test('comparison discloses older office-inclusive scope without rewriting history',()=>{
+ const current=buildInventoryValue([],[],'2026-12-07T00:00:00Z');
+ const prior={...current};delete prior.excludesOfficeEquipment;
+ const before=JSON.stringify(prior);
+ assert.match(inventoryScopeNotice(current,prior)!,/事務所備品.*集計条件/);
+ assert.equal(inventoryScopeNotice(current,current),null);
+ assert.equal(inventoryScopeNotice(prior,prior),null);
+ assert.equal(JSON.stringify(prior),before);
+});
 test('captures share colors and exact count order, including appeared/disappeared groups',()=>{
  const rows=comparisonRows([bucket('2',5,'#111111'),bucket('1',2)],[bucket('2',2,'#ffffff'),bucket('3',4)],'skuHoldingCount','skus');
  assert.deepEqual(rows.map(row=>row.key),['1','2','3']);

@@ -1,21 +1,21 @@
 import type { ProductCategory } from './types';
 
 /** Derived display categories only. Never writes workflow categories or confirms a product kind. */
-export const TITLE_CATEGORY_VERSION = 1;
+export const TITLE_CATEGORY_VERSION = 2;
 export const TITLE_CATEGORIES: readonly ProductCategory[] = [
   { id: 'sofa', label: 'ソファ' }, { id: 'table-desk', label: 'テーブル・デスク' },
   { id: 'dining-chair', label: 'ダイニングチェア' }, { id: 'personal-chair', label: 'パーソナルチェア' },
   { id: 'work-chair', label: 'ワークチェア' }, { id: 'stool', label: 'スツール' },
   { id: 'bench-ottoman', label: 'ベンチ・オットマン' }, { id: 'storage', label: '収納家具' },
   { id: 'lighting', label: '照明' }, { id: 'interior-art', label: 'インテリア・アート' },
-  { id: 'chair-unspecified', label: '椅子（用途未分類）' }, { id: 'other', label: 'その他商品' },
+  { id: 'other', label: 'その他商品' },
 ];
 
 export const CATEGORY_COLORS: Readonly<Record<string, string>> = {
   sofa: '#264e47', 'table-desk': '#ad7b4f', 'dining-chair': '#659e98',
   'personal-chair': '#496b7d', 'work-chair': '#779bb9', stool: '#d09b4d',
   'bench-ottoman': '#87975a', storage: '#8c779c', lighting: '#beaa5b',
-  'interior-art': '#b9858d', 'chair-unspecified': '#8696a0', other: '#868f88',
+  'interior-art': '#b9858d', other: '#868f88',
 };
 
 export function categoryTitle(raw: string | null | undefined): string {
@@ -29,7 +29,7 @@ export function categoryTitle(raw: string | null | undefined): string {
   return title.toLowerCase();
 }
 
-/** Explicit product nouns, with ambiguity left visible instead of guessing a chair's use. */
+/** Explicit product nouns; chairs without a settled use share the dining display bucket. */
 export function categoryFromTitle(raw: string | null | undefined): string | null {
   const original = raw?.normalize('NFKC') ?? '';
   const title = categoryTitle(raw);
@@ -78,7 +78,7 @@ export function categoryFromTitle(raw: string | null | undefined): string | null
   if (sofa) return 'sofa';
   if (bench && !work && !dining && !lounge) return 'bench-ottoman';
   if (table) return 'table-desk';
-  if (chair) return 'chair-unspecified';
+  if (chair) return 'dining-chair';
   if (storagePattern.test(title)) return 'storage';
   if (artPattern.test(title)) return 'interior-art';
   if (otherPattern.test(title)) return 'other';

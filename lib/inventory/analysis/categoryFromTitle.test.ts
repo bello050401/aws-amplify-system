@@ -12,6 +12,23 @@ const rows = [fixtureInventory('a', 2, 100, {name:'ダイニングチェア'}), 
 const taxonomy = (categories: {id:string;label:string;mergedInto?:string}[]):MetadataRow => ({id:'taxonomy',revision:1,value:{type:'taxonomy',categories}});
 const build = (metadata:MetadataRow[] = [], source=rows) => buildAnalysis(source,analysisFixtureWorkflow,metadata,asOf,asOf);
 
+test('office supplies are excluded from value, units and SKU while sales facts stay intact',()=>{
+ const source=[fixtureInventory('merchandise',8,100,{sku:'B1',name:'チェア',categoryIds:[]}),
+  fixtureInventory('office-single',1,200,{sku:'B2',name:'チェア',categoryIds:['office','active']}),
+  fixtureInventory('office-bulk',59,300,{sku:'B3',name:'台車',categoryIds:['office','repair'],saleEndDate:'2026-11-10',salePrice:500})];
+ const before=JSON.stringify(source);
+ const categories=[...analysisFixtureWorkflow,{id:'office',name:'事務所備品'},{id:'repair',name:'補修待ち'}];
+ const model=buildAnalysis(source,categories,[],asOf,asOf);
+ const result=queryAnalysis(model,{target:'inventory'});
+ assert.equal(result.status,'ok');if(result.status!=='ok')throw Error();
+ assert.deepEqual([result.inventoryValue.total,result.summary.amount,result.summary.quantity,result.summary.records,result.summary.skus],[800,800,8,1,1]);
+ assert.equal(result.inventoryValue.groups.find(g=>g.key==='selling')!.quantity,8);
+ assert.equal(result.inventoryValue.excluded.find(g=>g.label==='事務所備品')!.count,2);
+ const withoutExclusion=buildAnalysis(source,categories.map(c=>c.id==='office'?{...c,name:'参考ラベル'}:c),[],asOf,asOf);
+ assert.deepEqual(model.sales,withoutExclusion.sales);
+ assert.equal(JSON.stringify(source),before);
+});
+
 test('title rules use explicit item nouns and discard management/related-item notes', () => {
   const cases:[string,string|null][] = [
     ['【B&Bラウンジチェアとコード重複】ダイニングチェア / 関連:ソファ', 'dining-chair'],
@@ -30,8 +47,8 @@ test('title rules use explicit item nouns and discard management/related-item no
     ['ラウンジチェア オットマンセット','personal-chair'],
     ['シングルシートソファ ラウンジチェア',null],
     ['Vitra ワークチェア デスクチェア パーソナルチェア','work-chair'],
-    ['ダイニングチェア ワークチェア','chair-unspecified'],
-    ['チェア ホワイト','chair-unspecified'],
+    ['ダイニングチェア ワークチェア','dining-chair'],
+    ['チェア ホワイト','dining-chair'],
     ['【脚のみ：在庫4】Catifa 53 アームレスチェア','other'],
     ['【在庫2】サイドテーブル 関連：ワークチェア','table-desk'],
     ['スツール','stool'],['ベンチ','bench-ottoman'],['木製書棚','storage'],
@@ -55,6 +72,18 @@ test('category derivation preserves source records, zero vs unknown, totals and 
   assert.ok(model.inventory.every(f=>f.categoryBasis==='title'&&f.kindId===null&&f.unknown.kind===1));
   const zero=model.inventory.find(f=>f.id==='c')!,missing=model.inventory.find(f=>f.id==='b')!;
   assert.equal(zero.amount,0);assert.equal(missing.amount,null);
+});
+
+test('unspecified chairs join dining while specialized chairs keep their categories', () => {
+  const source=['アームチェア','ダイニングチェア','ラウンジチェア','ワークチェア','スツール'].map((name,i)=>
+    fixtureInventory('chair-'+i,i+1,100,{name}));
+  const before=JSON.stringify(source),model=build([],source),result=queryAnalysis(model,{target:'inventory'});
+  assert.equal(result.status,'ok');if(result.status!=='ok')throw Error();
+  assert.deepEqual(result.summary.dimensions.category?.map(bucket=>[bucket.key,bucket.quantity,bucket.amount]),[
+    ['dining-chair',3,300],['personal-chair',3,300],['work-chair',4,400],['stool',5,500],
+  ]);
+  assert.deepEqual([result.summary.quantity,result.summary.amount],[15,1500]);
+  assert.equal(JSON.stringify(source),before);
 });
 
 test('confirmed overrides, renamed categories and merged targets are preserved', () => {
