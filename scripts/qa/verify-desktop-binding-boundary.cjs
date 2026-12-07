@@ -18,6 +18,7 @@ const {build}=require('esbuild'),vm=require('node:vm'),assert=require('node:asse
  const inventory={getInventoryRaw:async()=>item(),inventoryTable:n=>n};
  const store={candidateConfig:()=>({tableName:'candidates'}),candidateBuildRelease:()=> '6c5b808e',candidateStore:()=>({get:async()=>({state:purpose==='STOCK'?'DONE':'PENDING',channel:'MERCARI',externalListingId:mercari,orderId:'order',orderLineId:'1',result:{sourceId:inventoryId,remainingQuantity:0}})})};
  const mods={
+  '@/lib/saleCandidates/saleStockServer':{readSaleStock:async()=>{throw Error('No stock snapshot in legacy binding test');}},
   'server-only':{},'node:crypto':require('node:crypto'),'@aws-sdk/lib-dynamodb':require('@aws-sdk/lib-dynamodb'),
   'next/server':{NextResponse:{json:(body,options)=>new Response(JSON.stringify(body),options)}},
   '@/lib/inventory/mutationSession':{inventoryMutationSession:async()=>admin?{role:'ADMIN',owner:'admin'}:null},

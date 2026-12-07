@@ -3,12 +3,13 @@ const {build}=require('esbuild'),vm=require('node:vm'),assert=require('node:asse
 const inputBundle=await build({entryPoints:['lib/inventory/soldOutInput.ts'],bundle:true,platform:'node',format:'cjs',write:false});
 const inputModule={exports:{}};vm.runInNewContext(inputBundle.outputFiles[0].text,{module:inputModule,exports:inputModule.exports,Date});
 let unlisted=false,unlistedMarker=true,unlistedGuardFailure=false,unlistedChecks=0,baseVisible=true;
-const built=await build({stdin:{contents:"export * from './lib/saleCandidates/postSale';export {reviewPostSaleCore,executePostSaleCore} from './lib/saleCandidates/postSaleCore';",resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'cjs',write:false,plugins:[{name:'isolate-ports',setup(b){b.onResolve({filter:/.*/},a=>a.kind==='entry-point'||['./postSaleCore','./mercariRemovalPolicy','./lib/saleCandidates/postSale','./lib/saleCandidates/postSaleCore'].includes(a.path)?undefined:{path:a.path,external:true});}}]});
+const built=await build({stdin:{contents:"export * from './lib/saleCandidates/postSale';export {reviewPostSaleCore,executePostSaleCore,recoverBaseStopCore} from './lib/saleCandidates/postSaleCore';",resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'cjs',write:false,plugins:[{name:'isolate-ports',setup(b){b.onResolve({filter:/.*/},a=>a.kind==='entry-point'||['./postSaleCore','./mercariRemovalPolicy','./lib/saleCandidates/postSale','./lib/saleCandidates/postSaleCore'].includes(a.path)?undefined:{path:a.path,external:true});}}]});
 let blankFromSync=false,soldCategory=false,deferred=false,paymentState,plans=new Map(),calls=[],stock=5,title='【在庫5】椅子',remaining=3,market='MERCARI',version='v1',remoteFailure=false,sourceCount=null,soldCount=2,saleIdentity=true,fullSale=false,soldOrder='order',soldVersion=null,selling=false,deleted=false,observation={remote:null,reviews:{}},reviewFailure=false,beforeLease,nullDeletion=false;
 const candidate=()=>({id:'c',state:'DONE',yahooPaymentState:paymentState,channel:market,orderId:'order',result:{sourceId:'source',soldId:fullSale||deferred?'source':'sold',soldQuantity:2,...(unlisted?{withoutEconveniListing:true}:{}),...(deferred?{quantityDeferred:true,sourceQuantity:remaining+2}:{}),remainingQuantity:remaining,updatedAt:'v1'}});
 const db={send:async c=>{let x=c.input;if(c.kind==='TransactWriteCommand'){beforeLease?.();beforeLease=undefined;const guard=x.TransactItems.find(w=>w.ConditionCheck)?.ConditionCheck;assert.equal(guard.TableName,'Inventory');assert.equal(guard.Key.id,'source');if(nullDeletion&&!guard.ConditionExpression.includes('isDeleted=:empty'))throw Error('Null undeleted inventory was blocked');if(guard.ExpressionAttributeValues[':v']!==version)throw Error('Stale inventory at EC lease');x=x.TransactItems.find(w=>w.Update).Update;}const k=x.Key?.pk??x.Item?.pk;if(c.kind==='GetCommand')return{Item:plans.has(k)?structuredClone(plans.get(k)):undefined};if(c.kind==='PutCommand'){plans.set(k,structuredClone(x.Item));return{};}const old=plans.get(k);if(old.state!==x.ExpressionAttributeValues[':review']||old.token!==x.ExpressionAttributeValues[':token'])throw Error('Concurrent');old.state='EXECUTING';return{};}};
 const make=k=>class{constructor(input){this.input=input;this.kind=k;}};
 const mods={
+ '@/lib/saleCandidates/saleStockServer':{readSaleStock:async(source,remaining)=>undefined},
  './yahooSettlementContinuationServer':{settledYahooContinuation:async()=>false},'server-only':{},'node:crypto':require('node:crypto'),'@aws-sdk/lib-dynamodb':Object.fromEntries(['GetCommand','PutCommand','ScanCommand','UpdateCommand','TransactWriteCommand'].map(k=>[k,make(k)])),
  '@/lib/inventory/soldOutInput':inputModule.exports,
  '@/lib/inventory/unlistedSaleGuard':{verifyUnlistedSale:async()=>{unlistedChecks++;if(unlistedGuardFailure)throw Error('local EC evidence remains');return []; }},
@@ -194,6 +195,15 @@ reset();market='YAHOO';remaining=0;observation=observeAll();observation.remote.c
 reset();market='YAHOO';remaining=0;deferred=true;paymentState='WAITING';sourceCount=2;observation=observeAll();p=await module.exports.reviewPostSaleCore(background,'c','owner');Object.assign(plans.get('SALE_EC#c'),{state:'QUEUED',queuedAt:new Date().toISOString()});
 deferred=false;fullSale=true;paymentState='APPLIED';version='v2';mods['./yahooSettlementContinuationServer'].settledYahooContinuation=async(id,source,oldVersion,count)=>id==='c'&&source==='source'&&oldVersion==='v1'&&count===0;
 const rebased=await module.exports.executePostSaleCore(background,'c','owner',p.token,true);assert.equal(rebased.sourceVersion,'v2');assert.equal(rebased.quantityDeferred,false);assert.equal(rebased.state,'COMPLETE');
+// Aggregation permits only the proven payment source-version successor; peer changes still veto.
+for(const changedPeer of [false,true]){
+ reset();market='YAHOO';remaining=0;deferred=true;paymentState='WAITING';sourceCount=2;observation=observeAll();let peer='peer-v1';
+ const stockPort={...background,readStock:async(source,quantity)=>({quantity,fingerprint:peer,members:[{id:'source',version:source.updatedAt,quantity}]})};
+ const reviewed=await module.exports.reviewPostSaleCore(stockPort,'c','owner');Object.assign(plans.get('SALE_EC#c'),{state:'QUEUED',queuedAt:new Date().toISOString()});
+ deferred=false;fullSale=true;paymentState='APPLIED';version='v2';if(changedPeer)peer='peer-v2';
+ if(changedPeer)await assert.rejects(()=>module.exports.executePostSaleCore(stockPort,'c','owner',reviewed.token,true),/保管場所/);
+ else{const done=await module.exports.executePostSaleCore(stockPort,'c','owner',reviewed.token,true);assert.equal(done.sourceVersion,'v2');assert.equal(done.stockSnapshot.fingerprint,'peer-v1');assert.equal(done.state,'COMPLETE');}
+}
 // Explicitly unlisted direct sales complete locally, including older clients
 // that still invoke post-sale review. Every external review/operation is denied.
 const resetUnlisted=()=>{reset();deferred=false;paymentState=undefined;market='DIRECT';remaining=3;unlisted=true;unlistedMarker=true;unlistedGuardFailure=false;unlistedChecks=0;reviewFailure=true;};
@@ -279,6 +289,20 @@ baseVisible=true;
 }
 reset();remaining=3;market='BASE';p=await reviewPostSale('c','owner');beforeLease=()=>{version='changed-before-lease';};await assert.rejects(()=>executePostSale('c','owner',p.token,true),/Stale inventory/);assert.equal(calls.length,0);assert.equal(plans.get('SALE_EC#c').state,'REVIEW');
 reset();nullDeletion=true;remaining=3;market='BASE';p=await reviewPostSale('c','owner');await executePostSale('c','owner',p.token,true);assert(plans.get('SALE_EC#c').state!=='REVIEW');nullDeletion=false;
+
+// A source exhausted at one location must keep a shared EC listing open for another location.
+reset();market='YAHOO';remaining=0;fullSale=true;observation=observeAll();
+const group={quantity:4,fingerprint:'group-v1',members:[{id:'source',version:'v1',quantity:0}]};
+const grouped={...auto,readStock:async()=>group};
+p=await module.exports.reviewPostSaleCore(grouped,'c','owner');
+assert.equal(p.remaining,0);assert.equal(p.availableQuantity,4);assert.equal(p.rows.find(r=>r.channel==='BASE').operation,'STOCK');assert.equal(p.rows.find(r=>r.channel==='BASE').targetQuantity,4);assert.equal(p.rows.find(r=>r.channel==='MERCARI_SHOPS').targetQuantity,4);
+group.fingerprint='changed';await assert.rejects(()=>module.exports.executePostSaleCore(grouped,'c','owner',p.token,true),/保管場所/);assert.equal(calls.length,0);
+// Explicit recovery cannot be invoked by routine reads; it preserves old proof and checks exact identity.
+reset();market='YAHOO';remaining=0;fullSale=true;observation=observeAll();p=await module.exports.reviewPostSaleCore(auto,'c','owner');
+let old=plans.get('SALE_EC#c');old.state='ATTENTION';old.rows=old.rows.filter(r=>r.channel==='BASE');old.rows[0].state='VERIFY_REQUIRED';
+await assert.rejects(()=>module.exports.recoverBaseStopCore(auto,'c','owner','wrong','BASE-id'),/受付/);
+await assert.rejects(()=>module.exports.recoverBaseStopCore(auto,'c','owner',p.token,'other'),/受付/);
+const recovered=await module.exports.recoverBaseStopCore(auto,'c','owner',p.token,'BASE-id');assert.equal(recovered.rows[0].state,'READY');assert.notEqual(recovered.token,p.token);assert.equal(recovered.baseStopHistory[0].row.state,'VERIFY_REQUIRED');assert.equal(calls.length,0);
 const resultText='PASS: unknown BASE STOP exact official readback, active/error/identity rejection, binding guards and no resend; automatic Yahoo STOP fee HOLD including persisted/unknown plans; six seller/stock branches; absolute BASE stock; Yahoo relist authorization and old-page retention; unsold Yahoo untouched; desktop six-hour WAIT; exact payment successor rebase; background queue and stale/unknown outcome safety; unlisted full/partial local completion, no EC review/write, provenance rejection, linkage guard and preservation of existing EC plans.';
 fs.mkdirSync('artifacts/sale-shipping-link-20261031',{recursive:true});fs.writeFileSync('artifacts/sale-shipping-link-20261031/post-sale-safety.txt',resultText);console.log(resultText);
 })().catch(e=>{console.error(e);process.exitCode=1;});

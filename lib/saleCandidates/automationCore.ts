@@ -2,7 +2,7 @@ import type {SaleCandidate} from './model';
 import type {SoldOutRequest,SoldOutResult} from '../inventory/soldOutInput';
 import type {AutomaticDecision} from './automationPolicy';
 import type {PostSalePlan} from './postSaleModel';
-export type AutomationJob={id:string;candidateId:string;inventoryId?:string;bindingRecoveryVersion?:number;state:'SALE_AUTO_ACTIVE'|'SALE_AUTO_ATTENTION'|'SALE_AUTO_COMPLETE';phase:'IDENTIFY'|'WAITING'|'REVIEW'|'SALE'|'EC'|'COMPLETE';reason?:string;createdAt:string;updatedAt:string;receivedAt:string;nextAt?:number;saleAt?:string;completedAt?:string;attempts:number;baseStopChecks?:number;elapsedMs?:number;version:string};
+export type AutomationJob={id:string;candidateId:string;inventoryId?:string;bindingRecoveryVersion?:number;desktopRecoveryVersion?:number;state:'SALE_AUTO_ACTIVE'|'SALE_AUTO_ATTENTION'|'SALE_AUTO_COMPLETE';phase:'IDENTIFY'|'WAITING'|'REVIEW'|'SALE'|'EC'|'COMPLETE';reason?:string;createdAt:string;updatedAt:string;receivedAt:string;nextAt?:number;saleAt?:string;completedAt?:string;attempts:number;baseStopChecks?:number;elapsedMs?:number;version:string};
 export type AutomationPorts={
  now:()=>number;
  candidate:()=>Promise<SaleCandidate|undefined>;
@@ -48,7 +48,7 @@ export async function runAutomaticSale(job:AutomationJob,p:AutomationPorts):Prom
  job.saleAt??=c.completedAt??new Date(p.now()).toISOString();job.phase='EC';job.state='SALE_AUTO_ACTIVE';delete job.reason;await save();
  let plan=await p.review(c.id);
  if(plan.state==='EXECUTING'){job.nextAt=plan.executionLeaseUntil??plan.expiresAt;await save();return job;}
- if(plan.rows.some(r=>r.channel===plan.soldChannel&&!(plan.remaining>0&&(r.channel==='YAHOO'&&r.operation==='RELIST'||r.channel==='MERCARI_SHOPS'&&r.operation==='STOCK'))&&!((saleResult.quantityDeferred||c.yahooPaymentState==='WAITING')&&r.operation==='MANUAL')))return attention('SOLD_CHANNEL_PROTECTED');
+ if(plan.rows.some(r=>r.channel===plan.soldChannel&&!((plan.availableQuantity??plan.remaining)>0&&(r.channel==='YAHOO'&&r.operation==='RELIST'||r.channel==='MERCARI_SHOPS'&&r.operation==='STOCK'))&&!((saleResult.quantityDeferred||c.yahooPaymentState==='WAITING')&&r.operation==='MANUAL')))return attention('SOLD_CHANNEL_PROTECTED');
  if(plan.state==='REVIEW'&&(plan.rows.every(r=>r.state==='DONE')||plan.rows.some(r=>r.state==='READY')))plan=await p.execute(plan);
  if(c.result.quantityDeferred||c.yahooPaymentState==='WAITING'){job.phase='WAITING';job.reason='WAITING_PAYMENT';job.nextAt=p.now()+300000;await save();return job;}
  // Bounded server recovery re-reads the durable unknown BASE STOP. The planner

@@ -23,14 +23,14 @@ export function PostSaleConfirmation({automatic=false,plan,onConfirm,onReview,on
   <ol className="workflow-steps" aria-label="売却の手順"><li>1 商品を選ぶ</li><li>2 売却を確認</li><li aria-current="step">3 出品を整える</li></ol>
   <header className="ps-heading"><div><p className="ps-eyebrow">✓ 売却登録済み</p><h2>出品情報を整える</h2></div></header>
   {queued&&<div role="status" className="ps-preserve"><strong>受け付けました。画面を閉じて大丈夫です。</strong><br/>出品停止・数量変更は裏側で続けます。結果は売却管理の「処理済み」から確認できます。</div>}
-  <div className="ps-summary"><div><strong>{plan.title||'売却した商品'}</strong><p className="ps-muted">{plan.productId?`eコンビニ #${plan.productId} · 連携確認済み`:'販売先の紐付けを確認してください'}</p></div><div className="ps-stock"><small>{plan.quantityDeferred?'入金後に残る在庫':'残り在庫'}</small><b>{plan.remaining}<small> 点</small></b></div></div>
+  <div className="ps-summary"><div><strong>{plan.title||'売却した商品'}</strong><p className="ps-muted">{plan.productId?`eコンビニ #${plan.productId} · 連携確認済み`:'販売先の紐付けを確認してください'}</p></div><div className="ps-stock"><small>{plan.stockSnapshot?'全保管場所の販売可能在庫':plan.quantityDeferred?'入金後に残る在庫':'残り在庫'}</small><b>{plan.availableQuantity??plan.remaining}<small> 点</small></b></div></div>
   {plan.quantityDeferred&&<p className="ps-preserve">入金待ちのため、BELLOの在庫数量は変更していません。他ECは入金待ちの数量を除いて調整できます。</p>}
   {plan.soldChannel&&<p className="ps-preserve">売れた<strong>{EC_CHANNEL_LABEL[plan.soldChannel]}</strong>の商品ページは保持します。</p>}
   <div className="ps-channels">{plan.rows.map(r=>{
    const manual=r.operation==='MANUAL',done=r.state==='DONE',problem=r.state==='BLOCKED'||r.state==='VERIFY_REQUIRED';
    return <article key={r.channel} className={`ps-channel ${manual?'ps-manual':done?'ps-done':''}`}><div className="ps-channel-head"><h3>{EC_CHANNEL_LABEL[r.channel]}</h3><span className={`ps-status ${done&&r.operation==='STOP'?'ps-stopped':done?'ps-active':r.currentState==='出品中'?'ps-active':'ps-neutral'}`}>{done?r.operation==='STOP'?'停止中':r.operation==='RELIST'?'出品中':'数量更新済み':r.currentState||'状態確認'}</span></div>
     <p className="ps-id">出品ID {r.newListingId||r.externalId||'未確認'}</p>
-    <p className="ps-operation">{r.operation==='STOP'?'出品を停止':r.operation==='RELIST'?'売却済みIDを解除 → 残り在庫を新規出品':manual?'数量の変更は手動':'BASEの数量を変更'}</p>
+    <p className="ps-operation">{r.operation==='STOP'?'出品を停止':r.operation==='RELIST'?'売却済みIDを解除 → 残り在庫を新規出品':manual?'数量の変更は手動':EC_CHANNEL_LABEL[r.channel]+'の数量を変更'}</p>
     {(r.operation==='STOCK'||r.operation==='RELIST')&&<div className="ps-quantity"><span>{r.beforeQuantity??'現在'}</span><span className="ps-muted">→</span><strong>{r.targetQuantity??'確認中'}</strong><span>個</span></div>}
     {r.adjustment&&r.adjustment.title!==r.adjustment.beforeTitle&&<p className="ps-muted">変更後の商品名：{r.adjustment.title}</p>}
     <p className={`ps-message ${problem?'ps-attention':''}`} role={problem&&!manual?'alert':undefined}>{r.message}</p>

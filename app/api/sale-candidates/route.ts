@@ -8,7 +8,7 @@ import {getInventoryDetail} from '@/lib/inventory/queries';
 import {bodyLimited,NO_STORE} from '@/lib/invoicing/gateway';
 import {japanToday} from '@/lib/inventory/soldOutInput';
 import {importBaseOrders} from '@/lib/saleCandidates/baseImport';
-import {reviewPostSale,PostSaleError} from '@/lib/saleCandidates/postSale';
+import {reviewPostSale,recoverBaseStop,PostSaleError} from '@/lib/saleCandidates/postSale';
 import {enqueuePostSale,readPostSaleStatus,postSaleJobStatus} from '@/lib/saleCandidates/postSaleQueue';
 import {readManualSync,refreshManualSync,linkExternalProduct,productFingerprint,ManualSyncError} from '@/lib/listing/econveni/manualSync';
 import {inventoryThumbnails} from '@/lib/mobile/inventoryThumbnails';
@@ -52,6 +52,7 @@ export async function POST(request:Request){
   }
   if(!/^[a-f0-9]{64}$/.test(b.id))return reply({error:'対象の候補を選び直してください。'},422);
   if(b.action==='delete'){await store.remove(b.id,session.owner);return reply({ok:true});}
+  if(b.action==='ec-recover-base')return reply({ok:true,plan:await recoverBaseStop(b.id,session.owner,String(b.token??''),String(b.externalId??''))});
   if(b.action==='ec-review')return reply({ok:true,plan:await reviewPostSale(b.id,session.owner,b.packSizes)});
   if(b.action==='ec-status')return reply({ok:true,plan:await readPostSaleStatus(b.id)});
   if(b.action==='ec-confirm')return reply({ok:true,plan:await enqueuePostSale(b.id,session.owner,b.token,b.confirmed===true,b.terms===true)},202);

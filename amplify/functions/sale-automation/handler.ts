@@ -1,3 +1,4 @@
+import {readSaleStock} from '@/lib/saleCandidates/saleStockServer';
 import {randomUUID} from 'node:crypto';
 import {GetCommand,PutCommand,QueryCommand,UpdateCommand,type QueryCommandInput} from '@aws-sdk/lib-dynamodb';
 import {S3Client} from '@aws-sdk/client-s3';
@@ -28,7 +29,7 @@ import {processMarkdownQueue} from '../../../lib/listing/markdownQueue';
 import {runCatalogMaintenance} from './maintenance';
 import {ensureAutomaticSaleBinding} from '../../../lib/saleCandidates/saleBinding';
 import {claimAutomationStock,releaseAutomationStock,automationStockGuard} from '../../../lib/saleCandidates/automationStockLock';
-import {resolveMercariSale,verifyMercariSale,postSaleMercari,postSaleMercariComplete,holdRecordedMercariIdentification} from '../../../lib/saleCandidates/desktopJobs';
+import {resolveMercariSale,verifyMercariSale,postSaleMercari,postSaleMercariComplete,pendingDesktopStockRecovery,holdRecordedMercariIdentification} from '../../../lib/saleCandidates/desktopJobs';
 import {createRecordedMercariSaleGuard,MERCARI_RECORDED_SALE_REASON} from '../../../lib/saleCandidates/recordedMercariSale';
 import {completeYahooSaleFacts} from '../../../lib/saleCandidates/yahooSaleFactsServer';
 import {reportSaleAutomationFailure} from '../../../lib/saleCandidates/errorReporting';
@@ -38,7 +39,7 @@ import {createRecordedChannelSaleGuard,CHANNEL_RECORDED_SALE_REASON} from '../..
 const required=(name:string)=>{const v=process.env[name];if(!v)throw Error('SALE_CONFIGURATION_MISSING');return v;};
 const table=()=>required('SALE_CANDIDATES_TABLE');
 const actor='BELLO_SALE_AUTOMATION';
-const ec:PostSalePorts={automatic:true,mercariRemovalEnabledAt:process.env.MERCARI_SALE_REMOVAL_ENABLED_AT,automaticMercariRemoval,automaticYahooStop,releaseStock:(id,candidate)=>releaseAutomationStock(db,table(),id,candidate),desktopMercari:postSaleMercari,desktopMercariComplete:postSaleMercariComplete,catalog:id=>getEcListingCatalogCore('ADMIN',id),reviewStop:stopListing,executeStop:(r,a)=>stopListing(r.inventoryId,r.channel,a,r.token)};
+const ec:PostSalePorts={readStock:readSaleStock,automatic:true,mercariRemovalEnabledAt:process.env.MERCARI_SALE_REMOVAL_ENABLED_AT,automaticMercariRemoval,automaticYahooStop,releaseStock:(id,candidate)=>releaseAutomationStock(db,table(),id,candidate),desktopMercari:postSaleMercari,desktopMercariComplete:postSaleMercariComplete,catalog:id=>getEcListingCatalogCore('ADMIN',id),reviewStop:stopListing,executeStop:(r,a)=>stopListing(r.inventoryId,r.channel,a,r.token)};
 const confirmedEc:PostSalePorts={...ec,automatic:false,background:true};
 const machineErrors=new Set(['MERCARI_ORDER_ALREADY_RECORDED','MERCARI_RECORDED_SALE_CHECK_UNAVAILABLE','CHANNEL_ORDER_ALREADY_RECORDED','CHANNEL_RECORDED_SALE_CHECK_UNAVAILABLE','BASE_ORDER_VERIFY_FAILED','BASE_ORDER_CHANGED','YAHOO_SALE_AUTH_REQUIRED','YAHOO_SALE_ACCESS_DENIED','YAHOO_SALE_RATE_LIMITED','YAHOO_SALE_FORM_CHANGED','YAHOO_SALE_READ_UNAVAILABLE','SALE_RESULT_UNCONFIRMED','SALE_SKU_FAILED','SALE_CONFIGURATION_MISSING','AUTH_REQUIRED','ADDITIONAL_AUTH','SESSION_EXPIRED','RATE_LIMITED','VERIFY_REQUIRED','STATE_UNAVAILABLE','WAIT_INTERVAL','BUSY_OR_STOPPED']);
 const safeCode=(e:unknown)=>{const error=e as {code?:string;name?:string;message?:string};if(error?.message&&machineErrors.has(error.message))return error.message;const v=error?.code||error?.name;return v&&/^[A-Za-z0-9_]{1,64}$/.test(v)?v:'UNCONFIRMED';};
@@ -128,6 +129,7 @@ export async function handler(event?:{mode?:string}){
     else {
      const c=await store.get(row.candidateId);
      if(c?.state==='DONE'&&c.completedAt&&(row.phase==='REVIEW'&&!row.saleAt||row.retryRequested))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0} as AutomationJob);
+     else if(c?.state==='DONE'&&row.phase==='EC'&&row.reason==='PostSaleError'&&!row.desktopRecoveryVersion&&await pendingDesktopStockRecovery(c))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,desktopRecoveryVersion:1} as AutomationJob);
      else if(c&&canReclassifyRecordedSale(c,row as AutomationJob,config.enabledAt)){
       // Only schedule the existing guard's metadata hold; no ID repair or sale retry.
       try{if(await recordedChannelSale(c))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,bindingRecoveryVersion:1} as AutomationJob);}

@@ -113,3 +113,8 @@ test('already split unpaid Yahoo waits without relisting and without replaying s
  f.plan.soldChannel='YAHOO';f.plan.remaining=3;f.plan.rows=[{channel:'BASE',operation:'STOCK',state:'READY'},{channel:'YAHOO',operation:'MANUAL',state:'BLOCKED'}];
  await runAutomaticSale(f.job,f.p);assert.equal(f.counts().saleWrites,0);assert.equal(f.job.reason,'WAITING_PAYMENT');assert.equal(f.job.state,'SALE_AUTO_ACTIVE');
 });
+
+test('another location keeps sold-channel stock continuation authorized when source location is exhausted',async()=>{
+ const f=flow();f.setCandidate({...c,state:'DONE',result:{sourceId:id,soldId:id,remainingQuantity:0,soldQuantity:2,updatedAt:now}});f.plan.soldChannel='MERCARI_SHOPS';f.plan.remaining=0;f.plan.availableQuantity=3;f.plan.rows=[{channel:'MERCARI_SHOPS',operation:'STOCK',state:'READY'}];
+ await runAutomaticSale(f.job,f.p);assert.equal(f.counts().saleWrites,0);assert.equal(f.counts().stopWrites,1);
+});

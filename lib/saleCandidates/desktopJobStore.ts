@@ -57,10 +57,15 @@ export function createDesktopJobStore(db:Db,table:string,now=()=>Date.now()) {
    {Put:{TableName:table,Item:next,ConditionExpression:'#v=:v',ExpressionAttributeNames:{'#v':'version'},ExpressionAttributeValues:{':v':old.version}}}
   ]}));return next;
  };
+ const retryAvailability=async(id:string,actor:string,guard:{table:string;id:string;version:string},checks:Writes=[],request?:DesktopRequest)=>{
+  const old=await get(id);if(!old||old.purpose!=='STOCK'||old.writeStartedAt||!['WAITING','ATTENTION'].includes(old.state)||old.inventoryId!==guard.id||(!request&&old.inventoryVersion!==guard.version)||(request&&(request.inventoryId!==guard.id||request.inventoryVersion!==guard.version||!desktopCausalSnapshotMatches(old,{...request,stockSnapshot:old.stockSnapshot}))))throw Error('DESKTOP_RETRY_FORBIDDEN');
+  const at=new Date(now()).toISOString();const next:DesktopJob={...old,...request, snapshot:request?desktopSnapshot(request):old.snapshot,createdAt:at,updatedAt:at,nextAt:now()+6*3600000,attempts:1,state:'WAITING',version:randomUUID(),reason:undefined,lastIssue:undefined,actor:undefined,lease:undefined,leaseUntil:undefined,availabilityRetries:[...(old.availabilityRetries??[]),{snapshot:old.snapshot,inventoryVersion:old.inventoryVersion,targetQuantity:old.targetQuantity,createdAt:old.createdAt,attempts:old.attempts,nextAt:old.nextAt,reason:old.reason,actor,at}]};
+  await db.send(new TransactWriteCommand({TransactItems:[{ConditionCheck:{TableName:guard.table,Key:{id:guard.id},ConditionExpression:'updatedAt=:v',ExpressionAttributeValues:{':v':guard.version}}},{Put:{TableName:table,Item:next,ConditionExpression:'#v=:v AND attribute_not_exists(writeStartedAt)',ExpressionAttributeNames:{'#v':'version'},ExpressionAttributeValues:{':v':old.version}}},...checks]}));return next;
+ };
  const recordIssue=async(id:string,actor:string,lease:string,code:unknown)=>{const old=await get(id);if(!old)throw Error('DESKTOP_NOT_FOUND');return cas(old,recordDesktopIssue(old,actor,lease,code,now()));};
  const holdRecordedSale=async(id:string)=>{
   const old=await get(id);if(!old||old.purpose!=='IDENTIFY_SALE'||old.state==='COMPLETE'||old.state==='WRITE_STARTED'||old.writeStartedAt||old.reason==='MERCARI_ORDER_ALREADY_RECORDED')return old;
   return cas(old,{...old,state:'ATTENTION',reason:'MERCARI_ORDER_ALREADY_RECORDED',version:randomUUID(),updatedAt:new Date(now()).toISOString()});
  };
- return {get,ensure,claim,startWrite,finish,list,rebase,recordIssue,holdRecordedSale,age:(job:DesktopJob)=>cas(job,ageDesktopJob(job,now())),id:desktopJobId};
+ return {get,ensure,claim,startWrite,finish,list,rebase,retryAvailability,recordIssue,holdRecordedSale,age:(job:DesktopJob)=>cas(job,ageDesktopJob(job,now())),id:desktopJobId};
 }

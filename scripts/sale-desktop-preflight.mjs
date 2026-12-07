@@ -26,7 +26,7 @@ try{
     throw Error('PREFLIGHT_PAGE_BUDGET');
   }
   const [jobs,automaticJobs]=await Promise.all([
-    scan({TableName:'BelloEconveniWorkflow',FilterExpression:'begins_with(pk,:p)',ExpressionAttributeValues:{':p':'SALE_DESKTOP#'},fields:'id,candidateId,purpose,state,createdAt,updatedAt,nextAt,attempts,leaseUntil,writeStartedAt,lastIssue,reason,inventoryId,targetQuantity,orderId,orderLineId'}),
+    scan({TableName:'BelloEconveniWorkflow',FilterExpression:'begins_with(pk,:p)',ExpressionAttributeValues:{':p':'SALE_DESKTOP#'},fields:'id,candidateId,purpose,state,createdAt,updatedAt,nextAt,attempts,leaseUntil,writeStartedAt,lastIssue,reason,inventoryId,targetQuantity,stockSnapshot,orderId,orderLineId'}),
     scan({TableName:table,FilterExpression:'begins_with(id,:p) AND #s=:s AND (#r=:missing OR #r=:changed)',ExpressionAttributeValues:{':p':'AUTO:',':s':'SALE_AUTO_ATTENTION',':missing':'NOT_UNIQUE',':changed':'SALE_BINDING_LISTING_CHANGED'},fields:'id,candidateId,state,reason,saleAt,bindingRecoveryVersion,updatedAt',ExpressionAttributeNames:{'#s':'state','#r':'reason'}}),
   ]);
   const ids=[...new Set([...jobs,...automaticJobs].map(j=>j.candidateId))];

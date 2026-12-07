@@ -157,10 +157,11 @@ function memoryDb(){
  const rows=new Map<string,Record<string,unknown>>();const copy=<T>(v:T):T=>v===undefined?v:structuredClone(v);const key=(table:string|undefined,k:Record<string,unknown>|undefined)=>{if(!table||!k)throw Error('INVALID_TEST_KEY');return table+':'+String(k.pk??k.id);};
  type Conditional={TableName?:string;Key?:Record<string,unknown>;Item?:Record<string,unknown>;ConditionExpression?:string;ExpressionAttributeValues?:Record<string,unknown>};
  const valid=(w:Conditional)=>{const v=rows.get(key(w.TableName,w.Key??w.Item)),c=w.ConditionExpression??'',x=w.ExpressionAttributeValues??{};
-  const supported=['attribute_not_exists(pk)','attribute_not_exists(pk) OR #s=:released','#v=:v','updatedAt=:v','#s=:p AND updatedAt=:v','attribute_not_exists(pk) OR jobId=:id','attribute_exists(id) AND candidateId=:candidate AND #s=:active AND #v=:previous','attribute_exists(id) AND candidateId=:candidate AND #s=:active AND #v=:previous AND #t=:token','attribute_exists(id) AND candidateId=:candidate AND #s=:active AND attribute_not_exists(#v) AND #t=:token','#t=:t AND #s=:active AND #v=:v','#t=:t AND #s=:active AND attribute_not_exists(#v)'];
+  const supported=['attribute_not_exists(pk)','attribute_not_exists(pk) OR #s=:released','#v=:v','#v=:v AND attribute_not_exists(writeStartedAt)','updatedAt=:v','#s=:p AND updatedAt=:v','attribute_not_exists(pk) OR jobId=:id','attribute_exists(id) AND candidateId=:candidate AND #s=:active AND #v=:previous','attribute_exists(id) AND candidateId=:candidate AND #s=:active AND #v=:previous AND #t=:token','attribute_exists(id) AND candidateId=:candidate AND #s=:active AND attribute_not_exists(#v) AND #t=:token','#t=:t AND #s=:active AND #v=:v','#t=:t AND #s=:active AND attribute_not_exists(#v)'];
   if(!supported.includes(c))throw Error('UNSUPPORTED_TEST_CONDITION_'+c);
   if(c==='attribute_not_exists(pk)'&&v)throw Error('ConditionalCheckFailedException');
   if(c==='attribute_not_exists(pk) OR #s=:released'&&v&&v.state!==x[':released'])throw Error('ConditionalCheckFailedException');
+  if(c==='#v=:v AND attribute_not_exists(writeStartedAt)'&&(v?.version!==x[':v']||v?.writeStartedAt))throw Error('ConditionalCheckFailedException');
   if(c==='#v=:v'&&v?.version!==x[':v'])throw Error('ConditionalCheckFailedException');
   if(c==='updatedAt=:v'&&v?.updatedAt!==x[':v'])throw Error('ConditionalCheckFailedException');
   if(c==='#s=:p AND updatedAt=:v'&&(v?.state!==x[':p']||v?.updatedAt!==x[':v']))throw Error('ConditionalCheckFailedException');
@@ -308,4 +309,14 @@ test('durable Mercari identification wakes the processor and continues through s
  await runAutomaticSale(awakened,p);await runAutomaticSale(awakened,p);
  assert.equal(awakened.state,'SALE_AUTO_COMPLETE');assert.deepEqual({saleWrites,ecWrites,prepared},{saleWrites:1,ecWrites:1,prepared:1});
  assert.equal([...db.rows.keys()].filter(k=>k.startsWith('jobs:SALE_DESKTOP#')).length,1);
+});
+
+test('explicit availability retry preserves ID and history, rejects started writes and stale inventory',async()=>{
+ let clock=now;const db=memoryDb(),store=createDesktopJobStore(db,'jobs',()=>clock),{job}=await store.ensure(request);
+ db.rows.set('inventory:inventory-1',{updatedAt:'v1'});clock=now+25*3600000;
+ const renewed=await store.retryAvailability(job.id,'admin',{table:'inventory',id:'inventory-1',version:'v1'});
+ assert.equal(renewed.id,job.id);assert.equal(renewed.state,'WAITING');assert.equal(renewed.attempts,1);assert.equal(renewed.availabilityRetries?.[0].createdAt,job.createdAt);
+ db.rows.set('inventory:inventory-1',{updatedAt:'changed'});await assert.rejects(()=>store.retryAvailability(job.id,'admin',{table:'inventory',id:'inventory-1',version:'v1'}));
+ db.rows.set('inventory:inventory-1',{updatedAt:'v1'});const claimed=await store.claim(job.id,'admin');await store.startWrite(job.id,'admin',claimed.lease!,proof(claimed,clock),{table:'inventory',id:'inventory-1',version:'v1'});
+ await assert.rejects(()=>store.retryAvailability(job.id,'admin',{table:'inventory',id:'inventory-1',version:'v1'}),/RETRY_FORBIDDEN/);
 });

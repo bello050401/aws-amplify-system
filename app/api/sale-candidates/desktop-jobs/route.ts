@@ -1,3 +1,4 @@
+import {readSaleStock} from '@/lib/saleCandidates/saleStockServer';
 import {NextResponse} from 'next/server';
 import {desktopExpectedBoundary} from '@/lib/saleCandidates/desktopBoundary';
 import type {TransactWriteCommandInput} from '@aws-sdk/lib-dynamodb';
@@ -63,9 +64,15 @@ async function currentIdentity(job:DesktopJob,allowOldReadback:boolean,actor:str
  if(!candidate||candidate.orderId!==job.orderId||(candidate.orderLineId??'')!==job.orderLineId||!item||item.deletedAt||item.isDeleted)throw Error('DESKTOP_IDENTITY_CHANGED');
  if(job.purpose==='VERIFY_SALE'){
   if(candidate.channel!=='MERCARI'||candidate.state!=='PENDING'||candidate.externalListingId!==job.externalId)throw Error('DESKTOP_ORDER_CHANGED');
- }else if(candidate.state!=='DONE'||candidate.result?.sourceId!==job.inventoryId||candidate.result.remainingQuantity!==job.targetQuantity)throw Error('DESKTOP_ORDER_CHANGED');
+ }else {
+  if(candidate.state!=='DONE'||candidate.result?.sourceId!==job.inventoryId)throw Error('DESKTOP_ORDER_CHANGED');
+  if(job.stockSnapshot){const stock=await readSaleStock(item,candidate.result.remainingQuantity,job.stockSnapshot);if(stock.fingerprint!==job.stockSnapshot.fingerprint||stock.quantity!==job.targetQuantity)throw Error('DESKTOP_ORDER_CHANGED');}
+  else if(candidate.result.remainingQuantity!==job.targetQuantity)throw Error('DESKTOP_ORDER_CHANGED');
+ }
  if(!allowOldReadback&&(item.updatedAt!==job.inventoryVersion||JSON.stringify(await desktopImageKeys(item))!==JSON.stringify(job.imageKeys)))throw Error('DESKTOP_STALE_INVENTORY');
  const checks=allowOldReadback?[]:await bindingChecks(job.inventoryId,job.externalId,actor);
+ if(!allowOldReadback)checks.push(...(job.stockSnapshot?.guards??job.stockSnapshot?.members??[]).filter(m=>m.id!==job.inventoryId).map(m=>inventoryCheck(m.id,m.version)));
+
  return {item,candidate,checks};
 }
 export async function POST(request:Request){
@@ -84,6 +91,12 @@ export async function POST(request:Request){
   const assertNoRecordedSale=async(c:SaleCandidate)=>{
    if(await recordedSale(c)){await holdRecordedMercariIdentification(c);throw Error('DESKTOP_ORDER_ALREADY_RECORDED');}
   };
+  if(b.action==='retry-availability'){
+   if(b.confirmed!==true)throw Error('DESKTOP_RETRY_FORBIDDEN');
+   job=await refreshDesktopJobAfterYahooPayment(job);
+   const {item,checks}=await currentIdentity(job,false,session.owner);
+   return reply({job:await present(await desktopJobs.retryAvailability(job.id,session.owner,{table:inventoryTable('Inventory'),id:job.inventoryId,version:String(item.updatedAt)},checks),session.owner)});
+  }
   if(b.action==='claim'){
    job=await refreshDesktopJobAfterYahooPayment(job);
    if(job.purpose==='IDENTIFY_SALE'){

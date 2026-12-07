@@ -7,6 +7,7 @@ const LEASE_MS = 15 * 60 * 1000;
 export type DesktopRequest = {
  purpose:'IDENTIFY_SALE'|'VERIFY_SALE'|'STOCK';candidateId:string;inventoryId:string;inventoryVersion:string;
  externalId:string;title:string;imageKeys:string[];orderId:string;orderLineId:string;
+ stockSnapshot?:import('./saleStock').SaleStockSnapshot;
  targetQuantity?:number;orderUrl?:string;shopId?:string;soldQuantity?:number;unitPrice?:number;
  /** Server-created stock identity proof. Absent on legacy receipts. */
  inventoryFingerprint?:string;
@@ -21,11 +22,12 @@ export type DesktopJob = DesktopRequest & {
  pk:string;id:string;snapshot:string;version:string;state:'WAITING'|'CLAIMED'|'WRITE_STARTED'|'COMPLETE'|'ATTENTION';
  createdAt:string;updatedAt:string;nextAt:number;attempts:number;actor?:string;lease?:string;leaseUntil?:number;
  writeStartedAt?:string;completedAt?:string;reason?:string;evidence?:DesktopEvidence;preWriteEvidence?:DesktopEvidence;
+ availabilityRetries?:{snapshot?:string;inventoryVersion?:string;targetQuantity?:number;createdAt:string;attempts:number;nextAt:number;reason?:string;actor:string;at:string}[];
  lastIssue?:{code:DesktopIssueCode;actor:string;at:string};
 };
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 export const desktopJobId=(r:Pick<DesktopRequest,'purpose'|'candidateId'|'externalId'>)=>hash(['BELLO_DESKTOP_V1',r.purpose,r.candidateId,r.externalId]);
-export const desktopSnapshot=(r:DesktopRequest)=>hash([r.purpose,r.candidateId,r.inventoryId,r.inventoryVersion,r.externalId,r.title,r.imageKeys,r.orderId,r.orderLineId,r.targetQuantity??null,r.orderUrl??null,r.shopId??null,r.soldQuantity??null,r.unitPrice??null,...(r.inventoryFingerprint?[r.inventoryFingerprint]:[])]);
+export const desktopSnapshot=(r:DesktopRequest)=>hash([r.purpose,r.candidateId,r.inventoryId,r.inventoryVersion,r.externalId,r.title,r.imageKeys,r.orderId,r.orderLineId,r.targetQuantity??null,r.orderUrl??null,r.shopId??null,r.soldQuantity??null,r.unitPrice??null,...(r.inventoryFingerprint?[r.inventoryFingerprint]:[]),...(r.stockSnapshot?[r.stockSnapshot.fingerprint]:[])]);
 export const comparableDesktopTitle=(s:string)=>titleWithoutNotes(s.normalize('NFKC')).replace(/\s+/g,' ').trim();
 /** Called only together with the immutable Yahoo settlement proof. IDs/photos/quantity stay exact. */
 export const desktopCausalSnapshotMatches=(old:DesktopJob,request:DesktopRequest)=>!!comparableDesktopTitle(old.title)&&comparableDesktopTitle(old.title)===comparableDesktopTitle(request.title)&&desktopSnapshot({...request,inventoryVersion:old.inventoryVersion,title:old.title,inventoryFingerprint:old.inventoryFingerprint})===old.snapshot;
@@ -109,5 +111,5 @@ export function desktopSaveFailureIssue(error:unknown):DesktopIssueCode|null {
 }
 export function expectedDesktopBoundaryError(error:unknown):boolean {
  const e=error as {name?:string;message?:string};
- return ['ConditionalCheckFailedException','TransactionCanceledException'].includes(e?.name??'')||/^DESKTOP_(?:INPUT_REQUIRED|ID_INVALID|CURSOR_INVALID|NOT_FOUND|NOT_CLAIMABLE|BUSY|LEASE_CHANGED|RECONCILE_ONLY|EVIDENCE_MISMATCH|RECEIPT_CHANGED|READBACK_REQUIRED|STALE_INVENTORY|IDENTITY_CHANGED|ORDER_CHANGED|ORDER_ALREADY_COMPLETED|TITLE_MISMATCH|IMAGE_CHANGED|BINDING_CHANGED|BINDING_REQUIRED|IDENTIFICATION_CHANGED|ISSUE_INVALID|REBASE_FORBIDDEN)$/.test(e?.message??'');
+ return ['ConditionalCheckFailedException','TransactionCanceledException'].includes(e?.name??'')||/^DESKTOP_(?:INPUT_REQUIRED|ID_INVALID|CURSOR_INVALID|NOT_FOUND|NOT_CLAIMABLE|BUSY|LEASE_CHANGED|RECONCILE_ONLY|EVIDENCE_MISMATCH|RECEIPT_CHANGED|READBACK_REQUIRED|STALE_INVENTORY|IDENTITY_CHANGED|ORDER_CHANGED|ORDER_ALREADY_COMPLETED|TITLE_MISMATCH|IMAGE_CHANGED|BINDING_CHANGED|BINDING_REQUIRED|IDENTIFICATION_CHANGED|ISSUE_INVALID|REBASE_FORBIDDEN|RETRY_FORBIDDEN)$/.test(e?.message??'');
 }
