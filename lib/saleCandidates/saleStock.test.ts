@@ -40,3 +40,13 @@ test('a mixed non-selling status vetoes sale classification',()=>{
   assert.equal(aggregateSaleStock(row('source'),1,[child],categories).quantity,1,name);
  }
 });
+
+test('unavailable source remainder is held instead of becoming a false zero-stock STOP',()=>{
+ for(const name of ['発送済み','発送完了','保留','破棄','無償提供']){
+  const cats=[...masters,{id:'hold',name}];assert.throws(()=>aggregateSaleStock(row('source',2,{categoryIds:['sale','hold']}),2,[],cats),/0に読み替えず/);
+ }
+ for(const patch of [{outboundBatchId:'batch'},{saleEndDate:'today'},{categoryIds:[]}])assert.throws(()=>aggregateSaleStock(row('source',2,patch),2,[],masters),/0に読み替えず/);
+ const paid=[...masters,{id:'unpaid',name:'入金待ち'}],reserved=row('source',5,{categoryIds:['unpaid'],customFields:{__belloYahooPayment:{state:'WAITING',quantityDeferred:true}}});
+ const snapshot=aggregateSaleStock(reserved,3,[],paid);assert.equal(snapshot.quantity,3);assert.equal(snapshot.members.find(m=>m.id==='source')?.quantity,3);
+ assert.equal(aggregateSaleStock(row('source',2,{categoryIds:['sold'],saleEndDate:'confirmed-sale'}),0,[],masters).quantity,0);
+});

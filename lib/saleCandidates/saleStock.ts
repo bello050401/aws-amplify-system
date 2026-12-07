@@ -15,6 +15,11 @@ export function aggregateSaleStock(source:Row,remaining:number,rows:readonly Row
  const root=stockFamilyRoot(source,byId),ownBindings=bindings[String(source.id)]??[];
  const saleIds=new Set(masters.filter(m=>['販売中','出品中','出品待ち'].includes(m.name)).map(m=>m.id));
  const excludedIds=new Set(masters.filter(m=>/^(?:売り切れ|売却済み|発送済み|発送完了|出荷済み|出荷完了|破棄|廃棄|無償提供|寄付|保留|取り置き|売約済み|予約|入金待ち|未入金|業販(?:専用)?|出庫中|出庫予定|移動中|到着確認待ち|販売不可|補修待ち|撮影待ち)(?:$|[\s（(【])/.test(m.name)).map(m=>m.id));
+ const sourceCustom=parseCustomFields(source.customFields),sourcePayment=sourceCustom?.__belloYahooPayment as {state?:string;quantityDeferred?:boolean}|undefined;
+ const deferred=sourcePayment?.state==='WAITING'&&sourcePayment.quantityDeferred===true,sourceCats=inventoryCategoryIds(source);
+ const sourceBlocked=masters.some(m=>sourceCats.includes(m.id)&&excludedIds.has(m.id)&&!(deferred&&['入金待ち','未入金'].includes(m.name)));
+ // A positive recorded remainder becoming unavailable is a conflict, never evidence of zero stock.
+ if(remaining>0&&(sourceBlocked||sourceCustom?.__belloWholesaleOnly||source.isDeleted||source.deletedAt||source.saleEndDate||source.listingPartition==='MERGED'||source.outboundBatchId||source.outboundArrivalBatchId||!sourceCats.some(id=>saleIds.has(id))&&!deferred))throw Error('売却後に元在庫の販売可能な状態が変更されています。数量を0に読み替えず、最新の在庫と売却を確認してください。');
  const members=[{id:String(source.id),version:String(source.updatedAt),quantity:remaining}];
  for(const [id,row] of byId){
   if(id===source.id)continue;
