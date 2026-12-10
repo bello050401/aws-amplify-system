@@ -140,7 +140,15 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
  for(const channel of channels){
   const prior=old?.rows.find(r=>r.channel===channel);
   if(prior?.state==='DONE'){rows.push(prior);continue;}
-  if(ports.automatic&&channel==='YAHOO'&&prior?.operation==='STOP'&&prior.state==='VERIFY_REQUIRED'){rows.push({...prior,message:yahooFeeHold});continue;}
+  if(ports.automatic&&channel==='YAHOO'&&prior?.operation==='STOP'&&(prior.state==='VERIFY_REQUIRED'||prior.state==='BLOCKED'&&prior.dispatchState==='MAY_HAVE_SENT')){
+   // Preserve the original target and version: a possibly sent stop may only be observed, never recreated as READY.
+   const held={...prior,state:'VERIFY_REQUIRED' as const,message:yahooFeeHold};
+   if(old?.candidateId!==candidateId||old.sourceId!==source.id||old.sourceVersion!==source.updatedAt||!old.productId||old.productId!==remote?.productId)throw new PostSaleError('前回のヤフオク停止受付と商品・紐付けの版が一致しません。再送せず確認してください。');
+   if(prior.automaticYahooNoFee&&ports.automaticYahooStop){
+    try{const result=await ports.automaticYahooStop({candidateId,inventoryId:old.sourceId,inventoryVersion:old.sourceVersion,externalId:prior.externalId,reconcileOnly:true});rows.push({...held,state:result.status==='DONE'?'DONE':'VERIFY_REQUIRED',message:result.message});}catch{rows.push(held);}
+   }else rows.push(held);
+   continue;
+  }
   // The requested remainder policy deliberately keeps an unsold Yahoo page running.
   if(ports.automatic&&channel==='YAHOO'&&channel!==soldChannel&&available>0)continue;
   if(ports.automatic&&channel==='MERCARI_SHOPS'){
@@ -205,7 +213,7 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
    const review=prepared??await ports.reviewStop(source.id,channel,actor);
    rows.push({channel,externalId:linked.externalId,operation:'STOP',state:review.status==='READY'?'READY':review.status==='DONE'?'DONE':'BLOCKED',message:review.message,review,currentState:review.status==='DONE'?'停止中':fresh?.state==='ACTIVE'?'出品中':'状態確認'});
   }else if(channel==='BASE'){
-   if(ports.automatic&&/セット|一山|ペア|pair|bundle|set\b/i.test(observed.remote?.title??'')){
+   if(ports.automatic&&/セット|一山|ペア|pair|bundle|(?<![a-z])set\b/i.test(observed.remote?.title??'')){
     rows.push({channel,externalId:linked.externalId,operation:'MANUAL',state:'BLOCKED',message:'セット構成を確認してから数量を変更してください。'});continue;
    }
    const remote=await readBaseItem(linked.externalId);

@@ -12,6 +12,13 @@ const c:SaleCandidate={id:'e'.repeat(64),state:'PENDING',channel:'BASE',source:'
 const item={id,name:'【在庫5】木製チェア',quantity:5,updatedAt:now};
 const decide=(change:Partial<SaleCandidate>={},stock=item,ids=[id])=>automaticSaleDecision({...c,...change},ids,stock,DEFAULT_FEES,cutoff);
 test('exact ID, explicit quantity and paid/shippable BASE order produce existing stock request',()=>{const d=decide();assert.equal(d.kind,'SELL');if(d.kind==='SELL'){assert.equal(d.request.quantity,2);assert.equal(d.request.salePrice,20000);assert.equal(d.request.saleShippingReceived,1000);assert.equal(d.request.saleCommission,1426);}});
+test('Mercari roset sofa is a single listing, while explicit sets still need review',()=>{
+ const order:Partial<SaleCandidate>={channel:'MERCARI',source:'GMAIL',senderAuthenticated:true,quantity:1,unitPrice:269000,shipping:0,orderTotal:269000};
+ assert.equal(decide({...order,name:'ligne roset ROSETTogo 2P sofa'}).kind,'SELL');
+ for(const name of ['roset sofa SET','2SET','chair-set']){
+  assert.deepEqual(decide({...order,name}),{kind:'REVIEW',reason:'SET_REVIEW'});
+ }
+});
 for(const [name,patch,reason] of [
  ['unpaid',{baseDispatchStatus:'unpaid'},'WAITING_PAYMENT'],['cancelled',{baseDispatchStatus:'cancelled'},'CANCELLED'],['COD',{payment:'cod'},'ORDER_REVIEW'],
  ['unknown quantity',{quantity:null},'QUANTITY_UNKNOWN'],['insufficient stock',{quantity:6},'STOCK_CHANGED'],['shipping missing',{shipping:null},'ORDER_REVIEW'],

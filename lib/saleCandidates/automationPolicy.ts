@@ -31,7 +31,7 @@ export function automaticSaleDecision(c:SaleCandidate,ids:string[],item:Record<s
  if(c.quantity===null||!Number.isSafeInteger(c.quantity)||c.quantity<1)return review('QUANTITY_UNKNOWN');
  if(c.quantity>Number(item.quantity))return review('STOCK_CHANGED');
  // Bracketed inventory notes remain private; external sale titles still describe bundles.
- if(/セット|一山|\d+\s*(?:脚|点|台|個|枚)\s*(?:組|山)|ペア|pair|bundle|set\b/i.test(c.name))return review('SET_REVIEW');
+ if(/セット|一山|\d+\s*(?:脚|点|台|個|枚)\s*(?:組|山)|ペア|pair|bundle|(?<![a-z])set\b/i.test(c.name))return review('SET_REVIEW');
  if(c.channel==='BASE'){
   if(c.source!=='BASE_API')return review('ORDER_REVIEW');
   if(c.baseDispatchStatus==='cancelled')return review('CANCELLED');
