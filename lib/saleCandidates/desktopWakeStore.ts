@@ -1,7 +1,8 @@
 import {GetCommand,PutCommand,type TransactWriteCommandInput} from '@aws-sdk/lib-dynamodb';
 import {receiptWake,parseDesktopWake,type DesktopWake} from './desktopWake';
 import type {DesktopJob} from './desktopJobModel';
-type Db={send:(command:any)=>Promise<any>};
+type WakeCommand=GetCommand|PutCommand;
+type Db={send:(command:WakeCommand)=>Promise<{Item?:Record<string,unknown>}>};
 export const wakePk=(id:string)=>'SALE_DESKTOP_WAKE#'+id;
 export const WAKE_DIRECTORY='SALE_DESKTOP_WAKE_INDEX';
 export const MAX_PENDING_WAKES=256;
@@ -34,12 +35,15 @@ export function createDesktopWakeStore(db:Db,table:string,now=()=>Date.now()){
   },
   async catchup(){
    const directory=(await db.send(new GetCommand({TableName:table,Key:{pk:WAKE_DIRECTORY},ConsistentRead:true}))).Item;
-   const ids=directory?.jobIds?Array.from(directory.jobIds) as string[]:[];
+   const pending=directory?.jobIds;
+   if(pending!==undefined&&!(pending instanceof Set))throw Error('DESKTOP_WAKE_DIRECTORY_INVALID');
+   const ids=pending?[...pending] as unknown[]:[];
+   if(ids.some(id=>typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id)))throw Error('DESKTOP_WAKE_DIRECTORY_INVALID');
    if(ids.length>MAX_PENDING_WAKES)return {events:[],truncated:true};
    const events:DesktopWake[]=[];
    // One bounded directory read plus exact reads. Never scan the workflow table.
    // A racing new receipt is already covered by the established subscription.
-   for(const id of ids){const row=await get(id);if(row)events.push(parseDesktopWake(row.event));}
+   for(const id of ids){const row=await get(id as string);if(row)events.push(parseDesktopWake(row.event));}
    return {events,truncated:false};
   },
  };

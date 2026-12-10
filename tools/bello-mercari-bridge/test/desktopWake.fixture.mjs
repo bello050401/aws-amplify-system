@@ -213,7 +213,7 @@ test('catchup uses only bounded exact consistent reads, including published rows
  const e=receiptWake(fresh(),start);let calls=0;
  const outbox=createDesktopWakeStore({send:async cmd=>{assert(cmd instanceof GetCommand);assert.equal(cmd.input.ConsistentRead,true);calls++;return {Item:cmd.input.Key.pk===WAKE_DIRECTORY?{jobIds:new Set([e.jobId])}:{event:e,publishedKey:e.wakeKey}};}},'workflow');
  const result=await outbox.catchup();assert.equal(calls,2);assert.equal(result.truncated,false);assert.deepEqual(result.events,[e]);
- const excess=createDesktopWakeStore({send:async()=>({Item:{jobIds:new Set(Array.from({length:MAX_PENDING_WAKES+1},(_,n)=>String(n)))}})},'workflow');assert.equal((await excess.catchup()).truncated,true);
+ const excess=createDesktopWakeStore({send:async()=>({Item:{jobIds:new Set(Array.from({length:MAX_PENDING_WAKES+1},(_,n)=>n.toString(16).padStart(64,'0')))}})},'workflow');assert.equal((await excess.catchup()).truncated,true);
 });
 test('publisher signs IAM only, confirms GraphQL acknowledgement and preserves errors',async()=>{
  const e=receiptWake(fresh(),start),credentials={accessKeyId:'fixture',secretAccessKey:'fixture'},endpoint='https://fixture.appsync-api.us-west-2.amazonaws.com/graphql';let calls=0;
