@@ -2,7 +2,7 @@ const {build}=require('esbuild'),vm=require('node:vm'),assert=require('node:asse
 (async()=>{
 const inputBundle=await build({entryPoints:['lib/inventory/soldOutInput.ts'],bundle:true,platform:'node',format:'cjs',write:false});
 const inputModule={exports:{}};vm.runInNewContext(inputBundle.outputFiles[0].text,{module:inputModule,exports:inputModule.exports,Date});
-let unlisted=false,unlistedMarker=true,unlistedGuardFailure=false,unlistedChecks=0,baseVisible=true;
+let unlisted=false,unlistedMarker=true,unlistedGuardFailure=false,unlistedChecks=0,baseVisible=true,uiYahooResult='DONE';
 const built=await build({stdin:{contents:"export * from './lib/saleCandidates/postSale';export {reviewPostSaleCore,executePostSaleCore,recoverBaseStopCore} from './lib/saleCandidates/postSaleCore';",resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'cjs',write:false,plugins:[{name:'isolate-ports',setup(b){b.onResolve({filter:/.*/},a=>a.kind==='entry-point'||['./postSaleCore','./mercariRemovalPolicy','./lib/saleCandidates/postSale','./lib/saleCandidates/postSaleCore'].includes(a.path)?undefined:{path:a.path,external:true});}}]});
 let blankFromSync=false,soldCategory=false,deferred=false,paymentState,plans=new Map(),calls=[],stock=5,title='【在庫5】椅子',remaining=3,market='MERCARI',version='v1',remoteFailure=false,sourceCount=null,soldCount=2,saleIdentity=true,fullSale=false,soldOrder='order',soldVersion=null,selling=false,deleted=false,observation={remote:null,reviews:{}},reviewFailure=false,beforeLease,nullDeletion=false;
 const candidate=()=>({id:'c',state:'DONE',yahooPaymentState:paymentState,channel:market,orderId:'order',result:{sourceId:'source',soldId:fullSale||deferred?'source':'sold',soldQuantity:2,...(unlisted?{withoutEconveniListing:true}:{}),...(deferred?{quantityDeferred:true,sourceQuantity:remaining+2}:{}),remainingQuantity:remaining,updatedAt:'v1'}});
@@ -10,6 +10,7 @@ const db={send:async c=>{let x=c.input;if(c.kind==='TransactWriteCommand'){befor
 const make=k=>class{constructor(input){this.input=input;this.kind=k;}};
 const mods={
  '@/lib/saleCandidates/saleStockServer':{readSaleStock:async(source,remaining)=>undefined},
+ '@/lib/listing/econveni/automaticYahooStop':{automaticYahooStop:async request=>{calls.push(['UI_YAHOO',request.externalId,request.reconcileOnly===true]);return {status:uiYahooResult,message:'observed'};}},
  './yahooSettlementContinuationServer':{settledYahooContinuation:async()=>false},'server-only':{},'node:crypto':require('node:crypto'),'@aws-sdk/lib-dynamodb':Object.fromEntries(['GetCommand','PutCommand','ScanCommand','UpdateCommand','TransactWriteCommand'].map(k=>[k,make(k)])),
  '@/lib/inventory/soldOutInput':inputModule.exports,
  '@/lib/inventory/unlistedSaleGuard':{verifyUnlistedSale:async()=>{unlistedChecks++;if(unlistedGuardFailure)throw Error('local EC evidence remains');return []; }},
@@ -187,6 +188,11 @@ for(const outcome of ['DONE','VERIFY_REQUIRED','REVIEW']){
 reset();market='BASE';remaining=0;observation=observeAll();p=await module.exports.reviewPostSaleCore(noFee,'c','owner');
 {const saved=plans.get('SALE_EC#c');saved.state='ATTENTION';saved.sourceVersion='old';saved.rows=[{channel:'YAHOO',externalId:'YAHOO-id',operation:'STOP',state:'BLOCKED',dispatchState:'MAY_HAVE_SENT',automaticYahooNoFee:true,message:'unknown'}];}
 {await assert.rejects(()=>module.exports.reviewPostSaleCore(noFee,'c','owner'),/版が一致しません/);assert.equal(plans.get('SALE_EC#c').sourceVersion,'old');assert.equal(calls.length,0);}
+// Exercise the actual UI review ports, including their forced reconcile-only adapter.
+reset();market='BASE';remaining=0;observation=observeAll();p=await module.exports.reviewPostSaleCore(noFee,'c','owner');
+{const saved=plans.get('SALE_EC#c');saved.state='ATTENTION';saved.rows=[{channel:'YAHOO',externalId:'YAHOO-id',operation:'STOP',state:'BLOCKED',dispatchState:'MAY_HAVE_SENT',automaticYahooNoFee:true,message:'unknown'}];}
+{const checked=await reviewPostSale('c','owner');assert.equal(checked.rows.find(r=>r.channel==='YAHOO').state,'DONE');assert.deepEqual(calls.filter(r=>r[0]==='UI_YAHOO').map(r=>[r[1],r[2]]),[['YAHOO-id',true]]);assert(!calls.some(r=>r[0]==='STOP'));calls=[];}
+{const saved=plans.get('SALE_EC#c');saved.state='ATTENTION';saved.rows=[{channel:'YAHOO',externalId:'YAHOO-id',operation:'STOP',state:'BLOCKED',dispatchState:'MAY_HAVE_SENT',automaticYahooNoFee:true,message:'unknown'}];uiYahooResult='VERIFY_REQUIRED';const checked=await reviewPostSale('c','owner');assert.equal(checked.rows.find(r=>r.channel==='YAHOO').state,'VERIFY_REQUIRED');assert.deepEqual(calls.filter(r=>r[0]==='UI_YAHOO').map(r=>r[2]),[true]);assert(!calls.some(r=>r[0]==='STOP'));uiYahooResult='DONE';calls=[];}
 // Existing completed proof stays complete; readonly inactive remote state needs no cancellation.
 plans.get('SALE_EC#c').rows.find(r=>r.channel==='YAHOO').state='DONE';const completed=await module.exports.reviewPostSaleCore(auto,'c','owner');assert.equal(completed.rows.find(r=>r.channel==='YAHOO').state,'DONE');assert.equal(calls.length,0);
 reset();market='BASE';remaining=0;observation=observeAll();observation.remote.channels.YAHOO.state='INACTIVE';const inactive=await module.exports.reviewPostSaleCore(auto,'c','owner');assert(!inactive.rows.some(r=>r.channel==='YAHOO'));await module.exports.executePostSaleCore(auto,'c','owner',inactive.token,true);assert(!calls.some(r=>r[0]==='STOP'&&r[1]==='YAHOO'));

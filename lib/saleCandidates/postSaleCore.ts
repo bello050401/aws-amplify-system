@@ -128,7 +128,8 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
  const available=stock?.quantity??c.result!.remainingQuantity;
  const started=new Set(await Promise.all((old?.rows??[]).filter(r=>r.adjustment).map(async r=>await saleAdjustmentStarted(r.adjustment!)?r.channel:null)));
  const resuming=old?.rows.some(r=>started.has(r.channel)&&r.state!=='DONE');
- const observed=await (resuming?Promise.resolve<Awaited<ReturnType<typeof reviewSaleBinding>>>({remote:null,reviews:{}}):reviewSaleBinding(source.id,actor,available===0?channels.filter(channel=>channel!==soldChannel&&!(ports.automatic&&channel==='YAHOO')):[])).catch((e:unknown)=>{
+ const priorYahoo=old?.rows.find(r=>r.channel==='YAHOO'&&r.operation==='STOP'&&r.automaticYahooNoFee&&(r.state==='VERIFY_REQUIRED'||r.dispatchState==='MAY_HAVE_SENT'));
+ const observed=await (resuming?Promise.resolve<Awaited<ReturnType<typeof reviewSaleBinding>>>({remote:null,reviews:{}}):reviewSaleBinding(source.id,actor,available===0?channels.filter(channel=>channel!==soldChannel&&!((ports.automatic||priorYahoo)&&channel==='YAHOO')):[])).catch((e:unknown)=>{
   const code=String((e as {code?:string;name?:string})?.code||(e as Error)?.name||'Unknown');
   console.error('SALE_EC_REVIEW_FAILED',{phase:'binding',code:/^[A-Za-z_]{1,64}$/.test(code)?code:'Unknown'});
   throw new PostSaleError('売却登録と保存済みの紐付けは保持されています。eコンビニの最新状態を取得できませんでした。少し待って「結果を再確認」を押してください。');
@@ -140,7 +141,7 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
  for(const channel of channels){
   const prior=old?.rows.find(r=>r.channel===channel);
   if(prior?.state==='DONE'){rows.push(prior);continue;}
-  if(ports.automatic&&channel==='YAHOO'&&prior?.operation==='STOP'&&(prior.state==='VERIFY_REQUIRED'||prior.state==='BLOCKED'&&prior.dispatchState==='MAY_HAVE_SENT')){
+  if(channel==='YAHOO'&&prior?.operation==='STOP'&&(ports.automatic||prior.automaticYahooNoFee)&&(prior.state==='VERIFY_REQUIRED'||prior.dispatchState==='MAY_HAVE_SENT')){
    // Preserve the original target and version: a possibly sent stop may only be observed, never recreated as READY.
    const held={...prior,state:'VERIFY_REQUIRED' as const,message:yahooFeeHold};
    if(old?.candidateId!==candidateId||old.sourceId!==source.id||old.sourceVersion!==source.updatedAt||!old.productId||old.productId!==remote?.productId)throw new PostSaleError('前回のヤフオク停止受付と商品・紐付けの版が一致しません。再送せず確認してください。');
@@ -286,7 +287,7 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
   for(const row of p.rows.filter(r=>r.state==='VERIFY_REQUIRED')){
    if(row.mercariRemoval)continue; // Dedicated read-only reconciliation below.
    if(row.channel==='BASE'&&row.operation==='STOP')continue; // Reconciled below through the official read API only.
-   if(ports.automatic&&row.channel==='YAHOO'&&row.operation==='STOP'){row.message=yahooFeeHold;}
+   if((ports.automatic||row.automaticYahooNoFee)&&row.channel==='YAHOO'&&row.operation==='STOP'){row.message=yahooFeeHold;}
    else if(row.adjustment)row.state='READY';
    else if(row.operation==='STOP'&&row.review){const r=await ports.executeStop(row.review,actor);row.message=r.message;if(r.status==='DONE')row.state='DONE';}
    else if(row.channel==='BASE'){const r=await readBaseItem(row.externalId);if(r.quantity===row.targetQuantity&&r.title===row.targetTitle){row.state='DONE';row.message='前回の数量更新を確認しました。';}}
@@ -306,8 +307,9 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
    }catch{row.message='BASEの停止結果を確認できません。再送せず、同じ受付で確認してください。';}
    await persist(p);continue;
   }
-  if(ports.automatic&&row.channel==='YAHOO'&&row.operation==='STOP'&&row.state==='VERIFY_REQUIRED'&&row.automaticYahooNoFee&&ports.automaticYahooStop){
-   try{const result=await ports.automaticYahooStop({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:row.externalId,reconcileOnly:true});row.state=result.status==='DONE'?'DONE':'VERIFY_REQUIRED';row.message=result.message;}catch{row.message=yahooFeeHold;}
+  if(row.channel==='YAHOO'&&row.operation==='STOP'&&row.automaticYahooNoFee&&row.state!=='DONE'&&(row.state==='VERIFY_REQUIRED'||row.dispatchState==='MAY_HAVE_SENT')){
+   row.state='VERIFY_REQUIRED';
+   try{const result=await ports.automaticYahooStop?.({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:row.externalId,reconcileOnly:true});row.state=result?.status==='DONE'?'DONE':'VERIFY_REQUIRED';row.message=result?.message??yahooFeeHold;}catch{row.message=yahooFeeHold;}
    await persist(p);continue;
   }
   if(row.state!=='READY')continue;
