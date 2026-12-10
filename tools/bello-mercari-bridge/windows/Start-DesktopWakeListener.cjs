@@ -1,0 +1,22 @@
+const fs=require('node:fs');
+const path=require('node:path');
+const {createHash}=require('node:crypto');
+const {spawn}=require('node:child_process');
+
+const read=file=>JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
+const sha=file=>createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+if(process.argv.length!==3)throw Error('DESKTOP_CONFIG_PATH_REQUIRED');
+const configPath=path.resolve(process.argv[2]),manifest=read(path.join(__dirname,'manifest.json'));
+if(manifest.schemaVersion!==1||Object.keys(manifest.files).sort().join()!=='listener.mjs,start.cjs')throw Error('DESKTOP_PACKAGE_INVALID');
+for(const [name,hash] of Object.entries(manifest.files))if(sha(path.join(__dirname,name))!==hash)throw Error('DESKTOP_PACKAGE_CHANGED');
+if(sha(manifest.nodePath)!==manifest.nodeSha256||sha(manifest.cliPath)!==manifest.cliSha256||sha(process.execPath)!==manifest.nodeSha256)throw Error('DESKTOP_RUNTIME_CHANGED');
+const config=read(configPath);
+if(config.cliSha256!==manifest.cliSha256)throw Error('DESKTOP_CONFIG_RUNTIME_CHANGED');
+const log=fs.createWriteStream(path.join(path.dirname(configPath),'listener.log'),{flags:'a'});
+const allowed=/^(path|systemroot|windir|temp|tmp|userprofile|home|homedrive|homepath|appdata|localappdata|programfiles(?:\(x86\))?|programdata|comspec|pathext|os|processor_architecture|number_of_processors|tz)$/i;
+const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>allowed.test(name)));
+const child=spawn(manifest.nodePath,[path.join(__dirname,'listener.mjs'),configPath],{cwd:__dirname,env,windowsHide:true,stdio:['ignore','pipe','pipe']});
+child.stdout.pipe(log,{end:false});child.stderr.pipe(log,{end:false});
+for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>child.kill(signal));
+child.once('error',()=>{log.end('DESKTOP_LISTENER_START_FAILED\n');process.exitCode=1;});
+child.once('close',code=>{log.end();process.exitCode=code??1;});

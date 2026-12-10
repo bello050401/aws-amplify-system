@@ -7,7 +7,7 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../..')
 const require=createRequire(path.join(root,'package.json'));
 const {buildSync}=require('esbuild');
 const output=path.join(root,'tools/bello-dev-orchestrator/.tmp-mercari-event-path');fs.mkdirSync(output,{recursive:true});
-const sources=['tools/bello-mercari-bridge/test/desktopWake.fixture.mjs',...fs.readdirSync(path.join(root,'lib/saleCandidates')).filter(n=>/^desktop.*\.test\.(ts|mjs)$/.test(n)).map(n=>'lib/saleCandidates/'+n)];
+const sources=['tools/bello-mercari-bridge/test/desktopWake.fixture.mjs','tools/bello-mercari-bridge/test/desktopWakeLauncher.fixture.mjs',...fs.readdirSync(path.join(root,'lib/saleCandidates')).filter(n=>/^desktop.*\.test\.(ts|mjs)$/.test(n)).map(n=>'lib/saleCandidates/'+n)];
 const files=sources.map((source,index)=>{
  const outfile=path.join(output,`${index}-${path.basename(source).replace(/\.(ts|mjs)$/,'.mjs')}`);
  buildSync({entryPoints:[path.join(root,source)],bundle:true,platform:'node',format:'esm',packages:'external',outfile,logLevel:'silent'});return outfile;
