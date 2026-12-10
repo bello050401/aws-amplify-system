@@ -3,6 +3,7 @@ import { CATEGORY_COLORS } from './categoryFromTitle';
 import { withInventoryDisplayCategories } from './displayCategories';
 import { withCurrentHoldingCounts } from './holdings';
 import { positive } from './normalize';
+import { cumulativeSales } from './cumulativeSales';
 import { summarizeWholesale } from './wholesale';
 import { dateOnly, monthPeriod, requestedPeriod, rollingPeriod } from './period';
 import { currentSkus, isSkuDimension, isSkuGroupKey, skuDimensionKey, type CurrentSku } from './skus';
@@ -210,7 +211,7 @@ function summarizeAcquisitionDays(facts:readonly Fact[],unlocatedRecords:number)
   })};
 }
 
-export function queryAnalysis(build: AnalysisBuild, request: AnalysisRequest, onError?: (error: unknown) => void): AnalysisResult {
+export function queryAnalysis(build: AnalysisBuild, request: AnalysisRequest, onError?: (error: unknown) => void, referenceInstant = new Date().toISOString()): AnalysisResult {
   try {
     if (request.target === 'inventory') build = withInventoryDisplayCategories(build);
     const selected = select(build, request);
@@ -221,6 +222,7 @@ export function queryAnalysis(build: AnalysisBuild, request: AnalysisRequest, on
       inventoryValue: build.inventoryValue, referenceExclusions: build.referenceExclusions,
       ...(request.target === 'acquisitions' && build.metadata.acquisitionDailyVersion === 1 && selected.period
         ? {acquisitionDaily:summarizeAcquisitionDays(selected.facts,build.metadata.unlocatedAcquisitionRecords)} : {}),
+      ...(request.target === 'sales' ? {cumulativeSales:cumulativeSales(build,referenceInstant)} : {}),
       ...(request.target === 'sales' && build.metadata.wholesaleVersion === 1 && selected.period
         ? {wholesale:summarizeWholesale(selected.facts,selected.period,build.metadata.coverageEnd)} : {}),
     };

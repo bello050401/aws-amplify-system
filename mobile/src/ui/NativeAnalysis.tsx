@@ -9,6 +9,7 @@ import {
 import {inventoryScopeNotice,comparisonRows,signedChange,formatPercentagePointDelta,inventoryHistorySummary,comparisonBuckets} from '../../../lib/inventory/analysisUi/comparison';
 import {inventoryComparisonSelection,selectInventoryComparison} from '../../../lib/inventory/analysisUi/inventoryComparisonSelection';
 import {useAnalysis,useDetail} from '../../../lib/inventory/analysisUi/useAnalysis';
+import {NativeCumulativeSales} from './NativeCumulativeSales';
 import {NativeWholesaleSales} from './NativeWholesaleSales';
 
 export interface NativeAnalysisProps {
@@ -108,6 +109,7 @@ export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay()
         buckets={comparing && counterpart?.status==='ok' ? comparisonBuckets(summary.dimensions[dimension]??[],counterpart.summary.dimensions[dimension]??[],dimension,isHistorical ? counterpart.summary.dimensions[dimension]??[] : summary.dimensions[dimension]??[]) : summary.dimensions[dimension]??[]} total={total} gross={gross} records={summary.records} unknown={unknown && selected==='amount'}
         select={row=>change({slice:{dimension,key:row.key,label:row.label,request:{...selection,generation:metadata.generation}}})}
       />)}
+      {target === 'sales' && data.cumulativeSales && <NativeCumulativeSales key={metadata.generation} {...data.cumulativeSales}/>}
       {target === 'sales' && <NativeWholesaleSales key={metadata.generation+':'+period?.start+':'+period?.end} summary={data.wholesale}/>}
       {selected === 'skus' && showNotes && <View style={s.section}>
         <Pressable accessibilityRole="button" aria-expanded={showSkuNotes} accessibilityState={{expanded:showSkuNotes}} onPress={()=>setShowSkuNotes(value=>!value)} style={s.button}>

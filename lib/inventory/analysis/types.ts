@@ -102,9 +102,11 @@ export interface AnalysisRequest { target:Target; start?:string; end?:string; ge
 export interface AnalysisResponse {
   status:'ok'; metadata:AnalysisMetadata; target:Target; period:Period|null;
   summary:Summary; inventoryValue:InventoryValue; referenceExclusions:AnalysisBuild['referenceExclusions'];
+  cumulativeSales?:MonthlyCumulativeSales;
   wholesale?:WholesaleSummary;
   acquisitionDaily?:AcquisitionDailySummary;
 }
+export interface MonthlyCumulativeSales { months:{label:string; values:(number|null)[]}[]; day:number; current:number|null; prior:number|null; difference:number|null; rate:number|null; average:number|null }
 export interface WholesalePoint {date:string; sales:number|null; cost:number|null}
 export interface WholesaleSummary {
   records:number; sales:number|null; cost:number|null; profit:number|null; costRate:number|null;
