@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {yahooAuctionIdValid} from '../listing/yahooAuction/auctionId';
 import type {YahooListingEvidence} from '@/lib/listing/yahooAuction/webHttpListing';
 
-export type AutomaticYahooStopRequest={candidateId:string;inventoryId:string;inventoryVersion:string;externalId:string;reconcileOnly?:boolean;purpose?:'WHOLESALE'};
+export type AutomaticYahooStopRequest={candidateId:string;inventoryId:string;inventoryVersion:string;externalId:string;expectedProductId?:string;reconcileOnly?:boolean;purpose?:'WHOLESALE'};
 export type AutomaticYahooStopBinding=AutomaticYahooStopRequest&{productId:string;bindingVersion:string;bindingKind:'ECONVENI_ONLY'|'LEGACY_BOUND'};
 type Expected=Pick<YahooListingEvidence,'title'|'priceYen'|'quantity'>;
 export type AutomaticYahooStopReceipt=AutomaticYahooStopBinding&{pk:string;revision:number;updatedAt:string;fingerprint:string;expected:Expected;state:'SEND_RESERVED'|'VERIFY_REQUIRED'|'DONE'};

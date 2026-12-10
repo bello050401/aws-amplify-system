@@ -43,5 +43,7 @@ const {build}=require('esbuild'),vm=require('node:vm'),assert=require('node:asse
  reset();put('ec',{pk:'ECONVENI#ACCOUNT'},{lastSentAt:Date.now()});const interval=await run();assert.equal(interval.status,'WAIT');assert(interval.nextAt>Date.now());assert.equal(puts,0);assert(![...rows.keys()].some(k=>k.includes('AUTO_YAHOO_STOP')));
  reset();const concurrent=await Promise.all([run(),run()]);assert.equal(puts,1);assert(concurrent.some(r=>r.status==='DONE'));assert(concurrent.some(r=>r.status==='REVIEW'));
  reset();const oldSnapshot=JSON.stringify([...rows]);assert.equal((await mod.exports.automaticYahooStop({...request,purpose:'WHOLESALE'})).status,'REVIEW');assert.equal(puts,0);assert.equal(cancels,0);assert.equal(JSON.stringify([...rows]),oldSnapshot);
+ reset();owned.status='closed';assert.equal((await run({reconcileOnly:true,expectedProductId:'wrong'})).status,'VERIFY_REQUIRED');assert.equal(cancels,0);assert(![...rows.keys()].some(k=>k.includes('AUTO_YAHOO_STOP')));
+ reset();owned.status='closed';assert.equal((await run({reconcileOnly:true,expectedProductId:'123'})).status,'DONE');assert.equal(cancels,0);
  console.log('PASS: actual runtime binding/source/account CAS, prior manual/native/legacy unknown holds, denied reads, reservation lost ACK, one concurrent send, and explicit eConveni-only eligibility with legacy-bound HOLD.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

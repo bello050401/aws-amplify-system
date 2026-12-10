@@ -37,7 +37,7 @@ export async function automaticYahooStop(request:AutomaticYahooStopRequest):Prom
    ]);
    if(!item||item.isDeleted||item.deletedAt||item.updatedAt!==request.inventoryVersion||candidate?.state!=='DONE'||!['BASE','MERCARI'].includes(candidate.channel)||candidate.result?.sourceId!==request.inventoryId||candidate.result.remainingQuantity!==0)throw Error('SALE_BINDING_CHANGED');
    const link=selectManualLink(manual,request.inventoryId,'YAHOO'),productId=link?.productId??workflow?.save.productId;
-   if(!productId||link?.baseline.YAHOO.listingId&&link.baseline.YAHOO.listingId!==request.externalId||workflow&&(['PENDING','VERIFY_REQUIRED'].includes(workflow.save.state)||Object.values(workflow.channels).some(c=>['PENDING','VERIFY_REQUIRED'].includes(c.state))))throw Error('SALE_BINDING_UNCONFIRMED');
+   if(!productId||request.expectedProductId&&request.expectedProductId!==productId||link?.baseline.YAHOO.listingId&&link.baseline.YAHOO.listingId!==request.externalId||workflow&&(['PENDING','VERIFY_REQUIRED'].includes(workflow.save.state)||Object.values(workflow.channels).some(c=>['PENDING','VERIFY_REQUIRED'].includes(c.state))))throw Error('SALE_BINDING_UNCONFIRMED');
    if(!link&&(workflow?.save.productId!==productId||workflow.channels.YAHOO.listingId!==request.externalId))throw Error('SALE_BINDING_CHANGED');
    if(manualStop&&(!['READY','DONE'].includes(manualStop.state)||manualStop.listingId!==request.externalId))throw Error('PRIOR_STOP_UNCONFIRMED');
    const owner=link?await get(table,{pk:'ECONVENI#MANUAL_OWNER#'+productId}):undefined;

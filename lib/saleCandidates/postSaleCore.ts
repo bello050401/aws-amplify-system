@@ -116,6 +116,18 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
   return old;
  }
  const {c,source,soldChannel,soldPack}=await context(candidateId);
+ // A single unresolved automatic Yahoo stop can be checked independently of
+ // the all-channel preview. The adapter rechecks the exact original binding and
+ // reads the owned listing; it is forbidden to send a cancellation here.
+ const onlyYahoo=old?.rows.length===1?old.rows[0]:undefined;
+ if(old&&['ATTENTION','REVIEW'].includes(old.state)&&onlyYahoo?.channel==='YAHOO'&&onlyYahoo.operation==='STOP'&&onlyYahoo.automaticYahooNoFee&&(onlyYahoo.state==='VERIFY_REQUIRED'||onlyYahoo.dispatchState==='MAY_HAVE_SENT')&&onlyYahoo.state!=='DONE'&&ports.automaticYahooStop){
+  if(old.candidateId!==candidateId||old.sourceId!==source.id||old.sourceVersion!==source.updatedAt||old.soldChannel!==soldChannel||!old.productId||soldChannel==='YAHOO'||c.result!.remainingQuantity!==0||old.remaining!==0||(old.availableQuantity??old.remaining)!==0)throw new PostSaleError('前回のヤフオク停止受付と商品・紐付けの版が一致しません。再送せず確認してください。');
+  let result:Awaited<ReturnType<NonNullable<PostSalePorts['automaticYahooStop']>>>;
+  try{result=await ports.automaticYahooStop({candidateId,inventoryId:old.sourceId,inventoryVersion:old.sourceVersion,externalId:onlyYahoo.externalId,expectedProductId:old.productId,reconcileOnly:true});}catch{result={status:'VERIFY_REQUIRED',message:yahooFeeHold};}
+  const next:PostSalePlan={...old,rows:[{...onlyYahoo,state:result.status==='DONE'?'DONE':'VERIFY_REQUIRED',message:result.message}],state:'ATTENTION',updatedAt:new Date().toISOString()};
+  await db.send(new PutCommand({TableName:table,Item:{...next,pk:key(candidateId).pk},ConditionExpression:'#state=:state AND #token=:token AND updatedAt=:updatedAt',ExpressionAttributeNames:{'#state':'state','#token':'token'},ExpressionAttributeValues:{':state':old.state,':token':old.token,':updatedAt':old.updatedAt}}));
+  return next;
+ }
  if(c.result!.withoutEconveniListing===true){
   if(old?.rows.length||old?.queuedAt)throw new PostSaleError('受付済みのEC処理があります。処理結果を確認してください。');
   await verifyUnlistedSale(source.id);
