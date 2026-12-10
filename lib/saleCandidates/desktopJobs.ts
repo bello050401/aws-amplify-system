@@ -6,6 +6,7 @@ import {GetCommand} from '@aws-sdk/lib-dynamodb';
 import {getInventoryRaw,inventoryTable} from '../inventory/categoryPersistence';
 import {econveniDatabase,ECONVENI_WORKFLOW_TABLE} from '../listing/econveni/runtimeStore';
 import {createDesktopJobStore} from './desktopJobStore';
+import {publishDesktopReceiptWake} from './desktopWakeServer';
 import type {SaleCandidate} from './model';
 import type {DesktopRequest} from './desktopJobModel';
 import {candidateStore,candidateConfig} from '@/lib/saleCandidates/store';
@@ -29,7 +30,8 @@ export async function resolveMercariSale(c:SaleCandidate):Promise<{status:'DONE'
  let url:URL;try{url=new URL(data.mercariOrderUrl);}catch{return {status:'REVIEW'};}
  if(url.origin!=='https://mercari-shops.com'||url.pathname!==`/seller/shops/${data.mercariShopId}/orders/${c.orderId.replace(/^order_/,'')}`||url.search||url.hash)return {status:'REVIEW',reason:'MERCARI_ORDER_URL_INVALID'};
  const {job,matches}=await desktopJobs.ensure({purpose:'IDENTIFY_SALE',candidateId:c.id,inventoryId:'UNRESOLVED',inventoryVersion:'UNRESOLVED',externalId:'ORDER:'+c.orderId,title:c.name,imageKeys:[],orderId:c.orderId,orderLineId:c.orderLineId??'',orderUrl:data.mercariOrderUrl,shopId:data.mercariShopId,soldQuantity:c.quantity,unitPrice:c.unitPrice});
- return !matches||job.state==='ATTENTION'?{status:'REVIEW',reason:job.lastIssue?job.reason:'MERCARI_IDENTIFICATION_REVIEW'}:job.state==='COMPLETE'?{status:'DONE'}:{status:'WAIT',nextAt:job.state==='WAITING'?job.nextAt:Date.now()+60000};
+ const notified=!matches||await publishDesktopReceiptWake(job.id);
+ return !matches||job.state==='ATTENTION'?{status:'REVIEW',reason:job.lastIssue?job.reason:'MERCARI_IDENTIFICATION_REVIEW'}:job.state==='COMPLETE'?{status:'DONE'}:{status:'WAIT',nextAt:notified&&job.state==='WAITING'?job.nextAt:Date.now()+60000};
 }
 export async function verifyMercariSale(c:SaleCandidate,inventory:Record<string,unknown>):Promise<{status:'DONE'|'WAIT'|'REVIEW';nextAt?:number}> {
  if(c.channel!=='MERCARI'||!c.externalListingId||!c.orderId||!inventory.updatedAt)return {status:'REVIEW'};
@@ -40,7 +42,8 @@ export async function verifyMercariSale(c:SaleCandidate,inventory:Record<string,
   if(canReuseMercariIdentification(c,inventory,request.imageKeys,identified,Date.now()))return {status:'DONE'};
  }
  const {job,matches}=await desktopJobs.ensure(request);
- return !matches||job.state==='ATTENTION'?{status:'REVIEW'}:job.state==='COMPLETE'?{status:'DONE'}:{status:'WAIT',nextAt:job.state==='WAITING'?job.nextAt:Date.now()+60000};
+ const notified=!matches||await publishDesktopReceiptWake(job.id);
+ return !matches||job.state==='ATTENTION'?{status:'REVIEW'}:job.state==='COMPLETE'?{status:'DONE'}:{status:'WAIT',nextAt:notified&&job.state==='WAITING'?job.nextAt:Date.now()+60000};
 }
 export async function desktopCompletionWakes(candidateId:string){
  const table=candidateConfig().tableName;
@@ -98,7 +101,8 @@ export async function postSaleMercari(input:{candidateId:string;inventoryId:stri
  }
  if(!matches||job.state==='ATTENTION')return {status:'REVIEW',message:'PC照合の対象または受付状態を確認してください。'};
  if(job.state==='COMPLETE')return {status:'DONE',message:'PC画面で商品名・画像と変更後の数量を確認しました。'};
- return {status:'WAIT',nextAt:job.state==='WAITING'?job.nextAt:Date.now()+60000,message:job.writeStartedAt?'前回の変更結果をPC画面で再確認します。変更操作は繰り返しません。':'同じ受付番号でPCの商品名・画像照合と数量変更を待っています。'};
+ const notified=await publishDesktopReceiptWake(job.id);
+ return {status:'WAIT',nextAt:notified&&job.state==='WAITING'?job.nextAt:Date.now()+60000,message:job.writeStartedAt?'前回の変更結果をPC画面で再確認します。変更操作は繰り返しません。':'同じ受付番号でPCの商品名・画像照合と数量変更を待っています。'};
 }
 export async function canRebaseDesktopAfterYahooPayment(job:DesktopJob,request:DesktopRequest):Promise<boolean>{
  return job.purpose==='STOCK'&&desktopCausalSnapshotMatches(job,request)&&await settledYahooContinuation(job.candidateId,job.inventoryId,job.inventoryVersion,job.targetQuantity!);

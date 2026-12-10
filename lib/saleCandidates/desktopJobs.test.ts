@@ -63,7 +63,7 @@ test('changed inventory version ages an expired claim without extending its avai
 test('aging a stale receipt cannot clear a concurrently renewed claim',async()=>{
  let clock=now,replaceOnAge=false;const db=memoryDb();
  const store=createDesktopJobStore({send:async command=>{
-  if(replaceOnAge&&command instanceof PutCommand&&command.input.Item?.state==='WAITING'){
+  if(replaceOnAge&&command instanceof TransactWriteCommand&&command.input.TransactItems?.some(w=>w.Put?.Item?.state==='WAITING')){
    replaceOnAge=false;db.rows.set('jobs:'+replacement.pk,structuredClone(replacement));
   }
   return db.send(command);
@@ -155,10 +155,13 @@ test('internal stock/sold channel prefixes do not change product identity',()=>{
 
 function memoryDb(){
  const rows=new Map<string,Record<string,unknown>>();const copy=<T>(v:T):T=>v===undefined?v:structuredClone(v);const key=(table:string|undefined,k:Record<string,unknown>|undefined)=>{if(!table||!k)throw Error('INVALID_TEST_KEY');return table+':'+String(k.pk??k.id);};
- type Conditional={TableName?:string;Key?:Record<string,unknown>;Item?:Record<string,unknown>;ConditionExpression?:string;ExpressionAttributeValues?:Record<string,unknown>};
+ type Conditional={TableName?:string;Key?:Record<string,unknown>;Item?:Record<string,unknown>;ConditionExpression?:string;UpdateExpression?:string;ExpressionAttributeValues?:Record<string,unknown>};
  const valid=(w:Conditional)=>{const v=rows.get(key(w.TableName,w.Key??w.Item)),c=w.ConditionExpression??'',x=w.ExpressionAttributeValues??{};
   const supported=['attribute_not_exists(pk)','attribute_not_exists(pk) OR #s=:released','#v=:v','#v=:v AND attribute_not_exists(writeStartedAt)','updatedAt=:v','#s=:p AND updatedAt=:v','attribute_not_exists(pk) OR jobId=:id','attribute_exists(id) AND candidateId=:candidate AND #s=:active AND #v=:previous','attribute_exists(id) AND candidateId=:candidate AND #s=:active AND #v=:previous AND #t=:token','attribute_exists(id) AND candidateId=:candidate AND #s=:active AND attribute_not_exists(#v) AND #t=:token','#t=:t AND #s=:active AND #v=:v','#t=:t AND #s=:active AND attribute_not_exists(#v)'];
-  if(!supported.includes(c))throw Error('UNSUPPORTED_TEST_CONDITION_'+c);
+  const directoryCondition='attribute_not_exists(jobIds) OR contains(jobIds,:id) OR size(jobIds)<:max';
+  if(!supported.includes(c)&&c!==directoryCondition&&!(c===''&&['SET #e=:e','DELETE jobIds :ids'].includes(w.UpdateExpression??'')))throw Error('UNSUPPORTED_TEST_CONDITION_'+c);
+  const ids=v?.jobIds as Set<string>|undefined;
+  if(c===directoryCondition&&ids&&!ids.has(String(x[':id']))&&ids.size>=Number(x[':max']))throw Error('ConditionalCheckFailedException');
   if(c==='attribute_not_exists(pk)'&&v)throw Error('ConditionalCheckFailedException');
   if(c==='attribute_not_exists(pk) OR #s=:released'&&v&&v.state!==x[':released'])throw Error('ConditionalCheckFailedException');
   if(c==='#v=:v AND attribute_not_exists(writeStartedAt)'&&(v?.version!==x[':v']||v?.writeStartedAt))throw Error('ConditionalCheckFailedException');
@@ -169,16 +172,24 @@ function memoryDb(){
   if(c.startsWith('#t=:t AND #s=:active AND ')&&(!v||v.token!==x[':t']||v.state!==x[':active']||(':v'in x?v.version!==x[':v']:v.version!==undefined)))throw Error('ConditionalCheckFailedException');
   if(c==='attribute_not_exists(pk) OR jobId=:id'&&v&&v.jobId!==x[':id'])throw Error('ConditionalCheckFailedException');
  };
+ const update=(w:Conditional)=>{
+  const k=key(w.TableName,w.Key),v=w.ExpressionAttributeValues??{},old=rows.get(k),op=w.UpdateExpression??'';
+  if(op==='ADD jobIds :ids'||op==='DELETE jobIds :ids'){
+   const ids=new Set(old?.jobIds as Set<string>|undefined);for(const id of v[':ids'] as Set<string>)op.startsWith('ADD')?ids.add(id):ids.delete(id);
+   rows.set(k,{...old,...w.Key,jobIds:ids});return;
+  }
+  rows.set(k,op==='SET #e=:e'?{...old,...w.Key,event:copy(v[':e'])}:op.includes('nextAt')?{...old,...w.Key,nextAt:v[':zero'],version:v[':next'],updatedAt:v[':at']}:{...old,...w.Key,state:v[':released'],jobId:v[':id'],releasedAt:v[':at']});
+ };
  return {rows,send:async(command:GetCommand|PutCommand|ScanCommand|TransactWriteCommand)=>{
   if(command instanceof GetCommand){const i=command.input;return {Item:copy(rows.get(key(i.TableName,i.Key)))};}
   if(command instanceof PutCommand){const i=command.input;valid(i);rows.set(key(i.TableName,i.Item),copy(i.Item!));return {};}
-  if(command instanceof TransactWriteCommand){const i=command.input;for(const w of i.TransactItems??[])valid((w.Put??w.Update??w.Delete??w.ConditionCheck)!);for(const w of i.TransactItems??[]){if(w.Put)rows.set(key(w.Put.TableName,w.Put.Item),copy(w.Put.Item!));if(w.Update){const k=key(w.Update.TableName,w.Update.Key),v=w.Update.ExpressionAttributeValues??{};rows.set(k,w.Update.UpdateExpression?.includes('nextAt')?{...rows.get(k),...w.Update.Key,nextAt:v[':zero'],version:v[':next'],updatedAt:v[':at']}:{...rows.get(k),...w.Update.Key,state:v[':released'],jobId:v[':id'],releasedAt:v[':at']});}if(w.Delete)rows.delete(key(w.Delete.TableName,w.Delete.Key));}return {};}
+  if(command instanceof TransactWriteCommand){const i=command.input;for(const w of i.TransactItems??[])valid((w.Put??w.Update??w.Delete??w.ConditionCheck)!);for(const w of i.TransactItems??[]){if(w.Put)rows.set(key(w.Put.TableName,w.Put.Item),copy(w.Put.Item!));if(w.Update)update(w.Update);if(w.Delete)rows.delete(key(w.Delete.TableName,w.Delete.Key));}return {};}
   throw Error('UNEXPECTED_COMMAND_'+command.constructor.name);
  }};
 }
 test('CAS prevents duplicate claims, and remote lock serializes distinct orders',async()=>{
  const db=memoryDb(),store=createDesktopJobStore(db,'jobs',()=>now);db.rows.set('inventory:inventory-1',{id:'inventory-1',updatedAt:'v1'});
- const a=await store.ensure(request);assert.equal((await store.ensure(request)).job.id,a.job.id);assert.equal(db.rows.size,2);
+ const a=await store.ensure(request);assert.equal((await store.ensure(request)).job.id,a.job.id);assert.equal(db.rows.size,4);assert.equal((db.rows.get('jobs:SALE_DESKTOP_WAKE#'+a.job.id)?.event as {jobId:string})?.jobId,a.job.id);
  const claims=await Promise.allSettled([store.claim(a.job.id,'admin-a'),store.claim(a.job.id,'admin-b')]);assert.equal(claims.filter(r=>r.status==='fulfilled').length,1);
  const winner=(claims.find(r=>r.status==='fulfilled') as PromiseFulfilledResult<DesktopJob>).value;
  await store.startWrite(winner.id,winner.actor!,winner.lease!,proof(winner),{table:'inventory',id:'inventory-1',version:'v1'});

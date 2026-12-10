@@ -1,5 +1,6 @@
 import { defineBackend } from "@aws-amplify/backend";
 import { wholesaleRuntimePolicies } from './wholesale-runtime-policy';
+import {configureDesktopWakeApi} from './desktop-wake-api';
 import { AspectPriority, Aspects, CfnResource, Duration, RemovalPolicy, SecretValue, Stack } from "aws-cdk-lib";
 import { Alarm, ComparisonOperator, Metric, TreatMissingData } from "aws-cdk-lib/aws-cloudwatch";
 import { SnsAction } from "aws-cdk-lib/aws-cloudwatch-actions";
@@ -185,6 +186,9 @@ const saleAutomation=new NodejsFunction(saleStack,'SaleAutomation',{
 // Wake the existing private worker as soon as notification import has persisted.
 // Scope invocation to this function; no inventory or EC permissions on the importer.
 saleAutomation.grantInvoke(backend.purchaseNotifications.resources.lambda);
+const desktopWakeSubscriberFields=configureDesktopWakeApi(backend.data.resources.graphqlApi,saleAutomation.role!,process.env.BELLO_DESKTOP_SUBSCRIBER_PRINCIPAL_ARN??'');
+saleAutomation.addEnvironment('DESKTOP_WAKE_GRAPHQL_URL',backend.data.resources.cfnResources.cfnGraphqlApi.attrGraphQlUrl);
+backend.addOutput({custom:{desktopWake:{subscriberFields:desktopWakeSubscriberFields,probeFunctionName:saleAutomation.functionName}}});
 backend.purchaseNotifications.addEnvironment('SALE_AUTOMATION_FUNCTION',saleAutomation.functionName);
 purchaseTable.grantReadWriteData(saleAutomation);
 saleAutomation.addToRolePolicy(new PolicyStatement({actions:['cognito-idp:AdminGetUser','cognito-idp:AdminListGroupsForUser'],resources:[backend.auth.resources.userPool.userPoolArn]}));

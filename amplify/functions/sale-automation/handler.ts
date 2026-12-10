@@ -33,6 +33,8 @@ import {resolveMercariSale,verifyMercariSale,postSaleMercari,postSaleMercariComp
 import {createRecordedMercariSaleGuard,MERCARI_RECORDED_SALE_REASON} from '../../../lib/saleCandidates/recordedMercariSale';
 import {completeYahooSaleFacts} from '../../../lib/saleCandidates/yahooSaleFactsServer';
 import {reportSaleAutomationFailure} from '../../../lib/saleCandidates/errorReporting';
+import {probeDesktopWake} from '../../../lib/saleCandidates/desktopWakeProbe';
+import {createDesktopWakePublisher} from '../../../lib/saleCandidates/desktopWakePublisher';
 
 import {createRecordedChannelSaleGuard,CHANNEL_RECORDED_SALE_REASON} from '../../../lib/saleCandidates/recordedChannelSale';
 
@@ -57,6 +59,7 @@ async function freshBase(c:SaleCandidate):Promise<SaleCandidate>{
  return {...fresh,state:c.state,updatedAt:c.updatedAt,createdAt:c.createdAt,receivedAt:c.receivedAt};
 }
 export async function handler(event?:{mode?:string}){
+ if(event?.mode==='DESKTOP_WAKE_PROBE')return probeDesktopWake(createDesktopWakePublisher(required('DESKTOP_WAKE_GRAPHQL_URL'),process.env.AWS_REGION||'us-west-2'));
  if(event?.mode==='CATALOG_MAINTENANCE')return runCatalogMaintenance();
  const started=Date.now(),config=await get('AUTOMATION_CONFIG');
  const recordedMercariSale=createRecordedMercariSaleGuard(db,inventoryTable('Inventory'));

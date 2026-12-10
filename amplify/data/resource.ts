@@ -1,5 +1,6 @@
 import { type ClientSchema, a, defineData } from "@aws-amplify/backend";
 import { generateSku } from "../functions/generate-sku/resource";
+import {withDesktopWakeSchema} from '../desktop-wake-api';
 
 /**
  * Data model for this Amplify app. Two independent systems share one
@@ -2675,7 +2676,7 @@ const schema = a.schema({
 export type Schema = ClientSchema<typeof schema>;
 
 export const data = defineData({
-  schema,
+  schema:withDesktopWakeSchema(schema),
   authorizationModes: {
     defaultAuthorizationMode: "apiKey",
     apiKeyAuthorizationMode: { expiresInDays: 30 },
