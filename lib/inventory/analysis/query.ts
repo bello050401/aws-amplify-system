@@ -223,7 +223,7 @@ export function queryAnalysis(build: AnalysisBuild, request: AnalysisRequest, on
       ...(request.target === 'acquisitions' && build.metadata.acquisitionDailyVersion === 1 && selected.period
         ? {acquisitionDaily:summarizeAcquisitionDays(selected.facts,build.metadata.unlocatedAcquisitionRecords)} : {}),
       ...(request.target === 'sales' ? {cumulativeSales:cumulativeSales(build,referenceInstant)} : {}),
-      ...(request.target === 'sales' && build.metadata.wholesaleVersion === 1 && selected.period
+      ...(request.target === 'sales' && (build.metadata.wholesaleVersion === 1 || build.metadata.wholesaleVersion === 2) && selected.period
         ? {wholesale:summarizeWholesale(selected.facts,selected.period,build.metadata.coverageEnd)} : {}),
     };
   } catch (error) {

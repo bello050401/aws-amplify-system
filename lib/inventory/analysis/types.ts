@@ -82,7 +82,7 @@ export interface AnalysisMetadata {
   };
   sourceRecordCount:number; unlocatedAcquisitionRecords:number; unlocatedSalesRecords?:number;
   inventorySkuVersion?:1;
-  wholesaleVersion?:1;
+  wholesaleVersion?:1|2;
   acquisitionDailyVersion?:1;
   /** Read-time inventory availability; never changes the stored captured generation. */
   inventoryHistoryAvailableDays?:string[];

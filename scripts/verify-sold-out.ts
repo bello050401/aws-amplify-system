@@ -13,6 +13,7 @@ import {saleAmounts,type SalePricing} from '../lib/inventory/salePricing';
 import {summarizeSales} from '../lib/inventory/sales';
 import {buildMonthlyAggregates} from '../lib/inventory/salesAggregate';
 import {stockCountTitle} from '../lib/inventory/stockCountTitle';
+import {wholesaleFact} from '../lib/inventory/analysis/wholesale';
 
 function fixture(quantity=5,withCandidate=false,overrides:Partial<SoldOutPorts>={}) {
   const id=randomUUID(), time='2026-10-24T01:00:00.000Z';
@@ -54,6 +55,19 @@ function fixture(quantity=5,withCandidate=false,overrides:Partial<SoldOutPorts>=
   if(withCandidate){request.sourceCandidateId=candidate.id;request.saleCommission=0;}
   return {source,state,run,request,candidate,db,get:(key:string)=>rows.get(`Inventory/${key}`),inventory:()=>[...rows].filter(([k])=>k.startsWith('Inventory/')).map(([,v])=>v),rows:()=>rows};
 }
+test('wholesale writer records saved totals for unit, set and legacy input in split and full sales',async()=>{
+ for(const quantity of [2,5])for(const mode of ['UNIT','SET','LEGACY'] as const){
+  const physical=mode==='SET'?quantity*2:quantity;
+  const f=fixture(physical===10?10:5);
+  const pricing=mode==='LEGACY'?undefined:{mode,units:quantity,itemsPerUnit:mode==='SET'?2:1,unitPrice:17944,unitCommission:100};
+  const amounts=pricing?saleAmounts(pricing):{quantity:physical,salePrice:17944,saleCommission:100};
+  const result=await f.run({...f.request,...amounts,pricing,market:'リステージ業者間'},'actor');
+  const sold=f.get(result.soldId),custom=JSON.parse(sold.customFields);
+  assert.deepEqual(custom.__belloWholesaleAmounts,{version:1,saleBasis:'total',costBasis:'unit',soldQuantity:physical});
+  assert.deepEqual(wholesaleFact(sold),{market:'リステージ業者間',sales:amounts.salePrice!-amounts.saleCommission!,cost:1234*physical});
+ }
+});
+
 test('Yahoo payment settlement tolerates only category order changes, not missing or added categories',async()=>{
  for(const [categories,allowed] of [[['other','active'],true],[['active'],false],[['active','other','extra'],false]] as const){
   const candidateId='a'.repeat(64),auctionId='sale-id';

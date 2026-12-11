@@ -8,6 +8,7 @@ import { withHumanEdits, productCustomFields } from './humanEdits';
 import { parseCustomFields, stringifyCustomFields } from './customFieldsCodecCore';
 import { SoldOutError, validateSoldOut, type SoldOutRequest, type SoldOutResult } from './soldOutInput';
 import {saleTitle} from './salePricing';
+import {isWholesaleMarket} from './wholesaleAmounts';
 import {stockCountTitle} from './stockCountTitle';
 import {withSoldChannelTitle} from './soldChannelTitle';
 import {managedStockTitleChange,hasManagedStockTitle,managedTitleBase} from './managedStockTitle';
@@ -76,7 +77,7 @@ export function createSoldOutService(ports: SoldOutPorts) {
     if(payment?.waiting&&!unpaid)throw new SoldOutError('INVALID','未入金のカテゴリを確認してください。');
     if(request.sourceCandidateId&&!masters.some(c=>['販売中','出品中','出品待ち','撮影待ち','補修待ち'].includes(c.name)&&before.includes(c.id)))throw new SoldOutError('INVALID','この商品は売却候補の対象カテゴリから外れています。商品を選び直してください。');
     const unlistedIntent=request.withoutEconveniListing===true?{withoutEconveniListing:true as const}:{};
-    const saleCustom={...(request.pricing||request.saleShippingReceived!==undefined||request.sourceCandidateId||payment||request.withoutEconveniListing===true?{__belloSale:{...request.pricing,physicalQuantity:request.quantity,total:request.salePrice,commissionTotal:request.saleCommission,sourceInventoryId:source.id,...unlistedIntent,...(request.saleShippingReceived!==undefined?{shippingReceived:request.saleShippingReceived}:{})}}:{}),...(payment?{__belloYahooPayment:{candidateId:payment.candidateId,auctionId:payment.auctionId,state:payment.waiting?'WAITING':'APPLIED',...(payment.waiting?{unpaidCategoryId:unpaid!.id}:{paidAt:payment.paidAt})}}:{})};
+    const saleCustom={...(isWholesaleMarket(request.market)?{__belloWholesaleAmounts:{version:1,saleBasis:'total',costBasis:'unit',soldQuantity:request.quantity}}:{}),...(request.pricing||request.saleShippingReceived!==undefined||request.sourceCandidateId||payment||request.withoutEconveniListing===true?{__belloSale:{...request.pricing,physicalQuantity:request.quantity,total:request.salePrice,commissionTotal:request.saleCommission,sourceInventoryId:source.id,...unlistedIntent,...(request.saleShippingReceived!==undefined?{shippingReceived:request.saleShippingReceived}:{})}}:{}),...(payment?{__belloYahooPayment:{candidateId:payment.candidateId,auctionId:payment.auctionId,state:payment.waiting?'WAITING':'APPLIED',...(payment.waiting?{unpaidCategoryId:unpaid!.id}:{paidAt:payment.paidAt})}}:{})};
     if (before.includes(soldMaster[0].id)) throw new SoldOutError('INVALID','この商品はすでに売り切れです。');
     const activeIds=masters.filter(c=>['販売中','出品中'].includes(c.name)).map(c=>c.id);
     const after = [...before.filter(id=>!activeIds.includes(id)&&(!payment||!unpaidMasters.some(c=>c.id===id))),soldMaster[0].id,...(payment?.waiting?[unpaid!.id]:[])];

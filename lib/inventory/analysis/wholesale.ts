@@ -1,20 +1,24 @@
 import { integer } from './normalize';
 import { shiftDay } from './period';
 import type { AnalysisSource, Fact, Period, WholesaleSummary } from './types';
-
-// Match recorded destinations, never a broad "業販" substring or workflow label.
-const MARKETS = new Set(['リステージ', 'リステージ業者間', 'トレファク業者間', 'バッタヤ', 'バッタヤライブ', 'その他の業者']);
+import {isWholesaleMarket,wholesaleAmounts} from '../wholesaleAmounts';
 
 export function wholesaleFact(row:AnalysisSource):Fact['wholesale'] {
   const market = row.market?.trim() ?? '';
-  if (!MARKETS.has(market)) return undefined;
-  const price = integer(row.salePrice);
-  // salePrice is the saved total: Restage saves gross with a separate commission;
-  // Trefac settlement entry saves net with no commission. Deduct the recorded fee
-  // once, without guessing a fee rate or multiplying already-totalled prices.
+  if (!isWholesaleMarket(market)) return undefined;
+  const basis=wholesaleAmounts(row.customFields);
+  const amount=(value:unknown,field:unknown):number|null=>{
+    const number=integer(value);
+    if(number===null)return null;
+    if(field==='total')return number;
+    const quantity=integer(basis.soldQuantity);
+    return field==='unit' && quantity!==null && quantity>0 ? checked(number*quantity) : null;
+  };
+  const price = amount(row.salePrice,basis.saleBasis);
+  // Commission is always the recorded transaction fee, deducted once.
   const fee = row.saleCommission == null ? 0 : integer(row.saleCommission);
   const sales = price === null || fee === null || fee < 0 ? null : checked(price - fee);
-  const cost = integer(row.purchasePrice);
+  const cost = amount(row.purchasePrice,basis.costBasis);
   return {market,sales,cost};
 }
 
