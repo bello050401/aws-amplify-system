@@ -207,7 +207,7 @@ export function createFixtures(mode:string|null = null):{ports:AnalysisPorts} {
   const historicDay = '2026-10-31';
   const historicGeneration = 'synthetic-inventory-'+historicDay;
   const historicInventory = stockWithCurrentCounts(inventory.filter(row=>row.id!=='bench-b' && row.id!=='three').map(row=>({...row,quantity:row.id==='bench-a'?2:row.quantity,amount:row.id==='bench-a'?20000:row.amount})));
-  const historicBuild:AnalysisBuild = {...build,inventory:historicInventory,inventoryValue:stockView(historicInventory),metadata:{...metadata,
+  const historicBuild:AnalysisBuild = {...build,inventory:historicInventory,inventoryValue:{...stockView(historicInventory),asOf:historicDay+'T02:17:00.000Z'},metadata:{...metadata,
     generation:historicGeneration,asOf:historicDay+'T02:17:00.000Z',coverageStart:historicDay,coverageEnd:historicDay,
     inventorySkuVersion:mode==='comparison-legacy'?undefined:1,
     ...(mode==='comparison-reconstructed' ? {accuracy:'reference-reconstructed' as const,inventoryHistory:{basis:'archived-source' as const,sourceSystem:'ZAICO' as const,sourceCapturedAt:historicDay+'T02:17:00.000Z',reconstructedAt:'2026-11-14T03:00:00.000Z',sourceKeyDigest:'synthetic',sourceRecordCount:4,unmatchedSourceRecords:0,skuBasis:'historical-baseline-and-immutable-link' as const,historicalIdentityRecords:3,currentIdentityRecords:1,unknownQuantityRecords:0,limitations:['SKUは当時の保存記録と、変更のない連携情報を確認して集計しています。']}} : {}),
