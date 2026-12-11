@@ -123,7 +123,8 @@ export function SalesAnalysis({ports,today=jstDay(),productLinks=false,managemen
       {!request ? <p className="analysis-note" role="status">2026年1月1日以降で有効な開始日と終了日を指定してください。</p>
         : state.tab==='inventory'
           ? data?.status==='ok'
-            ? <InventoryValueReport view={{status:'ok',value:{...data.inventoryValue,month:state.inventoryMonth || undefined}}} analysis={graphs}/>
+            ? <InventoryValueReport view={{status:'ok',value:{...data.inventoryValue,month:state.inventoryMonth || undefined}}} analysis={graphs}
+              comparison={comparing?{day:comparisonDay,prior:historical.data?.status==='ok'?historical.data.inventoryValue:null,status:historical.data?.status==='ok'?undefined:historical.data?.status??'loading'}:undefined}/>
             : <>{inventoryFallback}{graphs}</>
           : graphs}
       {skuTab && <section className="analysis-secondary">
