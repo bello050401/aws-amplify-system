@@ -12,6 +12,7 @@ import {InventoryValueScreen} from './InventoryValueScreen';
 import {NativeAnalysis,type NativeAnalysisProps} from './NativeAnalysis';
 import {analysisRequest,jstDay,TABS,type AnalysisState} from '../../../lib/inventory/analysisUi/model';
 import {useAnalysis} from '../../../lib/inventory/analysisUi/useAnalysis';
+import {inventoryComparisonSelection} from '../../../lib/inventory/analysisUi/inventoryComparisonSelection';
 import type {InventoryValueView} from '../../../lib/inventory/inventoryValue';
 export interface SalesResponse {view:SalesSummaryView;forecast:null|{averageDailySales:number;projectedMonthEndSales:number;month:number;today:number;totalDaysInMonth:number};forecastUnavailable:boolean;items?:SalesTargetItem[]}
 interface SalesProps {
@@ -35,12 +36,15 @@ export function SalesScreen(props:SalesProps) {
   const today = props.today ?? jstDay();
   const change = onAnalysisChange;
   const read = useAnalysis(props.analysis?.load,state.tab === 'inventory' && !state.slice ? analysisRequest(state,today) : null,!props.offline);
+  const comparisonSelection = inventoryComparisonSelection(state,read.data,today);
+  const historicalRead = useAnalysis(props.analysis?.load,state.tab==='inventory' && !state.slice && read.data?.status==='ok' ? comparisonSelection.request : null,!props.offline);
+  const workflowComparison = comparisonSelection.request ? {day:comparisonSelection.day!,prior:historicalRead.data?.status==='ok'?historicalRead.data.inventoryValue:null,status:!historicalRead.data?'loading' as const:historicalRead.data.status==='ok'?undefined:historicalRead.data.status} : undefined;
   const inventoryView = read.data?.status === 'ok'
     ? {status:'ok' as const,value:{...read.data.inventoryValue,month:state.inventoryMonth || undefined}}
     : undefined;
   const renderAnalysis = () => <NativeAnalysis
     state={state} change={change} ports={props.analysis} offline={props.offline}
-    onOpen={props.onOpen} today={today} inventoryRead={state.tab === 'inventory' ? read : undefined}/>;
+    onOpen={props.onOpen} today={today} inventoryRead={state.tab === 'inventory' ? read : undefined} historicalRead={state.tab==='inventory'?historicalRead:undefined}/>;
   return <View style={{flex:1,backgroundColor:'white'}}>
     <View style={s.tabs} accessibilityLabel="売上・在庫の切り替え">
       {TABS.map(({key,label})=><Pressable key={key} accessibilityRole="tab" accessibilityLabel={label} aria-selected={state.tab===key} accessibilityState={{selected:state.tab===key}}
@@ -54,7 +58,7 @@ export function SalesScreen(props:SalesProps) {
     {state.tab === 'sales' ? null
       : state.tab === 'inventory' && props.loadInventoryValue && !state.slice
         ? <InventoryValueScreen load={props.loadInventoryValue} offline={props.offline} month={state.inventoryMonth || undefined}
-            setMonth={inventoryMonth=>change({inventoryMonth:inventoryMonth??'',slice:null})} analysis={renderAnalysis()} analysisView={inventoryView}/>
+            setMonth={inventoryMonth=>change({inventoryMonth:inventoryMonth??'',slice:null})} analysis={renderAnalysis()} analysisView={inventoryView} comparison={workflowComparison}/>
         : <ScrollView contentContainerStyle={s.body}>{renderAnalysis()}</ScrollView>}
   </View>;
 }

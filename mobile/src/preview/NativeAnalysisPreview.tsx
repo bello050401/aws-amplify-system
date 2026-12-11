@@ -24,7 +24,8 @@ export function NativeAnalysisPreview() {
       setItem:async (key,value)=>{data.set(key,value);},
       removeItem:async key=>{data.delete(key);},
     },'analysis-preview','fixture');
-    const {ports:fixture} = createFixtures(typeof window!=='undefined'&&new URLSearchParams(window.location.search).has('wholesale-bars')?'wholesale-bars':'generation-race');
+    const params=typeof window!=='undefined'?new URLSearchParams(window.location.search):new URLSearchParams();
+    const {ports:fixture} = createFixtures(params.has('workflow-comparison')?'comparison':params.has('wholesale-bars')?'wholesale-bars':'generation-race');
     return {
       online:async()=>!offline,newMutationId:()=> 'fixture-only',
       snapshot,loadInventory:async()=>previewItems,

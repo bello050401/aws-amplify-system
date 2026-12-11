@@ -19,6 +19,7 @@ export interface NativeAnalysisProps {
   offline:boolean;
   today?:string;
   inventoryRead?:ReturnType<typeof useAnalysis>;
+  historicalRead?:ReturnType<typeof useAnalysis>;
   salesGeneration?:string|null;
   onOpen:(id:string)=>void;
 }
@@ -27,7 +28,7 @@ const button = (label:string,press:()=>void,selected?:boolean,disabled=false) =>
   <Pressable accessibilityRole="button" accessibilityState={selected === undefined ? undefined : {selected}}
     disabled={disabled} onPress={press} style={[s.button,disabled&&{opacity:.4},selected&&s.active]}><Text style={[s.buttonText,selected&&s.activeText]}>{label}</Text></Pressable>;
 
-export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay(),inventoryRead,salesGeneration}:NativeAnalysisProps) {
+export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay(),inventoryRead,historicalRead,salesGeneration}:NativeAnalysisProps) {
   const skuTab = state.tab === 'breakdown';
   const request = analysisRequest(skuTab ? {...state,breakdown:'inventory'} : state,today);
   const metric = skuTab ? 'skus' : metricFor(state);
@@ -49,7 +50,8 @@ export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay()
   const availableDays = selection.days;
   const [showAvailableDays,setShowAvailableDays]=useState(false);
   const [showOriginalDays,setShowOriginalDays]=useState(false);
-  const historical = useAnalysis(ports?.load,comparing && anchor?.status==='ok' && !state.slice ? historicalRequest : null,!offline);
+  const historicalLocal = useAnalysis(ports?.load,!historicalRead && comparing && anchor?.status==='ok' && !state.slice ? historicalRequest : null,!offline);
+  const historical = historicalRead ?? historicalLocal;
   const comparisonWide = useWindowDimensions().width >= 1000;
   const [showSkuNotes,setShowSkuNotes] = useState(false);
   if (state.slice) {
