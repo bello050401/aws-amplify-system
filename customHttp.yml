@@ -3,6 +3,10 @@
 # Inventory/API responses and the HTML entry point keep their existing policies.
 # https://docs.aws.amazon.com/amplify/latest/userguide/setting-custom-headers.html
 customHeaders:
+  - pattern: '/staff-app/turnover-report-worker.js'
+    headers:
+      - key: 'Cache-Control'
+        value: 'no-cache, must-revalidate'
   - pattern: '/staff-app/_expo/static/**'
     headers:
       - key: 'Cache-Control'

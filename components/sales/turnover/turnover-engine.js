@@ -285,7 +285,10 @@ function forecast(p, thresholds, edits={}, detail=true) {
     const due=month+(atStart?0:step)+value(days)/DAYS_PER_MONTH;
     if(!(days>0))cash+=amount;else receivables.push({amount,month:due,paid:false});
   };
-  const groups=p.opening.map(b=>({...b}));
+  // Keep opening and arriving cohorts in the same fixed shape. Policy/A-B searches
+  // replay this hot loop thousands of times; adding fields later deoptimizes it.
+  const groups=p.opening.map(b=>({model:b.model,age:b.age,qty:b.qty,cost:b.cost,price:b.price,fresh:b.fresh,
+    forceNow:b.forceNow,retail:0,historic:0,expectedLoss:0,due:false,forced:0}));
   const monthly=[],metrics=emptyMetrics();
   let totalInventory=0,budgetMonth=-1,boughtThisMonth=0,soldThisMonth=0;
   const incomingCost=sum(p.incoming,m=>m.cost*m.share);
@@ -324,7 +327,8 @@ function forecast(p, thresholds, edits={}, detail=true) {
     cash-=row.purchases+row.maintenance;
     lowestClosingCash=Math.min(lowestClosingCash,cash);
     if(buy>eps) for (const model of p.incoming) {
-      for(const gap of intakeDistribution(model,cfg))groups.push({model,qty:buy*model.share*gap.weight,age:-gap.days/DAYS_PER_MONTH,cost:model.cost,price:model.price,fresh:true});
+      for(const gap of intakeDistribution(model,cfg))groups.push({model,age:-gap.days/DAYS_PER_MONTH,qty:buy*model.share*gap.weight,
+        cost:model.cost,price:model.price,fresh:true,forceNow:undefined,retail:0,historic:0,expectedLoss:0,due:false,forced:0});
     }
     let wantRetail=0,wantHistoric=0,wantForced=0;
     for(const b of groups) {

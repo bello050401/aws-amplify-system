@@ -6,6 +6,7 @@ const root = path.resolve(__dirname, "..");
 const source = path.join(root, "mobile", "dist");
 const target = path.join(root, "public", "staff-app");
 if (!fs.existsSync(path.join(source, "index.html"))) throw new Error("Export the staff app before packaging it.");
+execFileSync(process.execPath,[path.join(root,'scripts/build-turnover-worker.mjs'),'--out-dir',source],{cwd:root,stdio:'inherit'});
 fs.mkdirSync(target, { recursive: true });
 fs.cpSync(source, target, { recursive: true });
 const css=execFileSync(process.execPath,[require.resolve('tailwindcss/lib/cli.js'),'-c',path.join(root,'mobile/outbound.tailwind.cjs'),'-i',path.join(root,'mobile/outbound.css'),'--minify'],{cwd:root,encoding:'utf8'});

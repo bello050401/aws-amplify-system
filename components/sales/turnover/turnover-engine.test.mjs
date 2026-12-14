@@ -45,6 +45,23 @@ test('one and three month comparisons use identical horizons regardless of the p
  assert.ok(one.comparisons[1].holdExpected>one.comparisons[0].holdExpected);
 });
 
+test('opening force-sale state stays isolated from newly purchased cohorts and subsequent replays',()=>{
+ const data=fixture(0),before=JSON.stringify(data);
+ const first=compareTurnoverDecisions(data,settings)[0];
+ for(const comparison of first.comparisons){
+  // The target is sold once, then its replacement remains unsold. A forced flag
+  // copied into fresh cohorts would repeatedly liquidate and repurchase it.
+  close(comparison.holdPurchasedQty,0);
+  close(comparison.replacementPurchasedQty,1);
+  close(comparison.incrementalPurchasedQty,1);
+  close(comparison.holdExpected,0);close(comparison.replacementExpected,0);
+ }
+ assert.equal(JSON.stringify(data),before);
+ assert.deepEqual(compareTurnoverDecisions(data,settings)[0],first);
+ const baseline=evaluateTurnoverPolicy(data,settings);
+ close(baseline.metrics.wholesaleQty,0);close(baseline.metrics.endingInventory,10000);
+});
+
 test('a seven day wholesale settlement permits a later same-month purchase and reduces available selling time',()=>{
  const data=fixture(.1);data.groups[0].months[0].retailProbability=.7;
  const instant=compareTurnoverDecisions(data,settings)[0].comparisons[0];

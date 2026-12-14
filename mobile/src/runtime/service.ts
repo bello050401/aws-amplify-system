@@ -15,6 +15,7 @@ import { isInventoryGallery, type InventoryGallery, type InventoryItem, type Inv
 import { isMobileFeatures, type MobileFeatures } from "../domain/access";
 import {waitForSalesRefresh} from '../../../lib/inventory/salesRefreshClient';
 import {fetchTurnoverReport,turnoverSession} from './turnoverReport';
+import {fetchBrowserTurnoverReport} from './turnoverWorker';
 import type {SalesResponse} from "../ui/SalesScreen";
 import type {MonthlyGoalsPorts} from '../ui/MonthlySalesGoals';
 import {validGoals,validGoalMonth} from '../../../lib/inventory/monthlyGoals';
@@ -410,6 +411,8 @@ export async function readSales(year:number,month:number,items=false):Promise<Sa
 }
 export async function readTurnover(signal?:AbortSignal) {
   const session=await turnoverSession(authenticatedSession);
+  if(isWeb)return fetchBrowserTurnoverReport(session.owner,{origin:API_ORIGIN,signal,
+    read:(path,requestSignal)=>monitoredFetch(API_ORIGIN+path,{method:'GET',credentials:'same-origin',redirect:'error',cache:'no-store',signal:requestSignal,headers:{Accept:'application/json'}})});
   const controller=new AbortController(),abort=()=>controller.abort();
   if(signal?.aborted)abort();
   signal?.addEventListener('abort',abort,{once:true});
