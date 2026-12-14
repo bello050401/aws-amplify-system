@@ -76,6 +76,8 @@ export interface StaffAppPorts extends EditorPorts {
   loadCategories?: () => Promise<CategoryChoice[]>;
   analysis?: AnalysisPorts;
   monthlyGoals?:MonthlyGoalsPorts;
+  openTurnoverDetails?:()=>Promise<void>;
+  loadTurnover?:(signal?:AbortSignal)=>Promise<import('../../../lib/inventory/turnover/reportTypes').TurnoverReport>;
   openSaleOperation?:(operation:"purchases"|"invoice")=>Promise<void>;
   quantityPlanning?: QuantityPlanningPorts;
   analysisToday?:string;
@@ -644,7 +646,7 @@ export function StaffApp({ ports, offline, preview, onToggleOffline, onLogout, w
             <View style={[s.rowRight,selecting&&{width:46}]}><View style={s.quantityBox}><Text style={s.quantity}>{item.quantityUnset?"—":item.quantity}</Text></View><Text numberOfLines={1} style={s.rowLocation}>● {item.location || "未設定"}</Text></View>
             </Pressable>
           </View>} />
-      </View> : tab === "outbound" ? <OutboundEntry offline={offline}/> : tab === "sales" && ports.loadSales ? <SalesScreen recalculateSales={ports.recalculateSales} monthlyGoals={ports.monthlyGoals} loadInventoryValue={ports.loadInventoryValue} analysis={ports.analysis} today={ports.analysisToday} analysisState={salesState} onAnalysisChange={changeAnalysis}
+      </View> : tab === "outbound" ? <OutboundEntry offline={offline}/> : tab === "sales" && ports.loadSales ? <SalesScreen openTurnoverDetails={ports.openTurnoverDetails} loadTurnover={features.sales?ports.loadTurnover:undefined} recalculateSales={ports.recalculateSales} monthlyGoals={ports.monthlyGoals} loadInventoryValue={ports.loadInventoryValue} analysis={ports.analysis} today={ports.analysisToday} analysisState={salesState} onAnalysisChange={changeAnalysis}
         renderSaleOperation={ports.renderSaleOperation} legacyMonth={legacyMonth} onLegacyMonthChange={setLegacyMonth} canIssueDocuments={canIssueDocuments} load={ports.loadSales} offline={offline}
         onOpen={id=>{
           if (!ports.loadDetail) return;

@@ -276,6 +276,7 @@ function reportedCosts(values,gaps) {
 }
 
 function forecast(p, thresholds, edits={}, detail=true) {
+  p.checkpoint?.();
   const cfg={...p.cfg,...edits}, limits=p.limits,step=cfg.stepMonths||1;
   let cash=limits.cash,lowestClosingCash=limits.cash,cashIncomplete=false;
   const receivables=[];
@@ -291,6 +292,7 @@ function forecast(p, thresholds, edits={}, detail=true) {
   const incomingPrep=sum(p.incoming,m=>m.prep*m.share);
   const incomingSpace=sum(p.incoming,m=>m.space*m.share);
   for(let tick=0;tick<Math.round(cfg.months/step);tick++) {
+    p.checkpoint?.();
     const month=1+tick*step;
     const calendarMonth=Math.floor(tick*step+eps);
     if(calendarMonth!==budgetMonth){budgetMonth=calendarMonth;boughtThisMonth=0;soldThisMonth=0;}
@@ -497,8 +499,10 @@ export function compareTurnoverDecisions(analysis,settings={},thresholds={}) {
   return p.errors?[]:candidates(p,thresholds);
 }
 
-export function runTurnoverSimulation(analysis,settings={}) {
+export function runTurnoverSimulation(analysis,settings={},runtime={}) {
+  runtime.checkpoint?.();
   const p=prepare(analysis||{},settings);
+  p.checkpoint=runtime.checkpoint;
   if(p.errors)return {status:'unavailable',notes:p.errors,scenarios:[],sensitivity:[],candidates:[],excluded:0,
     baseline:null,bestUniform:null,optimized:null,limits:null};
   const baseline={...forecast(p,{}),threshold:null};

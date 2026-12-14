@@ -105,7 +105,8 @@ function buildPeriod(lots,start,end,cfg) {
     prepLimit:cfg.monthlyMaintenanceLimit??bought,salesLimit:cfg.monthlySalesLimit??total(prior.filter(l=>l.end>=before),l=>l.quantity)/12,
     fixedCostsKnown:amount(cfg.monthlyOtherSga)&&(cfg.storageMode==='variable'||amount(rent))};
 }
-function replay(period,threshold,cfg) {
+function replay(period,threshold,cfg,checkpoint) {
+  checkpoint?.();
   const {start,end,arrivals}=period;
   let cash=period.cash,lowest=cash,contribution=0,overhead=0,boughtUnits=0,forcedUnits=0;
   let unknownSalesUnits=0,assumedExitUnits=0,monthBought=0,monthSold=0,variableStorage=0;
@@ -163,6 +164,7 @@ function replay(period,threshold,cfg) {
   }
   let recordedPending=[];
   for(let t=start;t<end;t++){
+    checkpoint?.();
     const date=new Date(t*DAY);
     if(date.getUTCDate()===1){monthSold=0;monthBought=0;}
     cash+=receivables.get(t)??0;receivables.delete(t);
@@ -212,7 +214,8 @@ function better(a,b) {
   if(funded(a)!==funded(b))return funded(a);
   return a.adjustedContribution>b.adjustedContribution+.01;
 }
-export function validateTurnoverPolicy(records,settings={},asOf,financialEvidence=null,manualKeys=[]) {
+export function validateTurnoverPolicy(records,settings={},asOf,financialEvidence=null,manualKeys=[],checkpoint) {
+  checkpoint?.();
   const today=day(asOf);
   if(today===null)return {status:'unavailable',reason:'分析日を確認できません。'};
   const end=day(iso(today).slice(0,7)+'-01'),cutoff=anniversary(end,-12),start=anniversary(cutoff,-12);
@@ -229,9 +232,9 @@ export function validateTurnoverPolicy(records,settings={},asOf,financialEvidenc
   if(!train.opportunities||!test.opportunities||!train.salesLimit||!test.salesLimit||
     !train.spaceLimit||!test.spaceLimit||!train.purchaseLimit||!test.purchaseLimit)
     return {...metadata,status:'unavailable',reason:'比較する各年度の仕入機会、倉庫・販売能力を確認できません。'};
-  const baseline=replay(train,null,early.settings);let selected=baseline;
-  for(let n=1;n<=12;n++){const trial=replay(train,n,early.settings);if(better(trial,selected))selected=trial;}
-  const reference=replay(test,null,late.settings),actual=selected.threshold===null?reference:replay(test,selected.threshold,late.settings);
+  const baseline=replay(train,null,early.settings,checkpoint);let selected=baseline;
+  for(let n=1;n<=12;n++){const trial=replay(train,n,early.settings,checkpoint);if(better(trial,selected))selected=trial;}
+  const reference=replay(test,null,late.settings,checkpoint),actual=selected.threshold===null?reference:replay(test,selected.threshold,late.settings,checkpoint);
   return {...metadata,status:'ok',threshold:selected.threshold,train:{baseline,selected},test:{baseline:reference,selected:actual},
     notes:[...(early.removed.length||late.removed.length?['開始時点で未取得だった会計資料は各年度から外しました。過去の明細から補えない経費は未確認です。固定費が不明な期間は営業利益を算出せず、仕入れ余力・必要資金にも未計上の支払いが残ります。']:[]),
       '直近の完了した12か月を検証用、その前の12か月を期限選定用とします。選定年の資金不足の有無と期末回収評価後の利益から、期限なしと1〜12か月の中で期限を決め、翌年は固定します。',

@@ -14,6 +14,7 @@ import { isInventoryItem } from "../domain/snapshot";
 import { isInventoryGallery, type InventoryGallery, type InventoryItem, type InventoryOptions, type InventoryThumbnail, type PendingPhoto, type UploadedPhoto } from "../domain/inventory";
 import { isMobileFeatures, type MobileFeatures } from "../domain/access";
 import {waitForSalesRefresh} from '../../../lib/inventory/salesRefreshClient';
+import {fetchTurnoverReport,turnoverSession} from './turnoverReport';
 import type {SalesResponse} from "../ui/SalesScreen";
 import type {MonthlyGoalsPorts} from '../ui/MonthlySalesGoals';
 import {validGoals,validGoalMonth} from '../../../lib/inventory/monthlyGoals';
@@ -406,6 +407,20 @@ export async function readSales(year:number,month:number,items=false):Promise<Sa
   const value=await jsonRequest('/api/mobile/sales?y='+year+'&m='+month+(items?'&items=1':''),session.cookie) as SalesResponse & {owner:string};
   if(value.owner!==session.owner)throw new Error("売上を取得できませんでした。");
   return value;
+}
+export async function readTurnover(signal?:AbortSignal) {
+  const session=await turnoverSession(authenticatedSession);
+  const controller=new AbortController(),abort=()=>controller.abort();
+  if(signal?.aborted)abort();
+  signal?.addEventListener('abort',abort,{once:true});
+  const timer=setTimeout(abort,90000);
+  try {
+    return await fetchTurnoverReport(session.owner,(offset,snapshotToken)=>monitoredFetch(
+      API_ORIGIN+'/api/mobile/sales/turnover?stockOffset='+offset+'&stockLimit=1000'+(snapshotToken?'&snapshotToken='+encodeURIComponent(snapshotToken):''),{
+        method:'GET',credentials:'same-origin',redirect:'error',cache:'no-store',signal:controller.signal,
+        headers:{Accept:'application/json',...(session.cookie?{Cookie:session.cookie}:{})}
+      }));
+  } finally {clearTimeout(timer);signal?.removeEventListener('abort',abort);}
 }
 export async function recalculateSales(signal?: AbortSignal): Promise<void> {
   const session = await authenticatedSession();

@@ -3,7 +3,7 @@ import {wholesalePorts} from '../runtime/service';
 import {WholesaleRejectedError} from '../domain/wholesale';
 import {partnerCatalogPorts} from '../runtime/service';
 import {ListPreferences} from '../domain/listPreferences';
-import {readInventoryValue,readInventoryAnalysis,inventoryQuantityPlanning,monthlyGoalsPorts,recalculateSales} from '../runtime/service';
+import {readInventoryValue,readInventoryAnalysis,inventoryQuantityPlanning,monthlyGoalsPorts,recalculateSales,readTurnover} from '../runtime/service';
 import { settingsPath } from "../../../lib/inventory/quantityPlanning/presentation";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -118,6 +118,7 @@ export function LiveApp() {
     };
     return {
     snapshot,searchCatalogStore,listPhotoCache,
+    openTurnoverDetails:async()=>{await Linking.openURL(API_ORIGIN+"/inventory/sales?view=turnover");},
     openSaleOperation:async operation=>{await Linking.openURL(API_ORIGIN+(operation==='purchases'?'/inventory/sale-candidates':'/inventory/documents'));},
     openEcListings:async page=>{await Linking.openURL(API_ORIGIN+'/inventory/listings'+(page==='markdown'?'/markdown':''));},
     markdown:{...markdownPorts,newMutationId:()=>Crypto.randomUUID(),load:async()=>{try{return await markdownPorts.load();}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}},queue:async request=>{try{return await markdownPorts.queue(request);}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}},jobs:async()=>{try{return await markdownPorts.jobs();}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}},status:async id=>{try{return await markdownPorts.status(id);}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}}},
@@ -236,7 +237,9 @@ export function LiveApp() {
     const results=await Promise.allSettled([ports?.snapshot.clearOnLogout(),ports?.searchCatalogStore?.clearOnLogout(),ports?.listPhotoCache?.clearOnLogout(),signOut(),clearLocalSession(),Image.clearDiskCache(),Image.clearMemoryCache()]);
     if(results.some(r=>r.status==='rejected'))setMessage("画面を閉じましたが、端末の保存情報を消去できない項目があります。ブラウザのサイトデータを消去してください。");
   };
-  if (ports) return <StaffApp key={userId} ports={{...ports,recalculateSales:access?.owner===userId && ["ADMIN","EDITOR"].includes(access.role)?ports.recalculateSales:undefined}} offline={offline} onLogout={logout} writesEnabled={canEdit && mobileWritesEnabled()}
+  if (ports) return <StaffApp key={userId} ports={{...ports,
+    loadTurnover:!offline&&access?.owner===userId&&access.role==="ADMIN"&&access.features.sales?readTurnover:undefined,
+    recalculateSales:access?.owner===userId && ["ADMIN","EDITOR"].includes(access.role)?ports.recalculateSales:undefined}} offline={offline} onLogout={logout} writesEnabled={canEdit && mobileWritesEnabled()}
     canManagePartnerCatalog={access?.owner===userId && access.role==="ADMIN"}
     partnerCatalogAccessRevoked={!!access && access.owner===userId && access.role!=="ADMIN"}
     canIssueDocuments={!offline && access?.owner===userId && access.role==="ADMIN"}

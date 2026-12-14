@@ -1,7 +1,8 @@
-import {GetCommand,PutCommand} from '@aws-sdk/lib-dynamodb';
+import {PutCommand} from '@aws-sdk/lib-dynamodb';
 import {inventoryDdb,inventoryTable} from '@/lib/inventory/categoryPersistence';
 import {reply,turnoverAdmin} from '@/lib/inventory/turnover/api';
 import {validTurnoverOverrides} from '@/lib/inventory/turnover/settings';
+import {loadTurnoverSettings} from '@/lib/inventory/turnover/savedSettings';
 
 export const dynamic='force-dynamic';
 const key={scope:'turnover-settings',id:'current'};
@@ -9,11 +10,7 @@ const table=()=>inventoryTable('InventoryAnalysisMetadata');
 export async function GET() {
   if (!await turnoverAdmin()) return reply({error:'forbidden'},403);
   try {
-    const {Item}=await inventoryDdb.send(new GetCommand({TableName:table(),Key:key,ConsistentRead:true}));
-    if (!Item) return reply({revision:0,overrides:{}});
-    const overrides=JSON.parse(Item.valueJson);
-    if (!Number.isSafeInteger(Item.revision)||Item.revision<1||!validTurnoverOverrides(overrides)) throw Error('settings_invalid');
-    return reply({revision:Item.revision,overrides});
+    return reply(await loadTurnoverSettings());
   } catch {return reply({error:'settings_unavailable'},503);}
 }
 

@@ -1,10 +1,11 @@
 import {MonthlySalesGoals,type MonthlyGoalsPorts} from './MonthlySalesGoals';
+import {TurnoverScreen,type TurnoverScreenProps} from './TurnoverScreen';
 import {disposalSummaryLabel} from '../../../lib/inventory/disposalSummary';
 import React,{useEffect,useRef,useState} from "react";
 import {ActivityIndicator,Modal,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type {SalesSummaryView} from "../../../lib/inventory/salesViewTypes";
-import {calculateItemGrossProfit,nowInJst,shiftYearMonth,formatJstDateTime,type SalesTargetItem} from "../../../lib/inventory/sales";
+import {nowInJst,shiftYearMonth,formatJstDateTime,type SalesTargetItem} from "../../../lib/inventory/sales";
 import {DailyPurchaseCosts} from "./DailyPurchaseCosts";
 import {SalesTrendChart} from "./SalesTrendChart";
 import {colors} from "./theme";
@@ -16,6 +17,8 @@ import {inventoryComparisonSelection} from '../../../lib/inventory/analysisUi/in
 import type {InventoryValueView} from '../../../lib/inventory/inventoryValue';
 export interface SalesResponse {view:SalesSummaryView;forecast:null|{averageDailySales:number;projectedMonthEndSales:number;month:number;today:number;totalDaysInMonth:number};forecastUnavailable:boolean;items?:SalesTargetItem[]}
 interface SalesProps {
+  loadTurnover?:TurnoverScreenProps['load'];
+  openTurnoverDetails?:TurnoverScreenProps['openDetails'];
   recalculateSales?: (signal?:AbortSignal)=>Promise<void>;
   load:(year:number,month:number,items?:boolean)=>Promise<SalesResponse>;
   loadInventoryValue?:(month?:string)=>Promise<InventoryValueView>;
@@ -35,9 +38,12 @@ export function SalesScreen(props:SalesProps) {
   const {analysisState:state,onAnalysisChange} = props;
   const today = props.today ?? jstDay();
   const change = onAnalysisChange;
-  const read = useAnalysis(props.analysis?.load,state.tab === 'inventory' && !state.slice ? analysisRequest(state,today) : null,!props.offline);
+  const [turnoverSelected,setTurnoverSelected]=useState(false);
+  const turnoverOpen=turnoverSelected&&!!props.loadTurnover;
+  const activeTab=turnoverOpen?'turnover':state.tab;
+  const read = useAnalysis(props.analysis?.load,activeTab === 'inventory' && !state.slice ? analysisRequest(state,today) : null,!props.offline);
   const comparisonSelection = inventoryComparisonSelection(state,read.data,today);
-  const historicalRead = useAnalysis(props.analysis?.load,state.tab==='inventory' && !state.slice && read.data?.status==='ok' ? comparisonSelection.request : null,!props.offline);
+  const historicalRead = useAnalysis(props.analysis?.load,activeTab==='inventory' && !state.slice && read.data?.status==='ok' ? comparisonSelection.request : null,!props.offline);
   const workflowComparison = comparisonSelection.request ? {day:comparisonSelection.day!,prior:historicalRead.data?.status==='ok'?historicalRead.data.inventoryValue:null,status:!historicalRead.data?'loading' as const:historicalRead.data.status==='ok'?undefined:historicalRead.data.status} : undefined;
   const inventoryView = read.data?.status === 'ok'
     ? {status:'ok' as const,value:{...read.data.inventoryValue,month:state.inventoryMonth || undefined}}
@@ -47,22 +53,24 @@ export function SalesScreen(props:SalesProps) {
     onOpen={props.onOpen} today={today} inventoryRead={state.tab === 'inventory' ? read : undefined} historicalRead={state.tab==='inventory'?historicalRead:undefined}/>;
   return <View style={{flex:1,backgroundColor:'white'}}>
     <View style={s.tabs} accessibilityLabel="売上・在庫の切り替え">
-      {TABS.map(({key,label})=><Pressable key={key} accessibilityRole="tab" accessibilityLabel={label} aria-selected={state.tab===key} accessibilityState={{selected:state.tab===key}}
-        onPress={()=>{if(key!==state.tab) change({tab:key,slice:null});}} style={[s.tab,state.tab===key&&s.tabActive]}>
-        <Text style={[s.tabText,state.tab===key&&s.tabTextActive]}>{label}</Text>
+      {TABS.map(({key,label})=><Pressable key={key} accessibilityRole="tab" accessibilityLabel={label} aria-selected={activeTab===key} accessibilityState={{selected:activeTab===key}}
+        onPress={()=>{setTurnoverSelected(false);if(key!==state.tab) change({tab:key,slice:null});}} style={[s.tab,activeTab===key&&s.tabActive]}>
+        <Text style={[s.tabText,activeTab===key&&s.tabTextActive]}>{label}</Text>
       </Pressable>)}
+      {props.loadTurnover&&<Pressable accessibilityRole="tab" accessibilityLabel="在庫回転・収益分析" aria-selected={turnoverOpen} accessibilityState={{selected:turnoverOpen}}
+        onPress={()=>setTurnoverSelected(true)} style={[s.tab,turnoverOpen&&s.tabActive]}><Text style={[s.tabText,turnoverOpen&&s.tabTextActive]}>在庫回転</Text></Pressable>}
     </View>
-    <View style={[s.screen,state.tab !== 'sales' && {display:'none'}]} accessibilityElementsHidden={state.tab!=='sales'}>
+    <View style={[s.screen,activeTab !== 'sales' && {display:'none'}]} accessibilityElementsHidden={activeTab!=='sales'}>
       <SalesSummaryScreen {...props}/>
     </View>
-    {state.tab === 'sales' ? null
+    {turnoverOpen&&props.loadTurnover ? <TurnoverScreen openDetails={props.openTurnoverDetails} load={props.loadTurnover} offline={props.offline}/> : state.tab === 'sales' ? null
       : state.tab === 'inventory' && props.loadInventoryValue && !state.slice
         ? <InventoryValueScreen load={props.loadInventoryValue} offline={props.offline} month={state.inventoryMonth || undefined}
             setMonth={inventoryMonth=>change({inventoryMonth:inventoryMonth??'',slice:null})} analysis={renderAnalysis()} analysisView={inventoryView} comparison={workflowComparison}/>
         : <ScrollView contentContainerStyle={s.body}>{renderAnalysis()}</ScrollView>}
   </View>;
 }
-function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,canIssueDocuments=false,legacyMonth:month,onLegacyMonthChange:setMonth,renderSaleOperation,analysis,analysisState,onAnalysisChange,today:analysisToday}:SalesProps){
+function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,legacyMonth:month,onLegacyMonthChange:setMonth,analysis,analysisState,onAnalysisChange,today:analysisToday}:SalesProps){
   const today=nowInJst(new Date());
   const [data,setData]=useState<SalesResponse|null>(null);const [error,setError]=useState("");const [busy,setBusy]=useState(false);
   const version=useRef(0);

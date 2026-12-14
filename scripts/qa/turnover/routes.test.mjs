@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 async function route(name) {
   const root=fileURLToPath(new URL('../../../',import.meta.url));
   const mock={
+    'server-only':'',
     '@/lib/inventory/turnover/api':`export const turnoverAdmin=async()=>globalThis.turnoverQa.owner;
       export const reply=(value,status=200)=>Response.json(value,{status});`,
     '@/lib/inventory/categoryPersistence':`export const inventoryDdb={send:command=>globalThis.turnoverQa.send(command)};

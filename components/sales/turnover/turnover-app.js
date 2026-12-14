@@ -3,6 +3,7 @@ import {SIMULATION_DEFAULTS} from './turnover-engine.js';
 import {showSettings,readSettings} from './turnover-settings.js';
 import {renderHistory,renderValidation,bindEvidenceRows} from './turnover-evidence.js';
 import {renderOverview,renderStockRows} from './turnover-overview.js';
+import {turnoverSettings} from './turnover-calculation.js';
 
 const endpoint='/api/inventory/turnover/';
 const pageSize=50;
@@ -86,7 +87,7 @@ export function mountTurnover(root) {
   }
   function apply(overrides) {
     manualKeys=Object.keys(overrides||{});
-    settings={...defaults,...overrides,categories:{...defaults.categories,...overrides.categories}};
+    settings=turnoverSettings(dataset.settingsEvidence,overrides);
     showSettings(one('setting-fields'),settings,CATEGORY_SPECS);
   }
   async function load() {
