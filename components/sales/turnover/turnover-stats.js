@@ -99,30 +99,38 @@ export function categoryStorage(category, settings={}) {
 const bandName = p => p===null?null:PRICE_BANDS[p<30000?0:p<100000?1:2];
 function observedRow(record, asOf, settings) {
   const category=classifyCategory(record.category,record.name);
-  const start=day(record.purchaseDate),end=day(record.saleDate),cost=money(record.purchaseCost);
+  const start=day(record.purchaseDate),listing=day(record.saleStartDate),end=day(record.saleEndDate??record.saleDate),cost=money(record.purchaseCost);
   if (start!==null && start>asOf) return null;
   const invalidSale=end!==null && start!==null && end<start;
-  const futureSale=record.status==='sold' && end!==null && end>asOf;
+  const futureSale=['sold','closed'].includes(record.status) && end!==null && end>asOf;
   const status=futureSale?'stock':record.status;
   const channel=record.channel==='retail' || record.channel==='wholesale' ? record.channel : 'unknown';
-  const durationEnd=status==='stock'?asOf:status==='sold' && !invalidSale && end!==null && end<=asOf?end:null;
+  const durationEnd=status==='stock'?asOf:['sold','closed'].includes(status) && !invalidSale && end!==null && end<=asOf?end:null;
+  const saleClockEnd=status==='stock'?asOf:['sold','closed'].includes(status) && end!==null && end<=asOf?end:null;
+  const validSaleClock=listing!==null && saleClockEnd!==null && listing<=saleClockEnd;
   const quantity=Number.isSafeInteger(record.quantity) && record.quantity>0 ? record.quantity : null;
   const initial=money(record.initialPrice);
   const proxy=cost!==null && settings.normalCostRatio>0 ? cost/settings.normalCostRatio : null;
   const band=bandName(initial??proxy);
-  return {...record,category,quantity,status,channel:futureSale?'unknown':channel,
-    saleDate:futureSale?null:record.saleDate,purchaseCost:cost,salePrice:futureSale?null:money(record.salePrice),
+  return {...record,category,quantity,status,exitType:futureSale?null:record.exitType,channel:futureSale?'unknown':channel,
+    saleStartDate:listing===null?null:iso(listing),saleEndDate:futureSale?null:record.saleEndDate??record.saleDate??null,
+    saleDate:futureSale?null:record.saleEndDate??record.saleDate??null,purchaseCost:cost,salePrice:futureSale?null:money(record.salePrice),
     currentPrice:futureSale?null:money(record.currentPrice),fee:futureSale?null:money(record.fee),
     shipping:futureSale?null:money(record.shipping),maintenance:futureSale?null:money(record.maintenance),
     ageMonths:durationEnd!==null && start!==null?monthsBetween(start,durationEnd):null,
+    saleAgeDays:validSaleClock?(saleClockEnd-listing)/DAY:null,
+    saleAgeMonths:validSaleClock?monthsBetween(listing,saleClockEnd):null,
+    preparationDays:start!==null && listing!==null && listing>=start && listing<=asOf?(listing-start)/DAY:null,
+    invalidSaleDuration:listing!==null && saleClockEnd!==null && listing>saleClockEnd,
     band,bandBasis:initial!==null?'initialPrice':proxy!==null?'costProxy':'unknown',invalidSale,
-    event:status==='stock'?'censored':status==='sold'?channel:null,...categoryStorage(category,settings)};
+    event:status==='stock'?'censored':status==='closed'?record.exitType:status==='sold'?channel:null,...categoryStorage(category,settings)};
 }
+const survivalAge = row => row.saleAgeMonths===undefined ? row.ageMonths : row.saleAgeMonths;
 function groupIntervals(rows) {
   const intervals=new Map();
   for (const r of rows) {
-    if (r.ageMonths===null || !r.event) continue;
-    const t=r.ageMonths,counts=intervals.get(t)||{censored:0,retail:0,wholesale:0,unknown:0};
+    if (survivalAge(r)===null || !r.event) continue;
+    const t=survivalAge(r),counts=intervals.get(t)||{censored:0,retail:0,wholesale:0,unknown:0,disposal:0,giveaway:0};
     counts[r.event]+=r.quantity;
     intervals.set(t,counts);
   }
@@ -130,18 +138,19 @@ function groupIntervals(rows) {
 }
 export function estimateSurvival(rows) {
   const times=groupIntervals(rows);
-  let atRisk=sum(rows,r=>r.ageMonths!==null && r.event ? r.quantity : 0);
+  let atRisk=sum(rows,r=>survivalAge(r)!==null && r.event ? r.quantity : 0);
   let survival=1, median=null,rmst=0,previous=0, at=0;
   const months=[];
   for (let m=1;m<=12;m++) {
     const risk=atRisk, startSurvival=survival;
-    let retail=0,wholesale=0,unknown=0,censored=0,local=1,retailP=0,wholesaleP=0,unknownP=0;
+    let retail=0,wholesale=0,unknown=0,disposal=0,giveaway=0,censored=0,local=1,retailP=0,wholesaleP=0,unknownP=0,disposalP=0,giveawayP=0;
     while (at<times.length && times[at][0]<=m) {
       const [t,d]=times[at++];
       rmst+=survival*(t-previous); previous=t;
-      const exits=d.retail+d.wholesale+d.unknown;
+      const exits=d.retail+d.wholesale+d.unknown+(d.disposal||0)+(d.giveaway||0);
       retailP+=local*d.retail/atRisk; wholesaleP+=local*d.wholesale/atRisk; unknownP+=local*d.unknown/atRisk;
-      retail+=d.retail; wholesale+=d.wholesale; unknown+=d.unknown; censored+=d.censored;
+      disposalP+=local*(d.disposal||0)/atRisk;giveawayP+=local*(d.giveaway||0)/atRisk;
+      disposal+=d.disposal||0;giveaway+=d.giveaway||0;retail+=d.retail; wholesale+=d.wholesale; unknown+=d.unknown; censored+=d.censored;
       local*=1-exits/atRisk; survival=startSurvival*local;
       if (median===null && survival<=0.5) median=t;
       atRisk-=exits+d.censored;
@@ -149,28 +158,30 @@ export function estimateSurvival(rows) {
     // Ending the last observation before a boundary does not establish a full month of exposure.
     const supported=risk>0 && (atRisk>0 || survival===0 || previous>=m);
     if (supported && previous<m) {rmst+=survival*(m-previous); previous=m;}
-    months.push({month:m,atRisk:risk,retail,wholesale,unknown,censored,
+    months.push({month:m,atRisk:risk,retail,wholesale,unknown,disposal,giveaway,censored,
+      disposalProbability:supported?disposalP:null,giveawayProbability:supported?giveawayP:null,
       retailProbability:supported?retailP:null,wholesaleProbability:supported?wholesaleP:null,
       unknownProbability:supported?unknownP:null,retainedProbability:supported?survival:(survival===0&&times.length?0:null),
       conditionalRetention:supported?local:null});
   }
   // Median can legitimately lie beyond the 12-month decision window.
   while (median===null && at<times.length) {
-    const [time,d]=times[at++],exits=d.retail+d.wholesale+d.unknown;
+    const [time,d]=times[at++],exits=d.retail+d.wholesale+d.unknown+(d.disposal||0)+(d.giveaway||0);
     survival*=1-exits/atRisk; atRisk-=exits+d.censored;
     if (survival<=0.5) median=time;
   }
-  const aged=rows.filter(r=>r.ageMonths>12 && r.event);
-  const exposure=sum(aged,r=>(r.ageMonths-12)*r.quantity);
+  const aged=rows.filter(r=>survivalAge(r)>12 && r.event);
+  const exposure=sum(aged,r=>(survivalAge(r)-12)*r.quantity);
   const exits=sum(aged,r=>r.event==='censored'?0:r.quantity);
   const eventProbability=exposure>=1 ? 1-Math.exp(-exits/exposure) : null;
   const tailRisk=cause=>eventProbability===null ? null : exits ? eventProbability*sum(aged,r=>r.event===cause?r.quantity:0)/exits : 0;
   return {months,medianMonths:median,restrictedMeanMonths:(times.at(-1)?.[0]>=12 || months.at(-1)?.retainedProbability===0)?rmst:null,
     tail:{ageFrom:12,recordCount:aged.length,exposureUnitMonths:exposure,retailProbability:tailRisk('retail'),
       wholesaleProbability:tailRisk('wholesale'),unknownProbability:tailRisk('unknown'),
+      disposalProbability:tailRisk('disposal'),giveawayProbability:tailRisk('giveaway'),
       conditionalRetention:eventProbability===null?null:1-eventProbability}};
 }
-const trackedFields=['purchaseDate','purchaseCost','saleDate','salePrice','fee','shipping','maintenance',
+const trackedFields=['saleStartDate','purchaseDate','purchaseCost','saleDate','salePrice','fee','shipping','maintenance',
   'currentPrice','quantity','brand','channel'];
 export function itemEconomics(row) {
   const age=money(row.ageMonths), unitStorage=money(row.monthlyStorage), cost=money(row.purchaseCost);
@@ -193,7 +204,7 @@ function missingFields(rows) {
     if (k==='currentPrice' && r.status!=='stock') continue;
     const value=r[k];
     if (value===null || value===undefined || value==='' || value==='unknown' ||
-        (k==='purchaseDate'||k==='saleDate') && day(value)===null) result[k]+=r.quantity??1;
+        (k==='purchaseDate'||k==='saleDate'||k==='saleStartDate') && day(value)===null) result[k]+=r.quantity??1;
   }
   return result;
 }
@@ -205,6 +216,49 @@ function mean(rows, fn) {
   }
   return {value:ratio(total,units),units};
 }
+// Quantity-weighted quantiles avoid expanding bulk lots into synthetic records.
+function weightedMedian(rows, value) {
+  const valid=rows.map(r=>({value:value(r),quantity:r.quantity})).filter(r=>Number.isFinite(r.value) && r.quantity>0).sort((a,b)=>a.value-b.value);
+  const units=sum(valid,r=>r.quantity); if (!units) return null;
+  const ranks=[Math.floor((units-1)/2),Math.floor(units/2)]; let cumulative=0, result=0,index=0;
+  for (const r of valid) {cumulative+=r.quantity;while(index<2 && ranks[index]<cumulative){result+=r.value;index++;}}
+  return result/2;
+}
+function durationSummary(rows) {
+  const known=rows.filter(r=>Number.isFinite(r.saleAgeDays));
+  return {units:sum(rows,r=>r.quantity),datedUnits:sum(known,r=>r.quantity),recordCount:rows.length,datedRecordCount:known.length,
+    missingStartUnits:sum(rows.filter(r=>day(r.saleStartDate)===null),r=>r.quantity),
+    invalidDateUnits:sum(rows.filter(r=>r.invalidSaleDuration),r=>r.quantity),
+    meanDays:mean(known,r=>r.saleAgeDays).value,medianDays:weightedMedian(known,r=>r.saleAgeDays)};
+}
+function channelDurations(rows) {
+  return Object.fromEntries(['retail','wholesale','unknown'].map(c=>[c,durationSummary(rows.filter(r=>r.channel===c))]));
+}
+function monthlyDurations(rows) {
+  const buckets=new Map();
+  for (const r of rows) {
+    if(r.status!=='sold' || day(r.saleEndDate)===null) continue;
+    const month=r.saleEndDate.slice(0,7);if(!buckets.has(month))buckets.set(month,[]);buckets.get(month).push(r);
+  }
+  return [...buckets].sort(([a],[b])=>a.localeCompare(b)).map(([month,members])=>({month,...durationSummary(members),
+    channels:channelDurations(members),categories:Object.fromEntries([...new Set(members.map(r=>r.category))].map(category=>{
+      const selected=members.filter(r=>r.category===category);return [category,{...durationSummary(selected),channels:channelDurations(selected)}];
+    }))}));
+}
+function preparationSummary(rows) {
+  const valid=rows.filter(r=>Number.isFinite(r.preparationDays));
+  const units=sum(valid,r=>r.quantity),counts=new Map();
+  for(const r of valid) counts.set(r.preparationDays,(counts.get(r.preparationDays)||0)+r.quantity);
+  return {meanDays:mean(valid,r=>r.preparationDays).value,medianDays:weightedMedian(valid,r=>r.preparationDays),
+    units,recordCount:valid.length,leadTimeDistribution:[...counts].sort((a,b)=>a[0]-b[0]).map(([days,n])=>({days,weight:n/units}))};
+}
+function portfolioSummary(rows) {
+  const cost=rows.filter(r=>Number.isFinite(r.purchaseCost)),space=rows.filter(r=>Number.isFinite(r.space)),listed=rows.filter(r=>Number.isFinite(r.saleAgeMonths));
+  return {stockUnits:sum(rows,r=>r.quantity),costKnownUnits:sum(cost,r=>r.quantity),capital:cost.length?sum(cost,r=>r.purchaseCost*r.quantity):null,
+    spaceKnownUnits:sum(space,r=>r.quantity),space:space.length?sum(space,r=>r.space*r.quantity):null,
+    listedUnits:sum(listed,r=>r.quantity),unlistedUnits:sum(rows.filter(r=>!Number.isFinite(r.saleAgeMonths)),r=>r.quantity),
+    purchaseDatedUnits:sum(rows.filter(r=>Number.isFinite(r.ageMonths)),r=>r.quantity)};
+}
 function channelFinancials(soldRows) {
   const result={};
   for (const channel of ['retail','wholesale','unknown']) {
@@ -212,15 +266,29 @@ function channelFinancials(soldRows) {
     const priced=members.filter(r=>r.salePrice!==null);
     const paired=priced.filter(r=>r.purchaseCost!==null);
     const net=mean(members,r=>itemEconomics(r).unitNetProfit);
+    const grossRecovery=paired.filter(r=>r.purchaseCost>0 && !r.settlementBasis);
+    const recovered=grossRecovery.filter(r=>r.fee!==null && r.shipping!==null);
+    const recoveryCost=sum(recovered,r=>r.purchaseCost*r.quantity),recoveryProceeds=sum(recovered,r=>(r.salePrice-r.fee-r.shipping)*r.quantity);
     result[channel]={units:sum(members,r=>r.quantity),priceKnownUnits:sum(priced,r=>r.quantity),pairedUnits:sum(paired,r=>r.quantity),
       revenue:priced.length?sum(priced,r=>r.salePrice*r.quantity):null,
       matchedRevenue:paired.length?sum(paired,r=>r.salePrice*r.quantity):null,
       grossProfit:paired.length?sum(paired,r=>(r.salePrice-r.purchaseCost)*r.quantity):null,
       cost:paired.length?sum(paired,r=>r.purchaseCost*r.quantity):null,netProfit:net.units?net.value*net.units:null,
-      netKnownUnits:net.units};
+      netKnownUnits:net.units,feeKnownUnits:sum(members.filter(r=>r.fee!==null),r=>r.quantity),
+      shippingKnownUnits:sum(members.filter(r=>r.shipping!==null),r=>r.quantity),
+      grossRecoveryCostRatio:ratio(sum(grossRecovery,r=>r.salePrice*r.quantity),sum(grossRecovery,r=>r.purchaseCost*r.quantity)),
+      recoveryGrossRecordCount:grossRecovery.length,recoveryGrossUnits:sum(grossRecovery,r=>r.quantity),
+      recoveryNetRecordCount:recovered.length,netSampleGrossCostRatio:ratio(sum(recovered,r=>r.salePrice*r.quantity),recoveryCost),
+      netRecoveryUnits:sum(recovered,r=>r.quantity),netRecoveryRecordCount:recovered.length,
+      netRecoveryCost:recovered.length?recoveryCost:null,netRecoveryProceeds:recovered.length?recoveryProceeds:null,
+      netRecoveryCostRatio:ratio(recoveryProceeds,recoveryCost)};
     if (!members.length) Object.assign(result[channel],{revenue:0,matchedRevenue:0,cost:0,grossProfit:0,netProfit:0});
   }
   return result;
+}
+function wholesaleAges(rows) {
+  return [[0,1],[1,2],[2,3],[3,4],[4,6],[6,12],[12,null]].map(([fromMonths,toMonths])=>({fromMonths,toMonths,
+    ...channelFinancials(rows.filter(r=>r.saleAgeMonths!==null && r.saleAgeMonths>=fromMonths && (toMonths===null || r.saleAgeMonths<toMonths))).wholesale}));
 }
 function groupStats(category, band, rows, settings) {
   const sold=rows.filter(r=>r.status==='sold'), stock=rows.filter(r=>r.status==='stock');
@@ -230,7 +298,7 @@ function groupStats(category, band, rows, settings) {
   const grossRows=sold.filter(r=>r.salePrice!==null && r.purchaseCost!==null);
   const gross=mean(grossRows,r=>r.salePrice-r.purchaseCost);
   const ratioRows=grossRows.filter(r=>r.salePrice>0);
-  const soldAge=mean(sold,r=>r.ageMonths);
+  const soldAge=mean(sold,r=>r.saleAgeMonths), soldDays=durationSummary(sold);
   const retailPrice=mean(retail,r=>r.salePrice),wholesalePrice=mean(wholesale,r=>r.salePrice);
   const fee=mean(retail,r=>r.fee),ship=mean(retail,r=>r.shipping),maint=mean(rows,r=>r.maintenance);
   const survival=estimateSurvival(rows);
@@ -257,21 +325,23 @@ function groupStats(category, band, rows, settings) {
     }
   }
   return {key:band===null?category:category+'|'+band,category,band,recordCount:rows.length,
-    purchasedUnits:sum(rows,q),stockUnits:sum(stock,q),soldUnits:sum(sold,q),retailSoldUnits:sum(retail,q),
+    purchasedUnits:sum(rows,q),closedUnits:sum(rows.filter(r=>r.status==='closed'),q),
+    disposalUnits:sum(rows.filter(r=>r.exitType==='disposal'),q),giveawayUnits:sum(rows.filter(r=>r.exitType==='giveaway'),q),stockUnits:sum(stock,q),soldUnits:sum(sold,q),retailSoldUnits:sum(retail,q),
     wholesaleSoldUnits:sum(wholesale,q),unknownSoldUnits:sum(sold.filter(r=>r.channel==='unknown'),q),
     meanCost:purchase.value,meanSalePrice:sale.value,meanRetailPrice:retailPrice.value,meanWholesalePrice:wholesalePrice.value,
     meanGrossProfit:gross.value,costRatio:ratio(sum(grossRows,r=>r.purchaseCost*r.quantity),sum(grossRows,r=>r.salePrice*r.quantity)),
     meanItemCostRatio:mean(ratioRows,r=>r.purchaseCost/r.salePrice).value,
-    meanSoldMonths:soldAge.value,...survival,space,monthlyStorage,cumulativeStorage,totalNetProfit:netUnits?net:null,
+    meanSoldMonths:soldAge.value,meanSoldDays:soldDays.meanDays,medianSoldDays:soldDays.medianDays,
+    saleDuration:soldDays,prepDelay:preparationSummary(rows),...survival,space,monthlyStorage,cumulativeStorage,totalNetProfit:netUnits?net:null,
     spaceMonthlyReturn:ratio(areaProfit,areaMonths),spaceAnnualReturn:ratio(areaProfit*12,areaMonths),
     spaceAnnualBeforeSellingCosts:ratio(beforeExpenses*12,beforeAreaMonths),
     capitalAnnualReturn:ratio(capitalProfit*12,capitalMonths),meanSoldAnnualReturn:ratio(personalReturn,returnUnits),
     meanRetailFee:fee.value,meanRetailShipping:ship.value,meanMaintenance:maint.value,
-    channels:channelFinancials(sold),
-    coverage:{purchaseCost:purchase.units,salePrice:sale.units,grossProfit:gross.units,holdingMonths:soldAge.units,
+    channels:channelFinancials(sold),wholesaleBySaleAge:wholesaleAges(sold),
+    coverage:{purchaseCost:purchase.units,salePrice:sale.units,grossProfit:gross.units,holdingMonths:mean(sold,r=>r.ageMonths).units,saleDuration:soldDays.datedUnits,
       retailPrice:retailPrice.units,wholesalePrice:wholesalePrice.units,retailFee:fee.units,retailShipping:ship.units,
       maintenance:maint.units,netProfit:netUnits,storageUnits:sum(storageRows,q),beforeExpenseSpaceUnits:sum(grossExposure,q),
-      survivalUnits:sum(rows.filter(r=>r.ageMonths!==null),q)},missing:missingFields(rows)};
+      survivalUnits:sum(rows.filter(r=>r.saleAgeMonths!==null),q)},missing:missingFields(rows)};
 }
 
 export function analyzeHistory(records,settings={},options={}) {
@@ -287,10 +357,10 @@ export function analyzeHistory(records,settings={},options={}) {
     if (row.category==='未分類') {
       excluded.unclassified++;
       if (row.status==='stock') unresolvedStock.push({id:row.id,name:row.name,brand:row.brand,ageMonths:row.ageMonths,
-        purchaseCost:row.purchaseCost,currentPrice:row.currentPrice,quantity:row.quantity,reason:'カテゴリー未分類'});
+        purchaseCost:row.purchaseCost,currentPrice:row.currentPrice,quantity:row.quantity,space:null,saleAgeMonths:row.saleAgeMonths,reason:'カテゴリー未分類'});
       continue;
     }
-    if (!['sold','stock'].includes(row.status)) {excluded.unknownStatus++;continue;}
+    if (!['sold','stock','closed'].includes(row.status)) {excluded.unknownStatus++;continue;}
     if (row.quantity===null) {excluded.missingQuantity++;continue;}
     if (row.invalidSale) excluded.invalidDates++;
     rows.push(row);
@@ -300,7 +370,7 @@ export function analyzeHistory(records,settings={},options={}) {
     if (!categories.has(r.category)) categories.set(r.category,[]);
     categories.get(r.category).push(r);
   }
-  const groups=[],bands=[],salePriceBands=[],stock=[],bandBasis={initialPrice:0,costProxy:0,unknown:0};
+  const groups=[],bands=[],salePriceBands=[],stock=[],productProfiles=[],bandBasis={initialPrice:0,costProxy:0,unknown:0};
   const minBand=Math.max(2,Math.floor(settings.minBandSamples||DEFAULT_SETTINGS.minBandSamples));
   for (const {name} of CATEGORY_SPECS) {
     const members=categories.get(name);
@@ -310,14 +380,30 @@ export function analyzeHistory(records,settings={},options={}) {
     const eligibleBands=new Set();
     for (const band of PRICE_BANDS) {
       const forecastMembers=members.filter(r=>r.band===band);
-      const dated=forecastMembers.filter(r=>r.ageMonths!==null);
+      const dated=forecastMembers.filter(r=>r.saleAgeMonths!==null);
       // Distinct records, not the quantity of one set, govern the evidence threshold.
-      if (dated.length>=minBand && dated.some(r=>r.event==='retail') && dated.some(r=>r.ageMonths>0)) {
+      if (dated.length>=minBand && dated.some(r=>r.event==='retail') && dated.some(r=>r.saleAgeMonths>0)) {
         bands.push(groupStats(name,band,forecastMembers,settings));
         eligibleBands.add(band);
       }
       const realized=members.filter(r=>r.status==='sold' && bandName(r.salePrice)===band);
       if (realized.length>=minBand) salePriceBands.push(groupStats(name,band,realized,settings));
+    }
+    const definitions=new Map();
+    for (const row of members) {
+      const brand=row.brand,condition=typeof row.conditionRating==='string' && row.conditionRating?row.conditionRating:null;
+      const candidates=[brand?{brand}:null,condition?{conditionRating:condition}:null,
+        brand&&row.band?{brand,band:row.band}:null,brand&&condition?{brand,conditionRating:condition}:null,
+        row.band&&condition?{band:row.band,conditionRating:condition}:null,
+        brand&&row.band&&condition?{brand,band:row.band,conditionRating:condition}:null].filter(Boolean);
+      for (const match of candidates) definitions.set(JSON.stringify(match),match);
+    }
+    for (const [id,match] of definitions) {
+      const selected=members.filter(r=>Object.entries(match).every(([key,value])=>r[key]===value));
+      const dated=selected.filter(r=>r.saleAgeMonths!==null);
+      if (dated.length<minBand || !dated.some(r=>r.event==='retail') || !dated.some(r=>r.saleAgeMonths>0)) continue;
+      const profile=groupStats(name,match.band??null,selected,settings);
+      productProfiles.push({...profile,key:name+'|profile|'+id,match:{category:name,...match},specificity:Object.keys(match).length});
     }
     for (const row of members) {
       bandBasis[row.bandBasis]+=row.quantity;
@@ -330,11 +416,14 @@ export function analyzeHistory(records,settings={},options={}) {
   const sold=rows.filter(r=>r.status==='sold' && day(r.saleDate)!==null && day(r.saleDate)>=first && day(r.saleDate)<=asOf && !r.invalidSale);
   const throughput={firstDate:Number.isFinite(first)?iso(first):null,monthsObserved,
     purchaseUnitsPerMonth:ratio(purchased,monthsObserved),soldUnitsPerMonth:ratio(sum(sold,r=>r.quantity),monthsObserved)};
-  return {asOf:iso(asOf),groups,bands,salePriceBands,stock,unresolvedStock,throughput,bandBasis,excluded,missing:missingFields(rows),
-    channels:channelFinancials(rows.filter(r=>r.status==='sold')),
+  return {asOf:iso(asOf),groups,bands,salePriceBands,productProfiles,stock,
+    monthlySaleDurations:monthlyDurations(rows),monthlySaleDurationExclusions:{
+      missingEndUnits:sum(records.filter(r=>r.saleEndMissing || r.status==='sold' && day(r.saleEndDate??r.saleDate)===null),r=>Number.isSafeInteger(r.quantity)&&r.quantity>0?r.quantity:0),
+      missingEndRecords:records.filter(r=>r.saleEndMissing || r.status==='sold' && day(r.saleEndDate??r.saleDate)===null).length},prepDelay:preparationSummary(rows),portfolio:{...portfolioSummary([...stock,...unresolvedStock.filter(r=>Number.isSafeInteger(r.quantity)&&r.quantity>0)]),unclassifiedUnits:sum(unresolvedStock,r=>r.quantity||0)},unresolvedStock,throughput,bandBasis,excluded,missing:missingFields(rows),
+    channels:channelFinancials(rows.filter(r=>r.status==='sold')),wholesaleBySaleAge:wholesaleAges(rows.filter(r=>r.status==='sold')),
     coverage:{inputRows:records.length,analyzedRows:rows.length,analyzedUnits:sum(rows,r=>r.quantity),
-      purchasedDatedUnits:purchased,stockUnits:sum(stock,r=>r.quantity),soldUnits:sum(rows.filter(r=>r.status==='sold'),r=>r.quantity),
-      survivalUnits:sum(rows.filter(r=>r.ageMonths!==null),r=>r.quantity)}};
+      closedUnits:sum(rows.filter(r=>r.status==='closed'),r=>r.quantity),purchasedDatedUnits:purchased,stockUnits:sum(stock,r=>r.quantity),soldUnits:sum(rows.filter(r=>r.status==='sold'),r=>r.quantity),
+      survivalUnits:sum(rows.filter(r=>r.saleAgeMonths!==null),r=>r.quantity)}};
 }
 
 // Integrate a grouped competing-risk curve over a fractional month interval.
@@ -358,21 +447,27 @@ function retailRiskBetween(group, start, end) {
   return Math.max(0,Math.min(1,p));
 }
 
+export function matchingProductProfiles(profiles,row) {
+  return (profiles||[]).filter(p=>p.match&&Object.entries(p.match).every(([field,wanted])=>row[field]===wanted))
+    .sort((a,b)=>b.specificity-a.specificity||b.recordCount-a.recordCount);
+}
 export function validateHistory(records,settings={},options={}) {
   const end=day(options.asOf??new Date().toISOString().slice(0,10));
   if (end===null) throw Error('検証日を確認してください。');
   const holdoutMonths=Math.min(12,Math.max(1,Math.floor(options.holdoutMonths??3)));
   const cutoff=anniversary(end,-holdoutMonths);
   const training=records.filter(r=>{
-    const purchased=day(r.purchaseDate);
-    return purchased!==null && purchased<=cutoff && (r.status!=='sold' || day(r.saleDate)!==null);
+    const acquired=day(r.purchaseDate),started=day(r.saleStartDate),ended=day(r.saleEndDate??r.saleDate);
+    return (acquired!==null?acquired<=cutoff:started!==null && started<=cutoff) && (!['sold','closed'].includes(r.status) || ended!==null);
   }).map(r=>{
-    const sold=day(r.saleDate);
+    const sold=day(r.saleEndDate??r.saleDate);
     // No sale, cost, price, channel or status observed after the cutoff is used as a predictor.
-    if (r.status==='sold' && sold>cutoff) return {...r,status:'stock',saleDate:null,salePrice:null,
-      fee:null,shipping:null,maintenance:null,currentPrice:null,channel:'unknown'};
+    if (['sold','closed'].includes(r.status) && sold>cutoff) return {...r,status:'stock',exitType:null,saleDate:null,saleEndDate:null,salePrice:null,
+      saleStartDate:day(r.saleStartDate)!==null && day(r.saleStartDate)<=cutoff?r.saleStartDate:null,
+      fee:null,shipping:null,maintenance:null,currentPrice:null,conditionRating:null,channel:'unknown'};
     // Undated maintenance on inventory still open today may have happened during the holdout.
-    return {...r,currentPrice:null,maintenance:r.status==='sold'?r.maintenance:null};
+    return {...r,currentPrice:null,conditionRating:null,saleStartDate:day(r.saleStartDate)!==null && day(r.saleStartDate)<=cutoff?r.saleStartDate:null,
+      maintenance:r.status==='sold'?r.maintenance:null};
   });
   const model=analyzeHistory(training,settings,{asOf:iso(cutoff)});
   const models=new Map([...model.groups,...model.bands].map(g=>[g.key,g]));
@@ -390,21 +485,25 @@ export function validateHistory(records,settings={},options={}) {
   };
   let expected=0,actual=0,loss=0;
   for (const r of records) {
-    const start=day(r.purchaseDate), sold=day(r.saleDate);
+    const start=day(r.saleStartDate), sold=day(r.saleEndDate??r.saleDate);
     if (start===null || start>cutoff || !Number.isSafeInteger(r.quantity) || r.quantity<1 ||
-        !['stock','sold'].includes(r.status) || r.status==='sold' && (sold===null || sold<=cutoff)) continue;
+        !['stock','sold','closed'].includes(r.status) || ['sold','closed'].includes(r.status) && (sold===null || sold<=cutoff)) continue;
     const category=classifyCategory(r.category,r.name);
     if (!BASE_CATEGORY_CONFIG[category]) continue;
     result.eligibleUnits+=r.quantity;
     if (r.status==='sold' && sold<=end && !['wholesale','retail'].includes(r.channel)) {
       result.unknownOutcomeUnits+=r.quantity;result.skippedUnits+=r.quantity;continue;
     }
-    const known=observedRow({...r,status:'stock',saleDate:null},cutoff,{...DEFAULT_SETTINGS,...settings});
+    const known=observedRow({...r,status:'stock',saleDate:null,saleEndDate:null,conditionRating:null,currentPrice:null},cutoff,{...DEFAULT_SETTINGS,...settings});
     const startAge=monthsBetween(start,cutoff), endAge=monthsBetween(start,end);
+    if (!known) {result.skippedUnits+=r.quantity;continue;}
     const band=models.get(category+'|'+known.band), group=models.get(category);
-    let profile=band || group;
-    let probability=profile?retailRiskBetween(profile,startAge,endAge):null;
-    if (probability===null && group && group!==profile) {profile=group;probability=retailRiskBetween(group,startAge,endAge);}
+    let profile=null,probability=null;
+    for(const segment of [...matchingProductProfiles(model.productProfiles,known),band,group]){
+      if(!segment)continue;
+      probability=retailRiskBetween(segment,startAge,endAge);
+      if(probability!==null){profile=segment;break;}
+    }
     if (probability===null) {result.skippedUnits+=r.quantity;continue;}
     const truth=r.status==='sold' && sold<=end && r.channel==='retail' ? 1 : 0;
     result.testUnits+=r.quantity; expected+=probability*r.quantity; actual+=truth*r.quantity;

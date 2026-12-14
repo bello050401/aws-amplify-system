@@ -21,8 +21,8 @@ test('annual comparison includes the conventional policy, 12 timing choices, spa
   assert.equal(r.baseline.monthly.length,12);
   assert.equal(r.sensitivity.length,8);
   assert.deepEqual(r.sensitivity.slice(0,5).map(c=>c.wholesaleCostRatio),[.8,.9,1,1.1,1.2]);
-  assert.ok(r.optimized.metrics.operatingProfit>=r.baseline.metrics.operatingProfit-1e-6);
-  assert.ok(r.optimized.metrics.operatingProfit>=r.bestUniform.metrics.operatingProfit-1e-6);
+  assert.ok(r.optimized.metrics.economicContribution>=r.baseline.metrics.economicContribution-1e-6);
+  assert.ok(r.optimized.metrics.economicContribution>=r.bestUniform.metrics.economicContribution-1e-6);
   for(const s of [r.baseline,...r.scenarios,r.optimized]) {
     let cash=baseSettings.initialCash;
     for(const m of s.monthly) {
@@ -56,7 +56,8 @@ test('known marked-down prices cap only the corresponding current units, includi
   close(r.baseline.metrics.retailRevenue,800);close(r.baseline.metrics.retailQty,4);
   const marked=r.candidates.find(c=>c.id==='1'),regular=r.candidates.find(c=>c.id==='regular');
   close(marked.expectedSalePrice,150);close(regular.expectedSalePrice,250);
-  close(marked.holdExpected,30);close(regular.holdExpected,130);
+  // Fixed rent belongs to the shared portfolio and cancels in a single-item decision.
+  close(marked.holdExpected,40);close(regular.holdExpected,140);
   r=runTurnoverSimulation({...d,stock:d.stock.map(b=>({...b,ageMonths:12}))},{...baseSettings,months:1,monthlySalesLimit:5,monthlyPurchaseLimit:0});
   close(r.scenarios[0].metrics.wholesaleRevenue,300);
 });
@@ -75,7 +76,7 @@ test('missing costs remain missing in reported operating profit and unknown dura
   const d=dataset();d.stock[0].ageMonths=null; d.groups[0].meanRetailFee=null;
   const r=runTurnoverSimulation(d,{...baseSettings,months:1,warehouseSpaces:1,monthlyOtherSga:null});
   assert.equal(r.status,'provisional');assert.equal(r.excluded,1);
-  assert.equal(r.optimizationBasis,'contribution');assert.equal(r.baseline.metrics.operatingProfit,null);assert.equal(r.baseline.metrics.otherSga,null);
+  assert.equal(r.optimizationBasis,'economicContribution');assert.equal(r.baseline.metrics.operatingProfit,null);assert.equal(r.baseline.metrics.otherSga,null);
   close(r.baseline.metrics.purchases,0);close(r.baseline.metrics.averageInventory,100);
   assert.equal(r.candidates[0].probability,null);
   assert.equal(runTurnoverSimulation({groups:[],stock:[]},{}).status,'unavailable');
@@ -83,10 +84,11 @@ test('missing costs remain missing in reported operating profit and unknown dura
 
 test('historic wholesale is distinct, probabilities depend on attained age and worse demand affects only new entrants',()=>{
   const d=dataset(0,13);d.groups[0].tail={retailProbability:.2,wholesaleProbability:.3,unknownProbability:0};d.groups[0].meanWholesalePrice=80;
+  d.groups[0].channels={wholesale:{grossRecoveryCostRatio:.8}};
   const r=runTurnoverSimulation(d,{...baseSettings,months:1,monthlyPurchaseLimit:0});
   close(r.baseline.metrics.wholesaleRevenue,24);close(r.baseline.metrics.retailRevenue,50);
   close(r.candidates[0].probability,.2);close(r.candidates[0].cumulativeStorage,130);
-  const later=dataset(0,23);later.groups[0].tail=d.groups[0].tail;
+  const later=dataset(0,23);later.groups[0].tail=d.groups[0].tail;later.groups[0].channels=d.groups[0].channels;
   const comparison=runTurnoverSimulation(later,{...baseSettings,months:1,monthlyPurchaseLimit:0});
   close(comparison.candidates[0].holdExpected,r.candidates[0].holdExpected);
   const bad=r.sensitivity.find(row=>row.label.includes('2割'));
@@ -136,9 +138,9 @@ test('individual one-month marginal decision excludes incurred storage and respe
   const d=dataset(0,15);
   d.groups[0].months[0].retailProbability=1;
   d.groups[0].tail={retailProbability:0,wholesaleProbability:0};
-  const cfg={...baseSettings,months:2,initialCash:0,warehouseSpaces:1,monthlySalesLimit:5};
+  const cfg={...baseSettings,months:2,initialCash:0,warehouseSpaces:1,monthlySalesLimit:5,monthlyFixedRent:0,monthlyOtherSga:0};
   const r=runTurnoverSimulation(d,cfg),item=r.candidates[0];
-  close(item.holdExpected,-10);close(item.replacementExpected,130);close(item.delta,140);
+  close(item.holdExpected,0);close(item.replacementExpected,140);close(item.delta,140);
   close(item.cumulativeStorage,150);assert.equal(item.candidate,true);
   const blocked=runTurnoverSimulation(d,{...cfg,monthlyMaintenanceLimit:0}).candidates[0];
   assert.equal(blocked.candidate,false);

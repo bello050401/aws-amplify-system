@@ -1,5 +1,6 @@
 const nullable = new Set(['initialCash','warehouseSpaces','monthlyPurchaseLimit','monthlyMaintenanceLimit',
-  'monthlySalesLimit','monthlyFixedRent','monthlyOtherSga','retailFeeRate','retailShipping','maintenancePerUnit']);
+  'monthlySalesLimit','monthlyFixedRent','monthlyOtherSga','retailFeeRate','retailShipping','maintenancePerUnit',
+  'procurementDays','preparationDays','retailSettlementDays','wholesaleSettlementDays','monthlyLossRate']);
 const numeric = new Set([...nullable,'targetMonthlySales','targetAnnualSales','normalCostRatio','targetTurnMonths',
   'targetInventory','rentPerTsubo','chairsPerTsubo','wholesaleCostRatio','months','minBandSamples',
   'wholesaleTransport','wholesaleFeeRate','newSaleMultiplier','purchaseLimitMultiplier']);
@@ -14,6 +15,7 @@ export function validTurnoverOverrides(values:unknown):values is Record<string,u
   if (!obj(values)) return false;
   return Object.entries(values).every(([key,v])=>{
     if (key==='storageMode') return v==='fixed'||v==='variable';
+    if (key==='recoverySource') return v==='observed'||v==='assumed';
     if (key==='categories') return obj(v) && Object.entries(v).every(([category,row])=>
       categoryNames.has(category) && obj(row) && Object.keys(row).length===2 &&
       (category==='小物' && row.space===null || amount(row.space) && row.space>0) &&
@@ -24,7 +26,8 @@ export function validTurnoverOverrides(values:unknown):values is Record<string,u
     if (!amount(v) || positive.has(key) && v===0) return false;
     if (key==='months') return Number.isInteger(v) && v>=1 && v<=36;
     if (key==='minBandSamples') return Number.isInteger(v) && v>=2;
-    if (key==='retailFeeRate'||key==='wholesaleFeeRate') return v<=1;
+    if (key==='retailFeeRate'||key==='wholesaleFeeRate'||key==='monthlyLossRate') return v<=1;
+    if (key.endsWith('Days')) return Number.isInteger(v) && v<=3650;
     return true;
   });
 }

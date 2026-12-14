@@ -21,7 +21,7 @@ export function mountTurnover(root) {
   const one=id=>root.querySelector('#'+id);
   const listen=(element,type,fn)=>element.addEventListener(type,fn,{signal:events.signal});
   const notice=one('notice'),form=one('conditions'),retry=one('retry');
-  let dataset,defaults,settings,result,worker,revision;
+  let dataset,defaults,settings,result,worker,revision,manualKeys=[];
   let active='overview',selection='category',page=0,saving=false,loading=false;
 
   function stock() {
@@ -77,13 +77,15 @@ export function mountTurnover(root) {
       result=data;
       notice.textContent='';
       const names=result.history.groups.map(g=>g.category);
-      categories(one('hist-cat'),names,false);
+      categories(one('hist-cat'),names,true);
       categories(one('inv-cat'),[...new Set(result.simulation.candidates.map(r=>r.category))],true);
       show();
     };
-    worker.postMessage({records:dataset.records,asOf:dataset.asOf,settings});
+    worker.postMessage({records:dataset.records,asOf:dataset.asOf,settings,markdownEvidence:dataset.markdownEvidence,
+      financialEvidence:dataset.settingsEvidence,manualKeys});
   }
   function apply(overrides) {
+    manualKeys=Object.keys(overrides||{});
     settings={...defaults,...overrides,categories:{...defaults.categories,...overrides.categories}};
     showSettings(one('setting-fields'),settings,CATEGORY_SPECS);
   }

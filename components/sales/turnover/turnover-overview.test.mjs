@@ -46,3 +46,26 @@ test('stock lists unit values, expected difference, availability of a decision a
   assert.ok(html.includes('&lt;test&gt;'));assert.ok(!html.includes('<test>'));
   for (const s of ['業者間販売候補','40%','累積配賦保管費','継続期待収益','入れ替え期待収益','1,000円']) assert.ok(html.includes(s));
 });
+
+test('owner summary compares continuing and all twelve policies with resources and terminal assets',()=>{
+  const html=renderOverview(result(),{months:12});
+  for (const text of ['同じ経営資源','このまま継続','期末在庫原価','期末資金','スタッフの処理能力','実際の最適月数を保証']) assert.ok(html.includes(text),text);
+  assert.ok(!html.includes('カテゴリー別の推奨案'));
+});
+
+test('product decisions compare the same one and three month horizons and disclose unknown evidence',()=>{
+  const html=renderStockRows([{name:'<椅子>',quantity:1,comparisons:[
+    {months:1,holdExpected:100,replacementExpected:200,delta:100,holdTerminalNet:500,replacementTerminalNet:400,funding:'funded',assumptions:['<assumption>']},
+    {months:3,holdExpected:null,replacementExpected:null,delta:null,funding:'unverified'}]}]);
+  for(const text of ['1か月','3か月','A：通常販売で待つ','B：業者間販売して入れ替える','期末回収見込','未確認','未算出','&lt;assumption&gt;']) assert.ok(html.includes(text),text);
+  assert.ok(!html.includes('<椅子>'));assert.ok(!html.includes('NaN'));
+});
+
+test('terminal-adjusted ranking distinguishes accounting P&L and leads with unavailable funding',()=>{
+  const sim=result();sim.optimizationBasis='economicProfit';
+  for(const s of [sim.baseline,sim.optimized,...sim.scenarios])Object.assign(s.metrics,{economicProfit:20000,economicContribution:20000,funding:'shortfall',cashShortfall:5000});
+  const html=renderOverview(sim,{months:12});
+  for(const text of ['この資金条件で採用できる一律の入れ替え期限は確認できません','期末価値調整後の期待利益','会計上の営業利益','月末の最大資金不足額'])assert.ok(html.includes(text),text);
+  for(const s of [sim.baseline,sim.optimized,...sim.scenarios])s.metrics.funding='funded';
+  assert.ok(renderOverview(sim,{months:12}).includes('一律の期限を設けず販売を続ける方が有利でした（試算）'));
+});

@@ -22,7 +22,7 @@ export function TurnoverPanel() {
   }, []);
   return <div className="turnover-dashboard" ref={root}>
     <div className="intro">
-      <div><h2>在庫回転・収益分析</h2><p id="asof">販売・仕入れ・保有中の在庫を読み込んでいます。</p></div>
+      <div><h2>在庫回転・収益分析</h2><p>同じ資金・倉庫・人員で、販売を待つ場合と入れ替える場合を比較します。</p><p id="asof">販売・仕入れ・保有中の在庫を読み込んでいます。</p></div>
       <button type="button" data-open="settings">試算条件を変更</button>
     </div>
     <p role="status" id="notice" className="notice"/>
@@ -33,13 +33,13 @@ export function TurnoverPanel() {
     </nav>
     <section id="turnover-overview" className="panel" data-panel="overview"><div id="performance"/></section>
     <section id="turnover-history" className="panel" data-panel="history" hidden>
-      <h3>カテゴリー別の保有期間と収益</h3>
+      <h3>実際の販売日数・カテゴリー別の収益</h3>
       <label className="inline">カテゴリー <select id="hist-cat"/></label><div id="category-analysis"/>
     </section>
     <section id="turnover-inventory" className="panel" data-panel="inventory" hidden>
       <h3>保有中の商品</h3>
       <div className="tools"><label>カテゴリー <select id="inv-cat"/></label>
-        <label>表示 <select id="inv-filter"><option value="all">すべて</option><option value="candidate">業者間販売候補</option><option value="overdue">推奨保有期間に到達</option></select></label>
+        <label>表示 <select id="inv-filter"><option value="all">すべて</option><option value="candidate">業者間販売候補</option><option value="overdue">比較案の保有期間に到達</option></select></label>
         <label>商品名・ブランド <input type="search" id="inv-search"/></label>
       </div><div id="stock-results"/>
       <div className="pager"><button type="button" id="prev">前へ</button><span id="page-label"/><button type="button" id="next">次へ</button></div>

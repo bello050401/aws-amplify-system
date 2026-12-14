@@ -17,6 +17,11 @@ test('duration, denominator, unrecognized category and nonfinite numbers are rej
     {categories:{'小物':{space:null,monthlyOverride:null}}},{status:'sold'},JSON.parse('{"__proto__":{}}')])
     assert.equal(validTurnoverOverrides(value),false);
 });
+test('timing inputs preserve unknown, measured zero and bounded day counts',()=>{
+  assert.ok(validTurnoverOverrides({procurementDays:null,preparationDays:5,retailSettlementDays:0,wholesaleSettlementDays:30,monthlyLossRate:0.03}));
+  for(const value of [{retailSettlementDays:-1},{wholesaleSettlementDays:3651},{preparationDays:1.5},{monthlyLossRate:1.01}])
+    assert.equal(validTurnoverOverrides(value),false);
+});
 test('saving unchanged percentage and cost evidence preserves full source precision',()=>{
   const defaults={...DEFAULT_SETTINGS,...SIMULATION_DEFAULTS,retailShipping:101.123456789,retailFeeRate:0.08333333333333};
   const values={};

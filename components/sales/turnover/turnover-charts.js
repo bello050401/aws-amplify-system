@@ -34,12 +34,13 @@ export function chart(title,labels,series,{unit='',highlight=-1,highlightLabel='
    const ink=inks[k%inks.length];if(!bars&&!xvalues)art+='<path stroke="'+ink+'" stroke-width="2.6" fill="none" d="'+path+'"/>';
    s.values.forEach((v,i)=>{
      if(!Number.isFinite(v)||(xvalues&&!Number.isFinite(xvalues[i])))return;
-     const px=x(i),py=y(v),color=i===highlight?'#b2471e':ink,bw=Math.min(plotW/labels.length*.62,56);
+     const cluster=Math.min(plotW/labels.length*.62,56),bw=cluster/(bars?series.length:1);
+     const px=x(i)+(bars?(k-(series.length-1)/2)*bw:0),py=y(v),selected=i===highlight&&k===0,color=selected?'#b2471e':ink;
      const horizontal=xvalues?'・'+xlabel+' '+n.format(xvalues[i])+xunit:'';
-     const tooltip='<title>'+esc(labels[i]+horizontal+'・'+s.name+' '+n.format(v)+unit+(i===highlight?'（'+highlightLabel+'）':''))+'</title>';
+     const tooltip='<title>'+esc(labels[i]+horizontal+'・'+s.name+' '+n.format(v)+unit+(selected?'（'+highlightLabel+'）':''))+'</title>';
      if(bars)art+='<rect x="'+(px-bw/2)+'" y="'+Math.min(py,y(0))+'" width="'+bw+'" height="'+Math.max(1,Math.abs(py-y(0)))+'" fill="'+color+'">'+tooltip+'</rect>';
-     else art+='<circle cx="'+px+'" cy="'+py+'" r="'+(i===highlight?5.8:3.1)+'" fill="'+color+'">'+tooltip+'</circle>';
-     if(i===highlight)art+='<circle cx="'+px+'" cy="'+py+'" r="8.3" stroke="#a84d2e" fill="none"/>';
+     else art+='<circle cx="'+px+'" cy="'+py+'" r="'+(selected?5.8:3.1)+'" fill="'+color+'">'+tooltip+'</circle>';
+     if(selected)art+='<circle cx="'+px+'" cy="'+py+'" r="8.3" stroke="#a84d2e" fill="none"/>';
    });
  });
  const legend=series.map((s,k)=>'<span><i class="dot" style="background:'+inks[k%inks.length]+'"></i>'+esc(s.name)+'</span>').join('');

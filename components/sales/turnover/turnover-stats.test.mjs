@@ -5,7 +5,8 @@ import {analyzeHistory,categoryStorage,classifyCategory,estimateSurvival,monthsB
 
 const close=(v,n)=>assert.ok(Math.abs(v-n)<1e-8,`${v} != ${n}`);
 const row=(data={})=>({id:'x',name:'ダイニングチェア',category:'ダイニングチェア',brand:'test',
-  purchaseDate:'2024-01-01',purchaseCost:10000,quantity:1,currentPrice:25000,
+  // Explicit registered listing date preserves original fixture intent under the strict sales clock.
+  purchaseDate:'2024-01-01',saleStartDate:'2024-01-01',purchaseCost:10000,quantity:1,currentPrice:25000,
   status:'stock',channel:'unknown',saleDate:null,salePrice:null,fee:null,shipping:null,maintenance:0,...data});
 const retail=(data={})=>row({status:'sold',saleDate:'2024-02-01',channel:'retail',salePrice:30000,fee:3000,shipping:1000,...data});
 const history=(rows,settings={})=>analyzeHistory(rows,settings,{asOf:'2024-04-01'});
@@ -70,7 +71,7 @@ test('fees, allocated storage, period exposure and costs stay paired with their 
   close(giveaway.costRatio,2/3);close(giveaway.meanItemCostRatio,1/3);
 });
 test('missing expenses, uncertain status and absent dates are reported without zero-filling prices or duration',()=>{
-  const a=history([retail({fee:null,purchaseDate:null}),row({id:'q',quantity:null}),row({id:'status',status:'unknown'}),
+  const a=history([retail({fee:null,purchaseDate:null,saleStartDate:null}),row({id:'q',quantity:null}),row({id:'status',status:'unknown'}),
     row({id:'unclassified',name:'商品A',category:null}),row({id:'rug',category:'ラグ・カーペット'})]);
   const g=a.groups[0];
   assert.equal(g.meanRetailFee,null);assert.equal(g.totalNetProfit,null);assert.equal(g.medianMonths,null);
@@ -87,8 +88,8 @@ test('bands use acquisition-known values, not realized sales; a single bulk lot 
   assert.equal(a.bandBasis.costProxy,102);
 });
 test('holdout trains only on information observable at the split, and realized holdout prices never change predictions',()=>{
-  const records=[retail({id:'old',purchaseDate:'2023-10-01',saleDate:'2024-04-01'}),
-    row({id:'long',purchaseDate:'2023-08-01'}),
+  const records=[retail({id:'old',purchaseDate:'2023-10-01',saleStartDate:'2023-10-01',saleDate:'2024-04-01'}),
+    row({id:'long',purchaseDate:'2023-08-01',saleStartDate:'2023-08-01'}),
     retail({id:'later',purchaseDate:'2024-01-01',saleDate:'2024-06-01',salePrice:500000}),
     row({id:'open',purchaseDate:'2024-01-01'})];
   const opts={asOf:'2024-07-01',holdoutMonths:3};
@@ -101,4 +102,75 @@ test('holdout trains only on information observable at the split, and realized h
   assert.equal(b.monetary.retailRevenue.actual,42);
   assert.equal(a.monetary.grossProfit.actual,490000);
   assert.ok(a.brierScore>=0 && a.brierScore<=1);
+});
+
+test('registered sales clock governs monthly exact-day mean/median and survival while acquisition governs storage',()=>{
+  const a=history([
+    retail({id:'short',saleStartDate:'2024-01-22',saleEndDate:'2024-02-01',quantity:3}),
+    retail({id:'long',saleStartDate:'2024-01-01',saleEndDate:'2024-02-10'}),
+    retail({id:'missing',saleStartDate:null,saleEndDate:'2024-02-10',quantity:2}),
+    retail({id:'bad',saleStartDate:'2024-02-11',saleEndDate:'2024-02-10'}),
+    retail({id:'no-end',saleDate:null,saleStartDate:'2024-01-01'}),
+    row({id:'unlisted',saleStartDate:null})]);
+  const m=a.monthlySaleDurations[0],g=a.groups[0];
+  assert.equal(m.month,'2024-02');assert.equal(m.units,7);assert.equal(m.datedUnits,4);
+  close(m.meanDays,17.5);assert.equal(m.medianDays,10);assert.equal(m.missingStartUnits,2);assert.equal(m.invalidDateUnits,1);
+  assert.equal(m.channels.retail.datedUnits,4);assert.equal(m.categories['ダイニングチェア'].meanDays,m.meanDays);
+  assert.equal(a.monthlySaleDurationExclusions.missingEndUnits,1);
+  assert.equal(a.stock[0].saleAgeMonths,null);assert.equal(a.stock[0].ageMonths,3);
+  assert.equal(g.coverage.survivalUnits,4);assert.equal(g.coverage.saleDuration,4);
+  assert.equal(a.portfolio.unlistedUnits,1);assert.equal(a.portfolio.capital,10000);
+});
+
+test('paired recovery ratios and age buckets never mix unmatched proceeds, expenses or costs',()=>{
+  const a=history([
+    retail({id:'paired',channel:'wholesale',saleStartDate:'2023-09-01',saleDate:'2024-02-01',purchaseDate:'2023-08-01',salePrice:10000,purchaseCost:10000,fee:1000,shipping:500}),
+    retail({id:'no-fee',channel:'wholesale',salePrice:50000,purchaseCost:10000,fee:null}),
+    retail({id:'no-cost',channel:'wholesale',salePrice:900000,purchaseCost:null})]);
+  const w=a.channels.wholesale;assert.equal(w.pairedUnits,2);assert.equal(w.netRecoveryUnits,1);
+  close(w.grossRecoveryCostRatio,3);close(w.netRecoveryCostRatio,.85);
+  assert.equal(a.wholesaleBySaleAge.find(b=>b.fromMonths===4).netRecoveryCostRatio,.85);
+  assert.equal(a.prepDelay.meanDays,31/3);assert.equal(a.prepDelay.recordCount,3);
+});
+
+test('dated disposal and giveaway compete with sales without becoming sales or current stock',()=>{
+  const a=history([retail(),row({id:'loss',status:'closed',exitType:'disposal',saleDate:'2024-02-01',salePrice:0}),
+    row({id:'gift',status:'closed',exitType:'giveaway',saleDate:'2024-02-01',salePrice:0}),row({id:'open'})]);
+  const g=a.groups[0],m=g.months[0];assert.equal(g.soldUnits,1);assert.equal(g.closedUnits,2);assert.equal(a.coverage.stockUnits,1);
+  close(m.retailProbability,.25);close(m.disposalProbability,.25);close(m.giveawayProbability,.25);close(m.conditionalRetention,.25);
+  assert.equal(a.monthlySaleDurations[0].units,1);
+});
+
+test('subgroups require distinct registered-clock evidence and match only acquisition price support',()=>{
+  const rows=[retail({id:'a',brand:'A',conditionRating:'B',quantity:100}),retail({id:'b',brand:'A',conditionRating:'B'}),
+    row({id:'c',brand:'A',conditionRating:'B'})];
+  assert.equal(history(rows,{minBandSamples:4}).productProfiles.length,0);
+  const profiles=history(rows,{minBandSamples:3}).productProfiles;
+  assert.ok(profiles.some(p=>p.match.brand==='A' && p.match.conditionRating==='B' && p.match.band==='3万円未満'));
+  assert.equal(history(rows.map(r=>({...r,saleStartDate:null})),{minBandSamples:2}).productProfiles.length,0);
+});
+
+test('missing listing dates never enter holdout and future listing/closure information cannot alter training probabilities',()=>{
+  const records=[retail({id:'old',saleStartDate:'2023-10-01',purchaseDate:'2023-10-01',saleDate:'2024-04-01'}),
+    row({id:'long',saleStartDate:'2023-08-01',purchaseDate:'2023-08-01'}),
+    retail({id:'later',saleDate:'2024-06-01'}),row({id:'missing',saleStartDate:null,quantity:100}),
+    retail({id:'future-start',saleStartDate:'2024-05-01',saleDate:'2024-06-01'})];
+  const opts={asOf:'2024-07-01',holdoutMonths:3};
+  const a=validateHistory(records,{},opts),b=validateHistory(records.map(r=>r.id==='later'?{...r,channel:'wholesale',salePrice:999999,fee:900000,conditionRating:'D'}:r),{},opts);
+  assert.equal(a.eligibleUnits,2);assert.equal(a.predictedRetailUnits,b.predictedRetailUnits);
+  assert.equal(a.monetary.retailRevenue.predicted,b.monetary.retailRevenue.predicted);
+});
+
+test('mixed net settlement rows cannot contaminate wholesale gross or net recovery estimates',()=>{
+ const a=history([retail({channel:'wholesale',salePrice:11000,purchaseCost:10000,fee:1000,shipping:0}),
+   retail({id:'mixed',channel:'wholesale',salePrice:900000,purchaseCost:10000,settlementBasis:'混在'}),
+   retail({id:'free',channel:'wholesale',salePrice:50000,purchaseCost:0})]);
+ const w=a.channels.wholesale;assert.equal(w.revenue,961000);close(w.grossRecoveryCostRatio,1.1);close(w.netRecoveryCostRatio,1);
+ close(w.netSampleGrossCostRatio,1.1);assert.equal(w.recoveryGrossRecordCount,1);assert.equal(w.recoveryNetRecordCount,1);
+});
+
+test('a future registered disposition is censored without leaking its eventual exit type',()=>{
+ const a=history([row({status:'closed',exitType:'disposal',saleDate:'2024-05-01',salePrice:0})]);
+ assert.equal(a.coverage.stockUnits,1);assert.equal(a.groups[0].disposalUnits,0);assert.equal(a.groups[0].closedUnits,0);
+ assert.equal(a.stock[0].exitType,null);assert.equal(a.stock[0].saleEndDate,null);
 });

@@ -6,9 +6,9 @@ import brandCatalog from '../../brands/search.generated.json';
 import {buildTurnoverDataset,compileBrands,type CompanyDataset,type FinancialInput} from './companyDataCore.mjs';
 
 const inventoryFields = ['id','name','categoryId','categoryIds','quantity','purchasePrice','salePrice',
-  'plannedSalePrice','saleEndDate','transactionDate','market','saleCommission','deletedAt','isDeleted',
+  'plannedSalePrice','saleStartDate','saleEndDate','transactionDate','market','saleCommission','deletedAt','isDeleted',
   'listingPartition','mergedIntoId','mergedIntoInventoryId','soldAt','outboundBatchId','outboundArrivalBatchId',
-  'customFields','brand','maintenanceCost','sellerShippingCost'];
+  'customFields','brand','maintenanceCost','sellerShippingCost','conditionRating'];
 const brands = compileBrands(brandCatalog);
 const CACHE_MS = 10 * 60_000;
 let cached: {until:number; result:CompanyDataset}|undefined;
@@ -20,7 +20,7 @@ function projection(fields:string[]) {
 }
 
 /** Paginate to exhaustion on each table; never use a partial scan as a snapshot. */
-async function records(model:'Inventory'|'Category'|'InventoryAnalysisMetadata', fields:string[]) {
+async function records(model:'Inventory'|'Category'|'InventoryAnalysisMetadata'|'PriceHistory'|'ChannelListing', fields:string[]) {
   const base={TableName:inventoryTable(model), ...projection(fields)};
   type Row = Record<string,unknown>;
   const rows:Row[]=[];
@@ -35,6 +35,32 @@ async function records(model:'Inventory'|'Category'|'InventoryAnalysisMetadata',
     after=page.LastEvaluatedKey;
   } while (after && Object.keys(after).length);
   return rows;
+}
+
+// Only settled outbound price changes are usable. Tests, failures, and current
+// asking prices do not establish a historical markdown.
+async function markdownEvidence():Promise<CompanyDataset['markdownEvidence']> {
+  try {
+    const [listings,changes]=await Promise.all([
+      records('ChannelListing',['id','inventoryId']),
+      records('PriceHistory',['channelListingId','oldPrice','newPrice','externalResult','changedAt'])
+    ]);
+    const byListing=new Map(listings.filter(r=>typeof r.id==='string'&&typeof r.inventoryId==='string')
+      .map(r=>[r.id as string,r.inventoryId as string]));
+    const events:{id:string;date:string}[]=[];
+    for(const change of changes) {
+      const id=byListing.get(String(change.channelListingId));
+      if(!id || typeof change.externalResult!=='string'||!change.externalResult.startsWith('SUCCESS:') ||
+        typeof change.oldPrice!=='number'||typeof change.newPrice!=='number'||
+        !Number.isFinite(change.oldPrice)||!Number.isFinite(change.newPrice)||
+        change.newPrice<0||change.newPrice>=change.oldPrice||typeof change.changedAt!=='string') continue;
+      const t=Date.parse(change.changedAt);
+      if(Number.isFinite(t))events.push({id,date:new Date(t+9*3600000).toISOString().slice(0,10)});
+    }
+    return {status:'ok',linkedIds:[...new Set(byListing.values())],events};
+  } catch {
+    return {status:'unavailable',linkedIds:[],events:[]};
+  }
 }
 
 // Optional admin-only evidence, outside the live classification 'current' partition.
@@ -56,9 +82,9 @@ async function financialInput():Promise<FinancialInput|null> {
 }
 
 async function readDataset():Promise<CompanyDataset> {
-  const [Inventory,Category,meta,finance]=await Promise.all([
+  const [Inventory,Category,meta,finance,markdown]=await Promise.all([
     records('Inventory',inventoryFields),records('Category',['id','name']),
-    records('InventoryAnalysisMetadata',['valueJson']),financialInput()
+    records('InventoryAnalysisMetadata',['valueJson']),financialInput(),markdownEvidence()
   ]);
   if (!Category.length && Inventory.length) throw Error('TURNOVER_WORKFLOW_MISSING');
   const Metadata=meta.map(m=>{
@@ -66,7 +92,9 @@ async function readDataset():Promise<CompanyDataset> {
     if (!row) throw Error('TURNOVER_METADATA_INVALID');
     return row;
   });
-  return buildTurnoverDataset({Inventory,Category,Metadata,extractedAt:new Date().toISOString()},brands,finance);
+  const result=buildTurnoverDataset({Inventory,Category,Metadata,extractedAt:new Date().toISOString()},brands,finance);
+  result.markdownEvidence=markdown;
+  return result;
 }
 
 /** For the authenticated BELLO sales route; never expose its response through a shared HTTP cache. */
