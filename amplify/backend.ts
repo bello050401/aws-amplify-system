@@ -1186,6 +1186,14 @@ if (process.env.AWS_APP_ID === 'd4hkkg7dty2du' && process.env.AWS_BRANCH === 'cl
         conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['quantity-plan', 'quantity-settings'] } },
       }),
       new PolicyStatement({
+        actions: ['dynamodb:GetItem', 'dynamodb:PutItem'], resources: [inventoryAnalysisMetadataTable.tableArn],
+        conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['turnover-settings'] } },
+      }),
+      new PolicyStatement({
+        actions: ['dynamodb:GetItem'], resources: [inventoryAnalysisMetadataTable.tableArn],
+        conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['turnover'] } },
+      }),
+      new PolicyStatement({
         actions: ['dynamodb:ConditionCheckItem'], resources: [inventoryAnalysisMetadataTable.tableArn],
         conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['current'] } },
       }),

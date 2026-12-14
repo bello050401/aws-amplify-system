@@ -21,16 +21,18 @@ import {InventoryValueReport} from '../InventoryValuePanel';
 import {WholesaleSales} from './WholesaleSales';
 import {MonthlyCumulativeSales} from './MonthlyCumulativeSales';
 
-export function SalesAnalysisTabs({today=jstDay()}:{today?:string}) {
+export function SalesAnalysisTabs({today=jstDay(),canManage=false}:{today?:string;canManage?:boolean}) {
   const pathname = usePathname();
   const query = useSearchParams();
   const state = stateFromQuery(new URLSearchParams(query),today);
-  return <nav aria-label="売上・在庫の切り替え" className="analysis-tabs">
+  const turnover = query.get('view') === 'turnover';
+  return <nav aria-label="売上・在庫の切り替え" className="analysis-tabs" data-turnover={canManage||undefined}>
     {TABS.map(tab=>{
       const next = writeQuery(new URLSearchParams(query),{...state,tab:tab.key,slice:state.tab === tab.key ? state.slice : null});
-      return <Link key={tab.key} prefetch={false} aria-current={state.tab === tab.key?'page':undefined}
+      return <Link key={tab.key} prefetch={false} aria-current={!turnover && state.tab === tab.key?'page':undefined}
         href={pathname+'?'+next}>{tab.label}</Link>;
     })}
+    {canManage && <Link prefetch={false} href={pathname+'?view=turnover'} aria-current={turnover?'page':undefined}>在庫回転・収益分析</Link>}
   </nav>;
 }
 

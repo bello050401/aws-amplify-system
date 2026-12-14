@@ -1,0 +1,371 @@
+.turnover-dashboard {
+  --ink: #202e2a;
+  --forest: #234b40;
+  --muted: #52615b;
+  --orange: #a74b2d;
+  --line: #ced6ce;
+  --paper: #fbfaf6;
+  --wash: #ecf0e8;
+  color-scheme: light
+}
+
+.turnover-dashboard * {
+  box-sizing: border-box
+}
+
+.turnover-dashboard {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.65 Inter,'Yu Gothic','Hiragino Kaku Gothic ProN',Meiryo,sans-serif;
+  font-variant-numeric: tabular-nums
+}
+
+.turnover-dashboard .intro,
+.turnover-dashboard .actions,
+.turnover-dashboard .pager,
+.turnover-dashboard .section-head,
+.turnover-dashboard .tools {
+  display: flex;
+  align-items: center;
+  gap: 16px
+}
+
+.turnover-dashboard .intro {
+  justify-content: space-between;
+  align-items: center;
+  padding: 35px 0 10px
+}
+
+.turnover-dashboard h1 {
+  font-size: clamp(1.8rem,3.6vw,3rem);
+  line-height: 1.13;
+  letter-spacing: -.04em;
+  margin: 0
+}
+
+.turnover-dashboard h2 {
+  font-size: 1.45rem;
+  margin: 0 0 12px;
+  line-height: 1.4
+}
+
+.turnover-dashboard h3 {
+  font-size: 1.05rem;
+  margin: 0 0 8px
+}
+
+.turnover-dashboard p {
+  margin: .45em 0;
+  color: var(--muted)
+}
+
+.turnover-dashboard .notice:empty {
+  display: none
+}
+
+.turnover-dashboard .notice {
+  padding: 10px 14px;
+  border-left: 3px solid var(--orange);
+  background: #f7eee2
+}
+
+.turnover-dashboard .tabs {
+  margin: 18px 0 24px;
+  display: flex;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+  gap: 4px
+}
+
+.turnover-dashboard button,
+.turnover-dashboard select,
+.turnover-dashboard input {
+  font: inherit;
+  color: inherit
+}
+
+.turnover-dashboard button,
+.turnover-dashboard select,
+.turnover-dashboard input {
+  border: 1px solid #b7c3b8;
+  border-radius: 5px;
+  background: #fff
+}
+
+.turnover-dashboard button {
+  cursor: pointer;
+  padding: .45em .9em;
+  font-size: .92rem
+}
+
+.turnover-dashboard button:disabled {
+  opacity: .5;
+  cursor: default
+}
+
+.turnover-dashboard button:focus-visible,
+.turnover-dashboard a:focus-visible,
+.turnover-dashboard select:focus-visible,
+.turnover-dashboard input:focus-visible {
+  outline: 3px solid #a95b31;
+  outline-offset: 3px
+}
+
+.turnover-dashboard .primary,
+.turnover-dashboard .tabs button[aria-pressed=true] {
+  background: var(--forest);
+  color: white
+}
+
+.turnover-dashboard .tabs button {
+  border: 0;
+  border-radius: 5px 5px 0 0;
+  white-space: nowrap;
+  padding: .7em 1.1em;
+  background: transparent
+}
+
+.turnover-dashboard .panel {
+  margin-bottom: 55px
+}
+
+.turnover-dashboard .block,
+.turnover-dashboard .card,
+.turnover-dashboard figure,
+.turnover-dashboard .setting-group {
+  margin: 0 0 18px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff
+}
+
+.turnover-dashboard .lead {
+  border-left: 5px solid var(--forest)
+}
+
+.turnover-dashboard .lead h2 {
+  font-size: clamp(1.4rem,2.3vw,2rem)
+}
+
+.turnover-dashboard .cards,
+.turnover-dashboard .charts,
+.turnover-dashboard .fields {
+  display: grid;
+  gap: 12px
+}
+
+.turnover-dashboard .cards {
+  grid-template-columns: repeat(auto-fit,minmax(180px,1fr));
+  margin-bottom: 20px
+}
+
+.turnover-dashboard .card {
+  margin: 0;
+  background: var(--wash);
+  padding: 15px
+}
+
+.turnover-dashboard .card b {
+  display: block;
+  font-size: 1.55rem;
+  color: var(--forest)
+}
+
+.turnover-dashboard .card small,
+.turnover-dashboard small,
+.turnover-dashboard .note {
+  color: var(--muted)
+}
+
+.turnover-dashboard .figs,
+.turnover-dashboard .charts {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,370px),1fr))
+}
+
+.turnover-dashboard figure {
+  overflow: hidden;
+  margin-bottom: 16px
+}
+
+.turnover-dashboard svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 345px
+}
+
+.turnover-dashboard figcaption {
+  font-weight: 700;
+  margin-bottom: 9px
+}
+
+.turnover-dashboard .legend {
+  font-size: .85rem
+}
+
+.turnover-dashboard .legend span {
+  display: inline-block;
+  margin: 0 1em 0 0
+}
+
+.turnover-dashboard .dot {
+  display: inline-block;
+  width: .7em;
+  height: .7em;
+  border-radius: 50%;
+  margin-right: .35em
+}
+
+.turnover-dashboard .scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  margin: 12px 0
+}
+
+.turnover-dashboard table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .92rem
+}
+
+.turnover-dashboard th,
+.turnover-dashboard td {
+  padding: .55rem .65rem;
+  border-bottom: 1px solid #dce1d9;
+  text-align: right;
+  white-space: nowrap
+}
+
+.turnover-dashboard th:first-child,
+.turnover-dashboard td:first-child {
+  text-align: left
+}
+
+.turnover-dashboard thead {
+  background: var(--wash)
+}
+
+.turnover-dashboard tbody tr.best {
+  background: #e0eddf;
+  font-weight: 700
+}
+
+.turnover-dashboard td.name {
+  white-space: normal;
+  min-width: 15rem
+}
+
+.turnover-dashboard label {
+  font-size: .9rem
+}
+
+.turnover-dashboard input,
+.turnover-dashboard select {
+  padding: .4rem .5rem;
+  max-width: 100%
+}
+
+.turnover-dashboard .fields {
+  grid-template-columns: repeat(auto-fit,minmax(220px,1fr))
+}
+
+.turnover-dashboard .fields label {
+  display: grid;
+  gap: 3px;
+  align-content: start
+}
+
+.turnover-dashboard .fields input {
+  min-width: 0
+}
+
+.turnover-dashboard .tools,
+.turnover-dashboard .actions,
+.turnover-dashboard .pager,
+.turnover-dashboard .section-head {
+  flex-wrap: wrap;
+  margin: 10px 0
+}
+
+.turnover-dashboard .section-head {
+  justify-content: space-between
+}
+
+.turnover-dashboard .tools label {
+  display: flex;
+  align-items: center;
+  gap: .5rem
+}
+
+.turnover-dashboard .inline {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: 14px
+}
+
+.turnover-dashboard details {
+  margin: .65rem 0
+}
+
+.turnover-dashboard summary {
+  cursor: pointer;
+  font-weight: 600
+}
+
+.turnover-dashboard .panel li {
+  margin: .3em 0
+}
+
+.turnover-dashboard .pager {
+  justify-content: center
+}
+
+.turnover-dashboard .panel [hidden],
+.turnover-dashboard [hidden] {
+  display: none !important
+}
+
+@media (max-width:680px) {
+
+.turnover-dashboard .intro {
+  align-items: flex-start;
+  gap: 10px;
+  flex-direction: column;
+  padding: 24px 0 0
+}
+
+.turnover-dashboard .tabs {
+  margin: 12px 0 16px
+}
+
+.turnover-dashboard .block,
+.turnover-dashboard figure,
+.turnover-dashboard .setting-group {
+  padding: 13px
+}
+
+.turnover-dashboard .cards {
+  grid-template-columns: repeat(2,minmax(0,1fr))
+}
+
+.turnover-dashboard .card {
+  padding: 10px
+}
+
+.turnover-dashboard .card b {
+  font-size: 1.23rem
+}
+
+.turnover-dashboard .tools label {
+  flex-wrap: wrap
+}
+
+.turnover-dashboard .button {
+  min-height: 42px
+}
+}

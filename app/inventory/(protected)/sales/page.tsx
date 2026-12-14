@@ -1,4 +1,6 @@
 import Link from "next/link";
+import {notFound} from 'next/navigation';
+import {TurnoverPanel} from '@/components/sales/turnover/TurnoverPanel';
 import {disposalSummaryLabel} from '@/lib/inventory/disposalSummary';
 import {MonthlySalesGoals} from "@/components/inventory/MonthlySalesGoals";
 import {DailyPurchaseCosts} from "./DailyPurchaseCosts";
@@ -37,11 +39,21 @@ export default async function SalesPage(props: SalesPageProps) {
   const now = new Date();
   const today = jstDay(now);
   const canManage = role === "ADMIN";
+  if (searchParams.view === 'turnover') {
+    if (!canManage) notFound();
+    return <div className="flex h-full flex-col">
+      <InventoryHeader role={role} center={<h1 className="text-base font-bold">売上</h1>}/>
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+        <SalesAnalysisTabs today={today} canManage={canManage}/>
+        <TurnoverPanel/>
+      </div>
+    </div>;
+  }
   if (searchParams.view === 'breakdown') {
     return <div className="flex h-full flex-col">
       <InventoryHeader role={role} center={<h1 className="text-base font-bold">売上</h1>}/>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
-        <SalesAnalysisTabs today={today}/>
+        <SalesAnalysisTabs today={today} canManage={canManage}/>
         <ProductionSalesAnalysis today={today} canManage={canManage}/>
       </div>
     </div>;
@@ -51,7 +63,7 @@ export default async function SalesPage(props: SalesPageProps) {
     return <div className="flex h-full flex-col">
       <InventoryHeader role={role} center={<h1 className="text-base font-bold">売上</h1>}/>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
-        <SalesAnalysisTabs today={today}/>
+        <SalesAnalysisTabs today={today} canManage={canManage}/>
         <div className="space-y-5">
           <InventoryValuePicker key={searchParams.month} month={searchParams.month} query={searchParams}/>
           <ProductionSalesAnalysis today={today} canManage={canManage} inventory={inventory}/>
@@ -128,7 +140,7 @@ export default async function SalesPage(props: SalesPageProps) {
     <div className="flex h-full flex-col">
       <InventoryHeader role={role} center={<h1 className="text-base font-bold text-gray-900">売上</h1>} />
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
-        <SalesAnalysisTabs today={today}/>
+        <SalesAnalysisTabs today={today} canManage={canManage}/>
         {/* 集計をいつ作り直したか、そもそも集計が無い/読めないのかを
             隠さずに出す —— §8「初期未集計と実0件を区別」の要件その
             もの。0円と「まだ集計されていない」を絶対に混同させない。
