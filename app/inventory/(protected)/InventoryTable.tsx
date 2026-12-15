@@ -22,8 +22,11 @@ import { InventoryThumbnail } from "../InventoryThumbnail";
 import { resolveListPhotoUrl, type PhotoThumbnailChoice } from "@/lib/photoRegistration/gallerySelection";
 import { useDirectEdit } from "./DirectEditProvider";
 import { InventoryCardList } from "./InventoryCardList";
+import { salePeriodDays } from "@/lib/inventory/salePeriod";
 
 interface InventoryTableProps {
+  /** Server-captured JST calendar day; present only for sale-period sorting. */
+  salePeriodToday?: number;
   rows: InventoryListRow[];
   categories: MasterOption[];
   locations: MasterOption[];
@@ -363,7 +366,7 @@ function renderEditableCell(
  * never visually diverge: this is the only place either one renders a
  * row.
  */
-export function InventoryTable({ rows, categories, locations, categoriesById, locationsById, statusesById, customFieldDefs, listReturnQuery, photoThumbnails = {} }: InventoryTableProps) {
+export function InventoryTable({ rows, categories, locations, categoriesById, locationsById, statusesById, customFieldDefs, listReturnQuery, salePeriodToday, photoThumbnails = {} }: InventoryTableProps) {
   const [preview,setPreview]=useState<{id:string;name:string}|null>(null);
   const {density}=useInventoryListDensity();
   const {view}=useInventoryView();
@@ -434,6 +437,7 @@ export function InventoryTable({ rows, categories, locations, categoriesById, lo
                 {selection.editable&&<td style={view.pinFirstColumn?{background:pinnedBackground}:undefined} className={view.pinFirstColumn?"sticky left-0 z-[2] bg-inherit px-3":"px-3"}><input type="checkbox" aria-label={`${row.name}を選択`} checked={selection.selected.has(row.id)} onChange={()=>selection.toggle(row.id)} className="h-4 w-4 accent-teal-700" /></td>}
                 {visibleColumns.map((col, columnIndex) => {
                   const editable = directEditEnabled && isInlineEditableColumn(col.key, customFieldDefs);
+                  const periodDays = salePeriodToday === undefined ? null : salePeriodDays(row.saleStartDate, salePeriodToday);
                   const w = widthFor(col.key);
                   return (
                     <td
@@ -442,6 +446,7 @@ export function InventoryTable({ rows, categories, locations, categoriesById, lo
                       className={editable ? editableCell : RIGHT_ALIGN_COLUMNS.has(col.key) ? numCell : cell}
                     >
                       {col.key==="name"&&view.categoryPlacement==="name"&&visibility.category&&!directEditEnabled&&<div className="mb-1 flex flex-wrap gap-1">{renderReadOnlyCell("category",row,categoriesById,locationsById,statusesById,photoThumbnails)}</div>}
+                      {col.key === "name" && salePeriodToday !== undefined && <span className="float-right ml-2 whitespace-nowrap rounded bg-teal-50 px-1.5 text-xs tabular-nums text-teal-900" aria-label={periodDays === null ? "販売期間 未設定" : `販売期間 ${periodDays}日`}>{periodDays === null ? "販売期間 未設定" : `${periodDays}日`}</span>}
                       {col.key==="image" ? (
                         <button type="button" aria-label={row.name+"の写真を拡大"} title="写真を拡大" className="block rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700" onClick={()=>setPreview({id:row.id,name:row.name})}>
                           {renderReadOnlyCell(col.key, row, categoriesById, locationsById, statusesById, photoThumbnails, rowIndex < 12 ? "eager" : "lazy")}

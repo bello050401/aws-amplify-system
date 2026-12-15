@@ -59,7 +59,7 @@ export async function fetchBrowserTurnoverReport(owner:string,options:BrowserRep
         }
         resolve(report);
       };
-      activeWorker.postMessage({owner,data,saved});
+      activeWorker.postMessage({owner,data,saved,actualsOnly:true});
     });
     return result;
   } finally {

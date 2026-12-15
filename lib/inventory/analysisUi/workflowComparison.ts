@@ -10,7 +10,7 @@ export function workflowComparison(current:InventoryValue,prior:InventoryValue,m
   const compatible=current.version===prior.version;
   const cell=(value:InventoryValue,group:ValueGroup|undefined)=>{
     const amount=group&&known(value,metric)?group[metric]:null;
-    return {value:amount,percent:amount!==null&&total(value,metric)>0?amount/total(value,metric)*100:null};
+    return {value:amount,quantity:group?.quantity??null,percent:amount!==null&&total(value,metric)>0?amount/total(value,metric)*100:null};
   };
   const templates=new Map([...current.groups,...prior.groups].map(group=>[group.key,group]));
   return {

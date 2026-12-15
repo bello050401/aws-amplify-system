@@ -4,7 +4,7 @@ import {useEffect,useRef} from 'react';
 import './turnover.css';
 
 const sections = [
-  ['overview','経営比較'],['history','カテゴリー分析'],['inventory','保有中の商品'],
+  ['period','販売期間'],['history','カテゴリー実績'],['inventory','保有中の商品'],
   ['validation','検証・データ'],['settings','試算条件'],
 ] as const;
 
@@ -22,24 +22,26 @@ export function TurnoverPanel() {
   }, []);
   return <div className="turnover-dashboard" ref={root}>
     <div className="intro">
-      <div><h2>在庫回転・収益分析</h2><p>同じ資金・倉庫・人員で、販売を待つ場合と入れ替える場合を比較します。</p><p id="asof">販売・仕入れ・保有中の在庫を読み込んでいます。</p></div>
+      <div><h2>在庫回転・収益分析</h2><p>販売開始から成約までの日数と、仕入月ごとの実際の仕入額を確認します。</p><p id="asof">販売・仕入れ・保有中の在庫を読み込んでいます。</p></div>
       <button type="button" data-open="settings">試算条件を変更</button>
     </div>
     <p role="status" id="notice" className="notice"/>
     <button type="button" id="retry" hidden>読み込みを再試行</button>
     <nav className="tabs" aria-label="在庫回転分析の表示">
       {sections.map(([id,label])=><button key={id} type="button" data-tab={id}
-        aria-controls={'turnover-'+id} aria-pressed={id==='overview'}>{label}</button>)}
+        aria-controls={'turnover-'+id} aria-pressed={id==='period'}>{label}</button>)}
     </nav>
-    <section id="turnover-overview" className="panel" data-panel="overview"><div id="performance"/></section>
+    <section id="turnover-period" className="panel" data-panel="period">
+      <h3>販売期間と月別仕入実績</h3>
+      <label className="inline">カテゴリー <select id="period-cat"/></label><div id="period-results"/>
+    </section>
     <section id="turnover-history" className="panel" data-panel="history" hidden>
-      <h3>実際の販売日数・カテゴリー別の収益</h3>
+      <h3>カテゴリー別の販売・収益実績</h3>
       <label className="inline">カテゴリー <select id="hist-cat"/></label><div id="category-analysis"/>
     </section>
     <section id="turnover-inventory" className="panel" data-panel="inventory" hidden>
       <h3>保有中の商品</h3>
       <div className="tools"><label>カテゴリー <select id="inv-cat"/></label>
-        <label>表示 <select id="inv-filter"><option value="all">すべて</option><option value="candidate">業者間販売候補</option><option value="overdue">比較案の保有期間に到達</option></select></label>
         <label>商品名・ブランド <input type="search" id="inv-search"/></label>
       </div><div id="stock-results"/>
       <div className="pager"><button type="button" id="prev">前へ</button><span id="page-label"/><button type="button" id="next">次へ</button></div>

@@ -26,6 +26,7 @@ import { InventoryTableWithPhotos } from "./InventoryTableWithPhotos";
 import { InventoryPagination } from "./InventoryPagination";
 import { InventoryListTools } from "./InventoryListTools";
 import { parseInventoryListSort } from "@/lib/inventory/searchSort";
+import { todayJstDay } from "@/lib/inventory/salePeriod";
 import { InventorySpeedProbeLink } from "./InventorySpeedProbeLink";
 import { inventorySpeedProbeEnabled, SPEED_PROBE_INVENTORY_ID } from "@/lib/inventory/speedProbeGate";
 
@@ -137,7 +138,7 @@ export default async function InventoryListPage(props: InventoryListPageProps) {
   const staticFields = new Map(STATIC_SEARCH_FIELDS.map(f => [f.key,f]));
   const earlyAdvancedPromise = searchMode === "advanced" &&
     (!advancedQuery || advancedQuery.conditions.every(c => staticFields.has(c.field))) &&
-    staticFields.has(sort.field)
+    (staticFields.has(sort.field) || sort.field === "salePeriod")
       ? listInventoryAdvanced(advancedQuery ?? {combinator:"AND",conditions:[]},staticFields,
           {offset,limit},{...filters,q:searchParams.q,sort})
       : null;
@@ -314,6 +315,7 @@ export default async function InventoryListPage(props: InventoryListPageProps) {
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="min-h-0 flex-1">
               <InventoryTableWithPhotos
+                salePeriodToday={sort.field === "salePeriod" ? todayJstDay() : undefined}
                 photoRegistrationEnabled={Boolean(process.env.PHOTO_REGISTRATION_TABLE_NAME && process.env.PHOTO_REGISTRATION_INVENTORY_TABLE_NAME && process.env.PHOTO_REGISTRATION_BUCKET_NAME)}
                 rows={rows}
                 categories={categories}

@@ -174,3 +174,52 @@ test('a future registered disposition is censored without leaking its eventual e
  assert.equal(a.coverage.stockUnits,1);assert.equal(a.groups[0].disposalUnits,0);assert.equal(a.groups[0].closedUnits,0);
  assert.equal(a.stock[0].exitType,null);assert.equal(a.stock[0].saleEndDate,null);
 });
+
+test('monthly acquisition actuals use purchase dates, registered unit cost and quantity, independently of sale channels',()=>{
+ const a=history([retail({id:'old',purchaseDate:'2023-12-10',saleDate:'2024-02-10',quantity:4,purchaseCost:2500}),
+   row({id:'new',purchaseDate:'2024-03-01',purchaseCost:0,quantity:2}),
+   row({id:'missing',purchaseDate:'2024-03-02',purchaseCost:null,quantity:3}),
+   row({id:'sofa',category:'ソファ',name:'ソファ',purchaseDate:'2024-03-02',purchaseCost:500,quantity:2})]);
+ assert.deepEqual(a.monthlyPurchases.map(m=>m.month),['2023-12','2024-03']);
+ assert.deepEqual(a.monthlySaleDurations.map(m=>m.month),['2024-02']);
+ assert.equal(a.monthlyPurchases[0].totalCost,10000);
+ const march=a.monthlyPurchases[1];assert.equal(march.totalCost,null);assert.equal(march.knownCost,1000);
+ assert.equal(march.units,7);assert.equal(march.costKnownUnits,4);assert.equal(march.missingCostUnits,3);
+ assert.equal(march.categories['ソファ'].totalCost,1000);assert.equal(march.categories['ダイニングチェア'].knownCost,0);
+ const changed=history([retail({purchaseDate:'2023-12-10',saleDate:'2024-02-10',quantity:4,purchaseCost:2500,channel:'wholesale'})]);
+ assert.deepEqual(changed.monthlyPurchases[0],a.monthlyPurchases[0]);
+});
+
+test('monthly purchase exclusions separate absent, invalid, future and returned records, without inventing missing amounts or quantities',()=>{
+ const a=history([row({id:'none',purchaseDate:null}),row({id:'bad',purchaseDate:'2024-02-30'}),
+   row({id:'future',purchaseDate:'2024-05-01'}),row({id:'return',returned:true,purchaseReturned:true,quantity:2}),
+   row({id:'negative',purchaseCost:-10}),row({id:'q',quantity:null}),
+   row({id:'normalized-invalid',purchaseDate:null,purchaseDateIssue:'after-sale'}),
+   row({id:'normalized-future',purchaseDate:null,purchaseDateIssue:'future'}),row({id:'unknown',status:'unknown'})]);
+ assert.equal(a.monthlyPurchaseExclusions.missingDate.recordCount,1);
+ assert.equal(a.monthlyPurchaseExclusions.invalidDate.recordCount,2);
+ assert.equal(a.monthlyPurchaseExclusions.futureDate.recordCount,2);
+ assert.equal(a.monthlyPurchaseExclusions.returned.units,2);
+ assert.equal(a.monthlyPurchaseExclusions.unknownStatus.recordCount,0);
+ assert.equal(a.monthlyPurchases[0].knownCost,10000);assert.equal(a.monthlyPurchases[0].totalCost,null);
+ assert.equal(a.monthlyPurchases[0].missingCostUnits,1);assert.equal(a.monthlyPurchases[0].missingQuantityRecords,1);
+ assert.equal(a.groups[0].recordCount,5); // returned and future rows never enter historical model
+});
+
+test('actual monthly and category durations include unclassified sales and retain unknown quantity coverage',()=>{
+ const a=history([retail({name:'商品A',category:null,saleStartDate:'2024-01-31',saleEndDate:'2024-02-01',quantity:2}),
+   retail({id:'q',saleStartDate:'2024-01-22',saleEndDate:'2024-02-01',quantity:null})]);
+ assert.equal(a.monthlySaleDurations[0].units,2);assert.equal(a.monthlySaleDurations[0].meanDays,1);
+ assert.equal(a.monthlySaleDurations[0].missingQuantityRecords,1);
+ assert.equal(a.monthlyPurchases[0].categories['未分類'].totalCost,20000);
+ assert.equal(a.categorySaleDurations['未分類'].medianDays,1);
+ assert.equal(a.categorySaleDurations['ダイニングチェア'].meanDays,null);
+});
+
+test('monthly sale duration uses exact elapsed days with quantity weights and averages the two middle units for even medians',()=>{
+ const a=history([retail({saleStartDate:'2024-01-31',saleEndDate:'2024-02-01',quantity:2}),
+   retail({id:'b',saleStartDate:'2024-01-22',saleEndDate:'2024-02-01',quantity:2}),
+   retail({id:'wholesale',channel:'wholesale',saleStartDate:'2024-01-02',saleEndDate:'2024-02-01',quantity:1})]);
+ const m=a.monthlySaleDurations[0];assert.equal(m.channels.retail.meanDays,5.5);assert.equal(m.channels.retail.medianDays,5.5);
+ assert.equal(m.meanDays,10.4);assert.equal(m.medianDays,10);assert.equal(m.recordCount,3);assert.equal(m.datedUnits,5);
+});

@@ -37,7 +37,7 @@ function Breakdown({value:v,metric,comparison}:{value:InventoryValue;metric:Work
       <View style={s.pair}>{['過去','現在','増減'].map(label=><Text key={label} style={[s.cell,s.date]}>{label}</Text>)}</View>
       {result.rows.map(row=><View key={row.key} style={s.comparisonRow}>
         <View style={s.rowLabel}><View style={[s.dot,{backgroundColor:row.color}]}/><Text style={s.label}>{row.label}</Text></View>
-        <View style={s.pair}>{(['prior','current'] as const).map(period=><View key={period} style={s.cell}><Text style={s.comparisonValue}>{cell(row[period].value)}</Text><Text style={s.date}>{percent(row[period].percent)}</Text></View>)}<View style={s.cell}><Text style={s.comparisonValue}>{signedChange(row.change,display)}</Text><Text style={s.date}>{formatPercentagePointDelta(row.points)}</Text></View></View>
+        <View style={s.pair}>{(['prior','current'] as const).map(period=><View key={period} style={s.cell}><Text style={s.comparisonValue}>{cell(row[period].value)}{amount&&<Text style={s.quantity}>（{row[period].quantity===null?'点数未確認':row[period].quantity.toLocaleString('ja-JP')+'点'}）</Text>}</Text><Text style={s.date}>{percent(row[period].percent)}</Text></View>)}<View style={s.cell}><Text style={s.comparisonValue}>{signedChange(row.change,display)}</Text><Text style={s.date}>{formatPercentagePointDelta(row.points)}</Text></View></View>
       </View>)}
       {amount&&(v.unpricedCount>0||prior.unpricedCount>0)&&<Text style={s.note}>確認できた原価で比較しています。原価未登録：過去 {prior.unpricedCount}件・現在 {v.unpricedCount}件。</Text>}
       <Text style={s.note}>カテゴリ別と同じ {comparison.day.replace(/-/g,'/')} の記録です。増減は現在−過去、ptは構成比の差です。</Text>
@@ -50,7 +50,7 @@ function Breakdown({value:v,metric,comparison}:{value:InventoryValue;metric:Work
     <View>{v.groups.map((g,i)=><View key={g.key} style={[s.row,i===v.groups.length-1&&{borderBottomWidth:0}]}>
       <View style={[s.dot,{backgroundColor:g.color}]}/>
       <View style={{flex:1}}><Text style={s.label}>{g.label}</Text></View>
-      <View style={{alignItems:'flex-end'}}><Text style={s.amount}>{unknown ? '—' : display(g[metric])}</Text><Text style={s.date}>{unknown ? '—' : (total?(g[metric]/total*100).toFixed(1):'0.0')+'%'}</Text></View>
+      <View style={{alignItems:'flex-end',flexShrink:1}}><Text style={s.amount}>{unknown ? '—' : display(g[metric])}{amount&&<Text style={s.quantity}>（{g.quantity.toLocaleString('ja-JP')}点）</Text>}</Text><Text style={s.date}>{unknown ? '—' : (total?(g[metric]/total*100).toFixed(1):'0.0')+'%'}</Text></View>
     </View>)}</View>
   </View>;
 }
@@ -86,6 +86,7 @@ function InventoryValueDisclosure({label,children}:{label:string;children:React.
   </View>;
 }
 const s=StyleSheet.create({
+  quantity:{fontSize:12,fontWeight:'400'},
   ring:{width:'100%',maxWidth:240,aspectRatio:1,alignSelf:'center'},pair:{flexDirection:'row',gap:5},period:{flex:1,minWidth:0,alignItems:'center'},cell:{flex:1,minWidth:0,alignItems:'flex-end',textAlign:'right'},comparisonRow:{borderBottomWidth:1,borderColor:'#edf0ee',paddingVertical:9,gap:5},rowLabel:{flexDirection:'row',gap:8,alignItems:'center'},comparisonValue:{fontSize:12,fontWeight:'700',color:'#263c35',fontVariant:['tabular-nums']},
   body:{padding:18,paddingBottom:36,gap:18,maxWidth:720,width:'100%',alignSelf:'center'},card:{backgroundColor:'white',borderColor:'#e1e7e3',borderWidth:1,borderRadius:16,padding:18,gap:8},
   total:{fontSize:36,fontWeight:'700',color:'#264e47',marginVertical:7,fontVariant:['tabular-nums']},title:{fontSize:17,fontWeight:'700',color:'#263c35'},note:{fontSize:14,lineHeight:22,color:'#64716b'},date:{fontSize:11,lineHeight:18,color:'#7b867f',marginTop:4},row:{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:11,borderBottomWidth:1,borderColor:'#edf0ee'},dot:{width:10,height:10,borderRadius:5},label:{fontSize:15,color:'#30433a'},amount:{fontSize:19,color:'#263c35',fontWeight:'600',fontVariant:['tabular-nums']},button:{minHeight:44,justifyContent:'center',paddingVertical:8},buttonText:{fontSize:14,lineHeight:21,color:'#285c51',fontWeight:'600'},month:{minHeight:44,paddingHorizontal:16,justifyContent:'center',borderRadius:10,backgroundColor:'#eef2ef'},monthSelected:{backgroundColor:'#264e47'}

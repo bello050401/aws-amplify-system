@@ -36,10 +36,12 @@ test('read-only report passes only verified owner/page and rejects unsafe parame
   const calls=[],token='a'.repeat(64);
   globalThis.mobileTurnoverQa={access:admin(),read(...args){calls.push(args);return {schemaVersion:1,owner:args[0],snapshot:{token}};}};
   for(const query of ['owner=attacker','stockLimit=1001','stockOffset=-1','stockLimit=0','stockOffset=1.1',
-    'stockOffset=0&stockOffset=1','snapshotToken=nope'])assert.equal((await route.GET(req(query))).status,422);
+    'stockOffset=0&stockOffset=1','snapshotToken=nope','view=unsupported','view=actuals&view=actuals'])assert.equal((await route.GET(req(query))).status,422);
   assert.equal(calls.length,0);
   const response=await route.GET(req('stockOffset=2&stockLimit=50&snapshotToken='+token));
-  assert.equal(response.status,200);assert.deepEqual(calls,[['verified-owner',2,50]]);
+  assert.equal(response.status,200);assert.deepEqual(calls,[['verified-owner',2,50,false]]);
+  assert.equal((await route.GET(req('view=actuals'))).status,200);
+  assert.deepEqual(calls.at(-1),['verified-owner',0,1000,true]);
   const changed=await route.GET(req('snapshotToken='+'b'.repeat(64)));
   assert.equal(changed.status,409);assert.deepEqual(await changed.json(),{error:'TURNOVER_SNAPSHOT_CHANGED'});
   globalThis.mobileTurnoverQa.read=()=>{throw Error('secret internal source diagnostics');};

@@ -419,7 +419,7 @@ export async function readTurnover(signal?:AbortSignal) {
   const timer=setTimeout(abort,90000);
   try {
     return await fetchTurnoverReport(session.owner,(offset,snapshotToken)=>monitoredFetch(
-      API_ORIGIN+'/api/mobile/sales/turnover?stockOffset='+offset+'&stockLimit=1000'+(snapshotToken?'&snapshotToken='+encodeURIComponent(snapshotToken):''),{
+      API_ORIGIN+'/api/mobile/sales/turnover?view=actuals&stockOffset='+offset+'&stockLimit=1000'+(snapshotToken?'&snapshotToken='+encodeURIComponent(snapshotToken):''),{
         method:'GET',credentials:'same-origin',redirect:'error',cache:'no-store',signal:controller.signal,
         headers:{Accept:'application/json',...(session.cookie?{Cookie:session.cookie}:{})}
       }));

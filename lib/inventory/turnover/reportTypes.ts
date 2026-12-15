@@ -18,6 +18,7 @@ export interface TurnoverPolicy {
 export interface TurnoverDuration {
   units: number; datedUnits: number; recordCount: number; datedRecordCount: number;
   missingStartUnits: number; invalidDateUnits: number; meanDays: number | null; medianDays: number | null;
+  missingQuantityRecords?:number;
 }
 export interface TurnoverDurationGroup extends TurnoverDuration {
   channels: Record<string, TurnoverDuration>;
@@ -25,6 +26,15 @@ export interface TurnoverDurationGroup extends TurnoverDuration {
 export interface TurnoverMonthlyDuration extends TurnoverDurationGroup {
   month: string; categories: Record<string, TurnoverDurationGroup>;
 }
+/** Acquisition-month actuals in registered yen; unknown cost/quantity keeps totalCost null. */
+export interface TurnoverPurchaseSummary {
+  recordCount:number; units:number; costKnownUnits:number; missingCostUnits:number; missingQuantityRecords:number;
+  knownCost:number|null; totalCost:number|null;
+}
+export interface TurnoverMonthlyPurchases extends TurnoverPurchaseSummary {
+  month:string; categories:Record<string,TurnoverPurchaseSummary>;
+}
+export interface TurnoverPurchaseExclusion {recordCount:number; units:number|null}
 export interface TurnoverCategory {
   category: string; recommendedMonths: number | null;
   recordCount: number; stockUnits: number; retailSoldUnits: number; wholesaleSoldUnits: number; unknownSoldUnits: number;
@@ -47,12 +57,13 @@ export interface TurnoverStock {
   holdExpected: number | null; replacementExpected: number | null; delta: number | null;
   candidate: boolean; overdue: boolean; comparisons: TurnoverComparison[];
   probabilitySupport: {atRisk: number; basis: string; individualCalibrated: false} | null;
+  purchaseDate?:string|null; saleStartDate?:string|null;
 }
 export interface TurnoverBacktestPeriod {
   baseline: TurnoverNumbers; selected: TurnoverNumbers;
 }
 export interface TurnoverVerification {
-  cutoff: string; end: string; holdoutMonths: number; testUnits: number;
+  cutoff: string|null; end: string; holdoutMonths: number; testUnits: number; actualsOnly?:boolean;
   trainingUnits: number; eligibleUnits: number; skippedUnits: number; unknownOutcomeUnits: number;
   predictedRetailUnits: number | null; actualRetailUnits: number | null; brierScore: number | null;
   reason: string | null;
@@ -75,9 +86,13 @@ export interface TurnoverReport {
     baseline: TurnoverPolicy | null; scenarios: TurnoverPolicy[]; optimized: TurnoverPolicy | null;
     bestUniformMonths: number | null; candidates: TurnoverStock[];
     stockTotal: number; stockOffset: number; stockLimit: number;
+    actualsOnly?:boolean;
   };
   history: {
     groups: TurnoverCategory[]; monthlySaleDurations: TurnoverMonthlyDuration[];
+    monthlyPurchases:TurnoverMonthlyPurchases[];
+    categorySaleDurations:Record<string,TurnoverDurationGroup>;
+    monthlyPurchaseExclusions:Record<string,TurnoverPurchaseExclusion>;
     monthlySaleDurationExclusions: {missingEndUnits: number; missingEndRecords: number};
     coverage: TurnoverNumbers; excluded: TurnoverNumbers; missing: TurnoverNumbers;
   };
