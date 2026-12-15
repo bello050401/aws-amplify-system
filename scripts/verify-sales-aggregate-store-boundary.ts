@@ -190,14 +190,22 @@ async function main() {
   // Current disposal reference stays identical when changing the selected month.
   {
     const disposalSummary={count:192,registeredCost:20630,unknownQuantityCount:175,unknownCostCount:0};
-    const snapshot={...snapshotItem([row("2026-09",1000,500,1)]),inventoryValueJson:JSON.stringify({disposalSummary})};
+    const pendingPaymentSummary={count:3,totalSales:85000,unknownPriceCount:1};
+    const snapshot={...snapshotItem([row("2026-09",1000,500,1)]),inventoryValueJson:JSON.stringify({disposalSummary,pendingPaymentSummary})};
     mock.__setGetResult({data:snapshot,errors:undefined});
     const result=await store.getMonthlyAggregates(["2026-01","2026-09"]);
     check(JSON.stringify(result.disposalSummary)===JSON.stringify(disposalSummary),"現在の破棄参考値は選択月によらず同じsnapshotから届く");
+    check(JSON.stringify(result.pendingPaymentSummary)===JSON.stringify(pendingPaymentSummary),"現在の入金待ちは選択月によらず同じsnapshotから届く");
     check(mock.calls.get.length===1&&result.aggregates.get("2026-09")?.totalProfit===500,"破棄参考値を取得しても追加読取・粗利控除を行わない");
     mock.__setGetResult({data:{...snapshot,inventoryValueJson:'{invalid'},errors:undefined});
     const broken=await store.getMonthlyAggregates(["2026-09"]);
     check(broken.disposalSummary===null&&broken.failedMonths.length===0&&broken.aggregates.get("2026-09")?.totalSales===1000,"参考値破損でも既存売上は維持し破棄を0件と偽らない");
+    check(broken.pendingPaymentSummary===null,"壊れた入金待ちを0円と偽らない");
+    for(const inventoryValueJson of [JSON.stringify({disposalSummary}),JSON.stringify({disposalSummary,pendingPaymentSummary:{count:0,totalSales:123,unknownPriceCount:0}})]){
+      mock.__setGetResult({data:{...snapshot,inventoryValueJson},errors:undefined});
+      const absent=await store.getMonthlyAggregates(["2026-09"]);
+      check(absent.pendingPaymentSummary===null&&absent.aggregates.get("2026-09")?.totalSales===1000&&absent.failedMonths.length===0,"古い・不正な入金待ちだけ未集計とし売上を保持");
+    }
   }
 
   console.log(`\n${passes} passed, ${failures} failed`);
