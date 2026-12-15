@@ -50,23 +50,16 @@ function channelTable(groups) {
     }));
 }
 
-function recommendation(sim,category) {
-  const byCategory=sim?.optimized?.thresholds;
-  if (!byCategory || !Object.hasOwn(byCategory,category) || sim.status==='unavailable') return '未算出';
-  const threshold=byCategory[category];
-  const choice=threshold===null?'従来運用':Number.isInteger(threshold)&&threshold>=1?months(threshold):'未算出';
-  if(choice==='未算出') return choice;
-  const qualifiers=[];
-  if(sim.optimized?.metrics?.funding==='shortfall') qualifiers.push('資金手当て前提');
-  if(sim.optimized?.metrics?.funding==='unverified') qualifiers.push('資金充足未確認');
-  if(sim.optimizationBasis==='contribution') qualifiers.push('暫定');
-  return qualifiers.length?choice+'（'+qualifiers.join('・')+'）':choice;
-}
-
 export function renderHistory(history,simulation,selectedCategory) {
   const allGroups=history?.groups || [];
   const groups=selectedCategory?allGroups.filter(g=>g.category===selectedCategory):allGroups;
-  if (!groups.length) return section('カテゴリー実績',note('基準日までにカテゴリーと数量を特定できた実績がありません。'));
+  const durations=Object.entries(history?.categorySaleDurations||{}).filter(([category])=>!selectedCategory||category===selectedCategory);
+  const durationTable=section('カテゴリー別の実際の販売期間',durations.length?
+    table(['カテゴリー','平均販売日数','販売日数の中央値','日数算出数量','成約数量'],durations.map(([category,value])=>[
+      category,fmt(value.meanDays,'日',1),fmt(value.medianDays,'日',1),units(value.datedUnits),units(value.units)]))+
+      note('販売開始日から成約日までの日数を数量で加重した実績です。開始日がない成約や日付不整合は日数算出から除きます。未販売在庫を含む推定中央値とは別です。'):
+    note('このカテゴリーで販売期間を集計できる成約実績はありません。'));
+  if (!groups.length) return durationTable+section('カテゴリー実績',note('カテゴリー別の収益・販売確率を算出できる実績がありません。'));
   const selected=groups.find(g=>g.category===selectedCategory)||groups[0];
   const name=selected.category, monthLabels=selected.months.map(x=>x.month+'か月');
   const bands=history.bands.filter(g=>g.category===name),saleBands=history.salePriceBands.filter(g=>g.category===name);
@@ -80,10 +73,9 @@ export function renderHistory(history,simulation,selectedCategory) {
     groups.map(g=>g.category),[{name:netMeasured?'椅子1脚分あたりの年間実質収益':'椅子1脚分あたりの保管費控除後粗利益',
       values:groups.map(g=>netMeasured?g.spaceAnnualReturn:g.spaceAnnualBeforeSellingCosts)}],{unit:'円',bars:true})+
     (netMeasured?'':note('商品別の販売・整備費が不足しているため、この図は粗利益から配賦保管費を引いた段階の金額です。'));
-  const thresholdHeader=simulation?.optimized?.metrics?.funding==='shortfall'?'比較案の期間（資金手当て前提）':'比較案の販売期間';
-  const timing=table(['カテゴリー',thresholdHeader,'在庫','通常販売済','業者販売済','販売先不明','確認できた保有期間',
+  const timing=table(['カテゴリー','在庫','通常販売済','業者販売済','販売先不明','確認できた保有期間',
     '販売済の平均販売期間','全在庫の販売期間中央値','12か月までの制限平均販売期間'],
-    groups.map(g=>[g.category,recommendation(simulation,g.category),units(g.stockUnits),units(g.retailSoldUnits),units(g.wholesaleSoldUnits),
+    groups.map(g=>[g.category,units(g.stockUnits),units(g.retailSoldUnits),units(g.wholesaleSoldUnits),
       units(g.unknownSoldUnits),units(g.coverage.survivalUnits),months(g.meanSoldMonths),months(g.medianMonths),months(g.restrictedMeanMonths)]));
   const monthly=table(['保有月','月初の対象','通常販売','業者間販売','チャネル不明販売','観察終了・未販売','通常販売確率','滞留率'],
     selected.months.map(m=>[months(m.month),units(m.atRisk),units(m.retail),units(m.wholesale),units(m.unknown),units(m.censored),pct(m.retailProbability),pct(m.retainedProbability)]));
@@ -92,12 +84,11 @@ export function renderHistory(history,simulation,selectedCategory) {
       bands.map(g=>[g.band,units(g.stockUnits),units(g.retailSoldUnits),months(g.medianMonths),pct(g.months[0].retailProbability)]))
     : note('このカテゴリーの価格帯は標本が足りないため、予測にはカテゴリー全体の実績を使います。');
   const realized=saleBands.length?financialTable(saleBands,true):note('実売金額の標本数が基準に達した価格帯はありません。');
-  return renderMonthlySaleDurations(history,selectedCategory)+'<div class="charts">'+probability+productivity+'</div>'+
+  return durationTable+'<div class="charts">'+probability+productivity+'</div>'+
     section('仕入れから販売開始までの準備期間',table(['カテゴリー','日付確認済み数量','明細数','平均準備日数','準備日数の中央値'],groups.map(g=>[
       g.category,units(g.prepDelay?.units),records(g.prepDelay?.recordCount),fmt(g.prepDelay?.meanDays,'日',1),fmt(g.prepDelay?.medianDays,'日',1)]))+
       note('仕入日から登録された販売開始日までの実績です。販売を待った日数や保管費の日数と区別します。'))+
-    section('保有期間と販売数量',timing+note('中央値は未販売在庫も含めた推定値です。観測期間内に半数が退出していない区分は未算出です。')+
-      (simulation?.optimizationBasis==='contribution'?note('暫定の月数は、確認・設定できた費用を控除した貢献利益による試算です。営業利益での判定に必要な費用は設定画面で確認できます。'):''))+
+    section('保有期間と販売数量',timing+note('中央値は未販売在庫も含めた推定値です。観測期間内に半数が退出していない区分は未算出です。'))+
     section('カテゴリー別の収益',financialTable(groups)+note('原価率は仕入原価と実売価格の両方がある商品の金額合計から計算します。実質利益は費用が確認できた商品の合計です。算出対象の点数も併せて確認できます。'))+
     section('販売チャネル別の実績',channelTable(groups))+
     section('販売開始後の月数と、実際の業者間販売の回収率',
@@ -256,9 +247,9 @@ export function renderValidation(history,verification,dataset,settings,simulatio
   const sourceNotes=listNotes(dataset?.notes), expenseNotes=listNotes(dataset?.settingsEvidence?.notes);
   const costsSources=listNotes(dataset?.settingsEvidence?.sources);
   const pctCost=pct(settings?.normalCostRatio);
-  return section('前年に選んだ期限を翌年の記録で検証',policyBacktest(verification?.policyBacktest))+
+  return (!verification?.actualsOnly&&verification?.policyBacktest?section('前年に選んだ期限を翌年の記録で検証',policyBacktest(verification.policyBacktest)):'')+
     markdownEvidence(history.markdown)+
-    section('販売確率の期間外検証',validationScore(verification))+
+    (!verification?.actualsOnly&&verification?.end?section('販売確率の期間外検証',validationScore(verification)):'')+
     section('使用した自社実績',note('日付の分かる仕入れは'+(from||'未確認')+'以降、集計基準日は'+(to||'未確認')+'です。')+
       (describedSources.length?'<ul>'+describedSources.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ul>':'')+
       table(['原本明細数','取り込んだ明細','分析対象の明細','分析対象数量','販売済','未販売','販売期間の推定に使えた数量'],

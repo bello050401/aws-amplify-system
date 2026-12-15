@@ -227,6 +227,7 @@ function weightedMedian(rows, value) {
 function durationSummary(rows) {
   const known=rows.filter(r=>Number.isFinite(r.saleAgeDays));
   return {units:sum(rows,r=>r.quantity),datedUnits:sum(known,r=>r.quantity),recordCount:rows.length,datedRecordCount:known.length,
+    missingQuantityRecords:rows.filter(r=>r.quantity===null).length,
     missingStartUnits:sum(rows.filter(r=>day(r.saleStartDate)===null),r=>r.quantity),
     invalidDateUnits:sum(rows.filter(r=>r.invalidSaleDuration),r=>r.quantity),
     meanDays:mean(known,r=>r.saleAgeDays).value,medianDays:weightedMedian(known,r=>r.saleAgeDays)};
@@ -244,6 +245,43 @@ function monthlyDurations(rows) {
     channels:channelDurations(members),categories:Object.fromEntries([...new Set(members.map(r=>r.category))].map(category=>{
       const selected=members.filter(r=>r.category===category);return [category,{...durationSummary(selected),channels:channelDurations(selected)}];
     }))}));
+}
+// Purchase totals use the acquisition clock and registered unit costs. Sales channels do not
+// partition purchases: unsold inventory has no eventual sales channel to attribute.
+function purchaseSummary(rows) {
+  const validQuantity=r=>Number.isSafeInteger(r.quantity)&&r.quantity>0;
+  const known=rows.filter(r=>validQuantity(r)&&money(r.purchaseCost)!==null);
+  const missingQuantityRecords=rows.filter(r=>!validQuantity(r)).length;
+  const missingCostUnits=sum(rows.filter(r=>validQuantity(r)&&money(r.purchaseCost)===null),r=>r.quantity);
+  const knownCost=known.length?sum(known,r=>r.purchaseCost*r.quantity):null;
+  return {recordCount:rows.length,units:sum(rows.filter(validQuantity),r=>r.quantity),
+    costKnownUnits:sum(known,r=>r.quantity),missingCostUnits,missingQuantityRecords,
+    knownCost,totalCost:missingCostUnits||missingQuantityRecords?null:knownCost};
+}
+export function analyzePurchases(records,asOf) {
+  asOf=typeof asOf==='number'?asOf:day(asOf);
+  if(asOf===null)throw Error('分析日を確認してください。');
+  const buckets=new Map(),exclusions=Object.fromEntries(
+    ['missingDate','invalidDate','futureDate','returned','unknownStatus','unclassified','rugs'].map(key=>[key,{recordCount:0,units:0}]));
+  for(const record of records) {
+    const category=classifyCategory(record.category,record.name),date=day(record.purchaseDate);
+    const reason=record.purchaseReturned===true||record.status==='purchase-returned'?'returned':
+      category==='ラグ・カーペット'?'rugs':
+      record.purchaseDateIssue==='future'||date!==null&&date>asOf?'futureDate':
+      record.purchaseDateIssue&&record.purchaseDateIssue!=='missing'||date===null&&record.purchaseDate?'invalidDate':
+      date===null?'missingDate':null;
+    if(reason) {
+      const excluded=exclusions[reason];excluded.recordCount++;
+      if(Number.isSafeInteger(record.quantity)&&record.quantity>0 && excluded.units!==null)excluded.units+=record.quantity;
+      else excluded.units=null;
+      continue;
+    }
+    const month=iso(date).slice(0,7);if(!buckets.has(month))buckets.set(month,[]);
+    buckets.get(month).push({...record,category});
+  }
+  return {monthlyPurchases:[...buckets].sort(([a],[b])=>a.localeCompare(b)).map(([month,rows])=>({month,...purchaseSummary(rows),
+    categories:Object.fromEntries([...new Set(rows.map(r=>r.category))].map(category=>[category,purchaseSummary(rows.filter(r=>r.category===category))]))})),
+    monthlyPurchaseExclusions:exclusions};
 }
 function preparationSummary(rows) {
   const valid=rows.filter(r=>Number.isFinite(r.preparationDays));
@@ -351,13 +389,13 @@ export function analyzeHistory(records,settings={},options={}) {
   const excluded={rugs:0,unclassified:0,unknownStatus:0,missingQuantity:0,futurePurchase:0,invalidDates:0};
   const rows=[],unresolvedStock=[];
   for (const record of records) {
+    if(record.returned===true||record.status==='returned')continue;
     const row=observedRow(record,asOf,settings);
     if (!row) {excluded.futurePurchase++;continue;}
     if (row.category==='ラグ・カーペット') {excluded.rugs++;continue;}
     if (row.category==='未分類') {
       excluded.unclassified++;
-      if (row.status==='stock') unresolvedStock.push({id:row.id,name:row.name,brand:row.brand,ageMonths:row.ageMonths,
-        purchaseCost:row.purchaseCost,currentPrice:row.currentPrice,quantity:row.quantity,space:null,saleAgeMonths:row.saleAgeMonths,reason:'カテゴリー未分類'});
+      if (row.status==='stock') unresolvedStock.push({...row,space:null,reason:'カテゴリー未分類'});
       continue;
     }
     if (!['sold','stock','closed'].includes(row.status)) {excluded.unknownStatus++;continue;}
@@ -416,8 +454,17 @@ export function analyzeHistory(records,settings={},options={}) {
   const sold=rows.filter(r=>r.status==='sold' && day(r.saleDate)!==null && day(r.saleDate)>=first && day(r.saleDate)<=asOf && !r.invalidSale);
   const throughput={firstDate:Number.isFinite(first)?iso(first):null,monthsObserved,
     purchaseUnitsPerMonth:ratio(purchased,monthsObserved),soldUnitsPerMonth:ratio(sum(sold,r=>r.quantity),monthsObserved)};
-  return {asOf:iso(asOf),groups,bands,salePriceBands,productProfiles,stock,
-    monthlySaleDurations:monthlyDurations(rows),monthlySaleDurationExclusions:{
+  const currentStock=records.filter(r=>!r.returned&&r.purchaseDateIssue!=='future').map(r=>observedRow(r,asOf,settings))
+    .filter(r=>r&&r.status==='stock'&&r.category!=='ラグ・カーペット').map(r=>({...r,...itemEconomics(r)}));
+  const periodRows=records.filter(r=>!r.returned).map(r=>observedRow({...r,purchaseDate:null},asOf,settings))
+    .filter(r=>r&&r.category!=='ラグ・カーペット');
+  const actualSold=periodRows.filter(r=>r.status==='sold');
+  return {asOf:iso(asOf),groups,bands,salePriceBands,productProfiles,stock,currentStock,
+    ...(options.purchaseHistory??analyzePurchases(records,asOf)),monthlySaleDurations:monthlyDurations(periodRows),
+    categorySaleDurations:Object.fromEntries([...new Set(actualSold.map(r=>r.category))].map(category=>{
+      const members=actualSold.filter(r=>r.category===category);return [category,{...durationSummary(members),channels:channelDurations(members)}];
+    })),
+    monthlySaleDurationExclusions:{
       missingEndUnits:sum(records.filter(r=>r.saleEndMissing || r.status==='sold' && day(r.saleEndDate??r.saleDate)===null),r=>Number.isSafeInteger(r.quantity)&&r.quantity>0?r.quantity:0),
       missingEndRecords:records.filter(r=>r.saleEndMissing || r.status==='sold' && day(r.saleEndDate??r.saleDate)===null).length},prepDelay:preparationSummary(rows),portfolio:{...portfolioSummary([...stock,...unresolvedStock.filter(r=>Number.isSafeInteger(r.quantity)&&r.quantity>0)]),unclassifiedUnits:sum(unresolvedStock,r=>r.quantity||0)},unresolvedStock,throughput,bandBasis,excluded,missing:missingFields(rows),
     channels:channelFinancials(rows.filter(r=>r.status==='sold')),wholesaleBySaleAge:wholesaleAges(rows.filter(r=>r.status==='sold')),

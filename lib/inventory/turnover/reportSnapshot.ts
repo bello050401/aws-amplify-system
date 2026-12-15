@@ -11,6 +11,7 @@ function canonical(value:unknown):string {
 /** Independent cold loads of unchanged normalized source/settings receive the same token. */
 export function turnoverSnapshotToken(data:CompanyDataset,saved:SavedTurnoverSettings):string {
   const hash=createHash('sha256').update(canonical({schemaVersion:data.schemaVersion,asOf:data.asOf,records:data.records,
+    ...(data.purchaseHistory?{purchaseHistory:data.purchaseHistory}:{}),
     settingsEvidence:data.settingsEvidence,markdownEvidence:data.markdownEvidence})).digest('hex');
   return createHash('sha256').update(hash).update(canonical(saved)).digest('hex');
 }

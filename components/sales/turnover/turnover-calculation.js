@@ -10,11 +10,21 @@ export function turnoverSettings(evidence,overrides={}) {
 }
 
 /** Runtime checkpoints bound server work without changing the web calculation. */
-export function calculateTurnover({records,settings,asOf,markdownEvidence,financialEvidence,manualKeys},runtime={}) {
+export function calculateTurnover({records,purchaseHistory,settings,asOf,markdownEvidence,financialEvidence,manualKeys},runtime={}) {
   const checkpoint=runtime.checkpoint||(()=>{});
   checkpoint();
-  const history=analyzeHistory(records,settings,{asOf});
+  const history=analyzeHistory(records,settings,{asOf,purchaseHistory});
   checkpoint();
+  if(runtime.actualsOnly) {
+    const simulation={status:'unavailable',actualsOnly:true,notes:['登録された実績だけを表示しています。将来予測・販売期限の最適化は実行していません。'],
+      missingCosts:[],excluded:0,candidates:history.currentStock.map(row=>({...row,cost:row.purchaseCost,
+        candidate:false,overdue:false,comparisons:[]}))};
+    const verification={cutoff:null,end:asOf,holdoutMonths:0,testUnits:0,trainingUnits:0,eligibleUnits:0,skippedUnits:0,unknownOutcomeUnits:0,
+      predictedRetailUnits:null,actualRetailUnits:null,brierScore:null,reason:'実績表示では将来予測の検証を実行しません。',monetary:{},
+      actualsOnly:true,policyBacktest:{status:'unavailable',reason:'実績表示では販売期限の検証を実行しません。',notes:[]}};
+    const summary={...history};delete summary.stock;delete summary.unresolvedStock;delete summary.productProfiles;
+    checkpoint();return {history:summary,verification,simulation};
+  }
   const verification=validateHistory(records,settings,{asOf});
   checkpoint();
   verification.policyBacktest=validateTurnoverPolicy(records,settings,asOf,financialEvidence,manualKeys,checkpoint);

@@ -24,11 +24,12 @@ function policy(row:Row|undefined,key:string):TurnoverPolicy|null {
     metrics:{...Object.fromEntries(metricKeys.map(k=>[k,numeric(row.metrics[k])])),funding:funding(row.metrics.funding)} as TurnoverMetrics,
     monthly:(row.monthly||[]).map(numbers)};
 }
-function stock(row:Row):TurnoverStock {
+function stock(row:Row,actualsOnly=false):TurnoverStock {
   const keys=['cost','currentPrice','expectedSalePrice','ageMonths','saleAgeMonths','recommendedMonths','cumulativeStorage',
     'probability','holdExpected','replacementExpected','delta'];
   return {id:String(row.id),name:String(row.name||''),brand:text(row.brand),category:String(row.category||'未分類'),
     quantity:numeric(row.quantity),...Object.fromEntries(keys.map(k=>[k,numeric(row[k])])),
+    ...(actualsOnly?{purchaseDate:text(row.purchaseDate),saleStartDate:text(row.saleStartDate)}:{}),
     candidate:row.candidate===true,overdue:row.overdue===true,
     probabilitySupport:row.probabilitySupport?{atRisk:numeric(row.probabilitySupport.atRisk)??0,
       basis:String(row.probabilitySupport.basis),individualCalibrated:false}:null,
@@ -38,21 +39,21 @@ function stock(row:Row):TurnoverStock {
 function verification(value:Row):TurnoverVerification {
   const b=value.policyBacktest||{};
   const period=(p:Row|undefined)=>p?{baseline:numbers(p.baseline),selected:numbers(p.selected)}:null;
-  return {...numbers(value),cutoff:value.cutoff,end:value.end,reason:text(value.reason),monetary:value.monetary,
+  return {...numbers(value),...(value.actualsOnly?{actualsOnly:true}:{}),cutoff:value.cutoff,end:value.end,reason:text(value.reason),monetary:value.monetary,
     policyBacktest:{status:b.status==='ok'?'ok':'unavailable',reason:text(b.reason),threshold:numeric(b.threshold),
       trainStart:text(b.trainStart),cutoff:text(b.cutoff),end:text(b.end),train:period(b.train),test:period(b.test),notes:notes(b.notes)}} as TurnoverVerification;
 }
 export function buildTurnoverReport(data:CompanyDataset,saved:SavedTurnoverSettings,owner:string,
-  token:string,checkpoint:()=>void=()=>{}):TurnoverReport {
+  token:string,checkpoint:()=>void=()=>{},options:{actualsOnly?:boolean}={}):TurnoverReport {
   const settings=turnoverSettings(data.settingsEvidence,saved.overrides);
-  const {history:h,simulation:s,verification:v}=calculateTurnover({records:data.records,settings,asOf:data.asOf,
-    markdownEvidence:data.markdownEvidence,financialEvidence:data.settingsEvidence,manualKeys:Object.keys(saved.overrides)},{checkpoint});
-  const candidates=(s.candidates||[]).map(stock);
+  const {history:h,simulation:s,verification:v}=calculateTurnover({records:data.records,purchaseHistory:data.purchaseHistory,settings,asOf:data.asOf,
+    markdownEvidence:data.markdownEvidence,financialEvidence:data.settingsEvidence,manualKeys:Object.keys(saved.overrides)},{checkpoint,...options});
+  const candidates=(s.candidates||[]).map((row:Row)=>stock(row,options.actualsOnly));
   return {schemaVersion:1,owner,generatedAt:new Date().toISOString(),asOf:data.asOf,
     snapshot:{token,extractedAt:data.extractedAt,settingsRevision:saved.revision,sourceRows:data.coverage.sourceRows,
       retainedRows:data.coverage.retainedRows,analyzedRows:h.coverage.analyzedRows,analyzedUnits:h.coverage.analyzedUnits,
       stockUnits:h.coverage.stockUnits,soldUnits:h.coverage.soldUnits},settings:numbers(settings),
-    simulation:{status:s.status,notes:[...notes(s.notes),...data.notes,...data.settingsEvidence.notes],missingCosts:notes(s.missingCosts),
+    simulation:{status:s.status,...(s.actualsOnly?{actualsOnly:true}:{}),notes:[...notes(s.notes),...data.notes,...data.settingsEvidence.notes],missingCosts:notes(s.missingCosts),
       optimizationBasis:text(s.optimizationBasis),excluded:numeric(s.excluded)??0,
       baseline:policy(s.baseline,'baseline'),scenarios:(s.scenarios||[]).map((r:Row)=>policy(r,String(r.threshold))!),
       optimized:policy(s.optimized,'category'),bestUniformMonths:numeric(s.bestUniform?.threshold),
@@ -61,7 +62,8 @@ export function buildTurnoverReport(data:CompanyDataset,saved:SavedTurnoverSetti
       recommendedMonths:numeric(s.optimized?.thresholds?.[g.category]),coverage:numbers(g.coverage),
       channels:Object.fromEntries(Object.entries(g.channels).map(([k,c])=>[k,numbers(c as Row)])),
       months:g.months.map(numbers),saleDuration:g.saleDuration})),monthlySaleDurations:h.monthlySaleDurations,
-      monthlySaleDurationExclusions:h.monthlySaleDurationExclusions,coverage:numbers(h.coverage),
+      monthlySaleDurationExclusions:h.monthlySaleDurationExclusions,monthlyPurchases:h.monthlyPurchases,
+      monthlyPurchaseExclusions:h.monthlyPurchaseExclusions,categorySaleDurations:h.categorySaleDurations,coverage:numbers(h.coverage),
       excluded:numbers(h.excluded),missing:numbers(h.missing)},verification:verification(v)};
 }
 

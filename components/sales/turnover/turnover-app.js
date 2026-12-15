@@ -2,7 +2,8 @@ import {DEFAULT_SETTINGS,CATEGORY_SPECS} from './turnover-stats.js';
 import {SIMULATION_DEFAULTS} from './turnover-engine.js';
 import {showSettings,readSettings} from './turnover-settings.js';
 import {renderHistory,renderValidation,bindEvidenceRows} from './turnover-evidence.js';
-import {renderOverview,renderStockRows} from './turnover-overview.js';
+import {renderStockRows} from './turnover-stock.js';
+import {renderSalesPeriod} from './turnover-period.js';
 import {turnoverSettings} from './turnover-calculation.js';
 
 const endpoint='/api/inventory/turnover/';
@@ -23,13 +24,13 @@ export function mountTurnover(root) {
   const listen=(element,type,fn)=>element.addEventListener(type,fn,{signal:events.signal});
   const notice=one('notice'),form=one('conditions'),retry=one('retry');
   let dataset,defaults,settings,result,worker,revision,manualKeys=[];
-  let active='overview',selection='category',page=0,saving=false,loading=false;
+  let active='period',page=0,saving=false,loading=false;
 
   function stock() {
-    const category=one('inv-cat').value,kind=one('inv-filter').value;
+    const category=one('inv-cat').value;
     const needle=one('inv-search').value.normalize('NFKC').toLocaleLowerCase().trim();
-    const rows=result.simulation.candidates.filter(row=>
-      (!category||row.category===category) && (kind==='all'||row[kind]) &&
+    const rows=(result.history.currentStock||[]).filter(row=>
+      (!category||(row.category||'未分類')===category) &&
       (!needle||[row.name,row.brand].join(' ').normalize('NFKC').toLocaleLowerCase().includes(needle)));
     const pages=Math.ceil(rows.length/pageSize);
     page=Math.max(0,Math.min(page,pages-1));
@@ -41,7 +42,7 @@ export function mountTurnover(root) {
   function show() {
     if (!result) return;
     const {history,verification,simulation}=result;
-    if (active==='overview') one('performance').innerHTML=renderOverview(simulation,settings,selection);
+    if (active==='period') one('period-results').innerHTML=renderSalesPeriod(history,one('period-cat').value);
     if (active==='history') one('category-analysis').innerHTML=renderHistory(history,simulation,one('hist-cat').value);
     if (active==='inventory') stock();
     if (active==='validation') {
@@ -68,7 +69,7 @@ export function mountTurnover(root) {
   }
   function calculate() {
     worker?.terminate();
-    notice.textContent='実績から販売確率を集計し、保有期間ごとの利益を比較しています。';
+    notice.textContent='販売期間・仕入額とカテゴリー別の実績を集計しています。';
     worker=new Worker(new URL('./turnover-runner.js',import.meta.url),{type:'module'});
     worker.onerror=()=>{failed(new Error('試算を完了できませんでした。もう一度読み込んでください。'));};
     worker.onmessage=({data})=>{
@@ -78,11 +79,13 @@ export function mountTurnover(root) {
       result=data;
       notice.textContent='';
       const names=result.history.groups.map(g=>g.category);
-      categories(one('hist-cat'),names,true);
-      categories(one('inv-cat'),[...new Set(result.simulation.candidates.map(r=>r.category))],true);
+      const actualNames=[...new Set([...names,...(result.history.monthlyPurchases||[]).flatMap(m=>Object.keys(m.categories||{})),...(result.history.monthlySaleDurations||[]).flatMap(m=>Object.keys(m.categories||{}))])];
+      categories(one('period-cat'),actualNames,true);
+      categories(one('hist-cat'),actualNames,true);
+      categories(one('inv-cat'),[...new Set((result.history.currentStock||[]).map(r=>r.category||'未分類'))],true);
       show();
     };
-    worker.postMessage({records:dataset.records,asOf:dataset.asOf,settings,markdownEvidence:dataset.markdownEvidence,
+    worker.postMessage({records:dataset.records,purchaseHistory:dataset.purchaseHistory,asOf:dataset.asOf,settings,markdownEvidence:dataset.markdownEvidence,
       financialEvidence:dataset.settingsEvidence,manualKeys});
   }
   function apply(overrides) {
@@ -113,9 +116,8 @@ export function mountTurnover(root) {
     if (button?.dataset.tab||button?.dataset.open) switchTo(button.dataset.tab||button.dataset.open);
   });
   listen(root,'change',event=>{
-    if (event.target.id==='scenario-select') {selection=event.target.value;show();}
-    if (event.target.id==='hist-cat') show();
-    if (event.target.id==='inv-cat'||event.target.id==='inv-filter') {page=0;show();}
+    if (event.target.id==='hist-cat'||event.target.id==='period-cat') show();
+    if (event.target.id==='inv-cat') {page=0;show();}
   });
   listen(one('inv-search'),'input',()=>{page=0;show();});
   listen(one('prev'),'click',()=>{page--;show();});
