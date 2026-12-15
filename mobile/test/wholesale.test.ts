@@ -8,6 +8,35 @@ const row=(i:number):WholesaleRow=>({id:`item-${i}`,name:`商品${i}`,displayId:
 const data=(count=3):WholesaleData=>({items:Array.from({length:count},(_,i)=>row(i)),canEdit:true,snapshotVersion:'snapshot',checkedAt:null,unlinkedCount:0,ambiguousCount:0,warnings:[]});
 const ports=(source:WholesaleData,save:WholesalePorts['save']):WholesalePorts=>({load:async()=>source,save,newMutationId:()=> 'mutation-one'});
 
+test('first tap archives an unresolved receipt, selects fresh stock and retains exact retry across restart',async()=>{
+ const disk=new Map<string,string>(),storage={getItem:(key:string)=>disk.get(key)??null,setItem:(key:string,value:string)=>{disk.set(key,value);},removeItem:(key:string)=>{disk.delete(key);}};
+ const source={...data(3),recoveryOwner:'owner'},requests:WholesaleSaveRequest[]=[];let sequence=0;
+ const p:WholesalePorts={...ports(source,async request=>{requests.push(structuredClone(request));return {results:request.items.map(i=>({id:i.id,status:requests.length===1?'unknown':'saved'}))};}),newMutationId:()=>`mutation-${++sequence}`,recovery:async owner=>wholesaleRecoveryStore(storage,owner)};
+ const c=new WholesaleController(p);await c.load();c.toggle('item-0');await c.save();const original=structuredClone(requests[0]);
+ source.items[1]={...source.items[1],updatedAt:'fresh-version',quantity:8};
+ await c.toggle('item-1');assert.equal(c.unknown,false);assert.deepEqual(c.state.selected,['item-1']);assert.equal(c.quantity('item-1'),8);assert.equal(requests.length,1,'tap never resends previous mutation');assert.deepEqual(c.state.archivedSelections![0].request,original);
+ assert(c.receiptBlocks('item-0'));await c.toggle('item-0');assert.deepEqual(c.state.selected,['item-1']);c.selectAll();assert.deepEqual(c.state.selected,['item-1','item-2']);c.clear();c.toggle('item-1');
+ await c.save();assert.equal(requests[1].mutationId,'mutation-2');assert.deepEqual(requests[1].items,[{id:'item-1',expectedUpdatedAt:'fresh-version',quantity:8}]);
+ const resumed=new WholesaleController(p);await resumed.load();assert.equal(resumed.unknown,false);assert.deepEqual(resumed.state.archivedSelections![0].request,original);assert.equal(resumed.canSelect('item-0'),false);resumed.state.selected=['item-0'];await resumed.save();assert.equal(requests.length,2,'save independently rejects overlap');resumed.clear();await resumed.retryArchived(original.mutationId);assert.deepEqual(requests[2],original);assert.equal(resumed.state.archivedSelections!.length,0);assert.equal(disk.size,0);
+});
+
+test('archive failure or owner change preserves the active receipt and never sends or selects anew',async()=>{
+ for(const failure of ['storage','owner'] as const){
+  const disk=new Map<string,string>();let fail=false,calls=0;
+  const storage={getItem:(key:string)=>disk.get(key)??null,setItem:(key:string,value:string)=>{if(fail&&key.endsWith(':archives'))throw Error('disk full');disk.set(key,value);},removeItem:(key:string)=>{disk.delete(key);}};
+  const source={...data(2),recoveryOwner:'owner'},p:WholesalePorts={...ports(source,async request=>{calls++;return {results:request.items.map(i=>({id:i.id,status:'unknown'}))};}),recovery:async owner=>wholesaleRecoveryStore(storage,owner)};
+  const c=new WholesaleController(p);await c.load();c.toggle('item-0');await c.save();const before=(await wholesaleRecoveryStore(storage,'owner').read())!;fail=true;if(failure==='owner')source.recoveryOwner='other';
+  await c.toggle('item-1');assert(c.unknown);assert.deepEqual(c.state.selected,['item-0']);assert.deepEqual((await wholesaleRecoveryStore(storage,'owner').read())!.request,before.request);assert.equal(calls,1);
+ }
+});
+
+test('rapid taps during receipt archival cannot race two fresh drafts',async()=>{
+ const disk=new Map<string,string>(),storage={getItem:(key:string)=>disk.get(key)??null,setItem:(key:string,value:string)=>{disk.set(key,value);},removeItem:(key:string)=>{disk.delete(key);}};
+ const source={...data(3),recoveryOwner:'owner'};let calls=0;
+ const c=new WholesaleController({...ports(source,async request=>{calls++;return {results:request.items.map(i=>({id:i.id,status:'unknown'}))};}),recovery:async owner=>wholesaleRecoveryStore(storage,owner)});
+ await c.load();c.toggle('item-0');await c.save();const first=c.toggle('item-1');c.toggle('item-2');await first;assert.deepEqual(c.state.selected,['item-1']);assert.equal(calls,1);assert.equal(c.state.archivedSelections?.length,1);
+});
+
 test('restart recovers same request even after every active listing disappeared',async()=>{
  const disk=new Map<string,string>(),storage={getItem:(k:string)=>disk.get(k)??null,setItem:(k:string,v:string)=>{disk.set(k,v);},removeItem:(k:string)=>{disk.delete(k);}};
  const source={...data(1),recoveryOwner:'owner'},sent:WholesaleSaveRequest[]=[];
@@ -65,9 +94,9 @@ test('malformed result status never clears the immutable receipt',async()=>{
  const c=new WholesaleController(ports(data(1),async request=>({results:[{id:request.items[0].id,status:'invalid' as 'saved'}]})));await c.load();c.selectAll();await c.save();assert(c.unknown);assert.equal(c.state.selected.length,1);
 });
 
-test('next open exposes and imports exact original seven selections without a business save',async()=>{const source={...data(7),recoveryOwner:'owner'},original={mutationId:'original-seven',snapshotVersion:'old-snapshot',items:source.items.map(row=>({id:row.id,expectedUpdatedAt:row.updatedAt,quantity:row.quantity!}))};let saved=JSON.stringify(wholesaleRecovery(original,source.items,'owner')),imports=0,writes=0;const c=new WholesaleController({...ports({...source,items:[],snapshotVersion:null},async()=>{writes++;return {results:[]};}),recovery:async owner=>wholesaleRecoveryStore({getItem:()=>saved,setItem:(_key,value)=>{saved=value;},removeItem:()=>{}},owner),importSelection:async envelope=>{imports++;assert.deepEqual(envelope.request,original);assert.equal(envelope.rows.length,7);}});await c.load();assert.equal(imports,1);assert.equal(writes,0);assert.equal(c.state.previousSelection?.request.items.length,7);assert.equal(c.state.previousSelection?.rows[6].name,'商品6');assert(c.unknown);});
+test('next open exposes and imports exact original seven selections without a business save',async()=>{const source={...data(7),recoveryOwner:'owner'},original={mutationId:'original-seven',snapshotVersion:'old-snapshot',items:source.items.map(row=>({id:row.id,expectedUpdatedAt:row.updatedAt,quantity:row.quantity!}))};let saved=JSON.stringify(wholesaleRecovery(original,source.items,'owner')),imports=0,writes=0;const c=new WholesaleController({...ports({...source,items:[],snapshotVersion:null},async()=>{writes++;return {results:[]};}),recovery:async owner=>wholesaleRecoveryStore({getItem:key=>key.endsWith(':archives')?null:saved,setItem:(_key,value)=>{saved=value;},removeItem:()=>{}},owner),importSelection:async envelope=>{imports++;assert.deepEqual(envelope.request,original);assert.equal(envelope.rows.length,7);}});await c.load();assert.equal(imports,1);assert.equal(writes,0);assert.equal(c.state.previousSelection?.request.items.length,7);assert.equal(c.state.previousSelection?.rows[6].name,'商品6');assert(c.unknown);});
 
-test('selection import outage keeps local original identities visible and never executes a save',async()=>{const source={...data(1),recoveryOwner:'owner'},original={mutationId:'original-one',snapshotVersion:'old',items:[{id:'item-0',expectedUpdatedAt:'v1',quantity:1}]};const saved=JSON.stringify(wholesaleRecovery(original,source.items,'owner'));let writes=0;const c=new WholesaleController({...ports(source,async()=>{writes++;return {results:[]};}),recovery:async owner=>wholesaleRecoveryStore({getItem:()=>saved,setItem:()=>{},removeItem:()=>{}},owner),importSelection:async()=>{throw Error('offline');}});await c.load();assert.equal(c.state.previousSelection?.rows[0].name,'商品0');assert.match(c.state.notice,/保持/);assert.equal(writes,0);assert(c.unknown);});
+test('selection import outage keeps local original identities visible and never executes a save',async()=>{const source={...data(1),recoveryOwner:'owner'},original={mutationId:'original-one',snapshotVersion:'old',items:[{id:'item-0',expectedUpdatedAt:'v1',quantity:1}]};const saved=JSON.stringify(wholesaleRecovery(original,source.items,'owner'));let writes=0;const c=new WholesaleController({...ports(source,async()=>{writes++;return {results:[]};}),recovery:async owner=>wholesaleRecoveryStore({getItem:key=>key.endsWith(':archives')?null:saved,setItem:()=>{},removeItem:()=>{}},owner),importSelection:async()=>{throw Error('offline');}});await c.load();assert.equal(c.state.previousSelection?.rows[0].name,'商品0');assert.match(c.state.notice,/保持/);assert.equal(writes,0);assert(c.unknown);});
 test('read-only viewers cannot select or save; reload excludes already tagged items',async()=>{
  let saves=0;const source=data();source.canEdit=false;const c=new WholesaleController(ports(source,async()=>{saves++;return {results:[]};}));await c.load();c.selectAll();c.toggle('item-0');await c.save();assert.equal(c.state.selected.length,0);assert.equal(saves,0);source.canEdit=true;await c.load();c.toggle('item-0');source.items[0].alreadyWholesale=true;await c.load();assert.equal(c.state.selected.length,0);
 });

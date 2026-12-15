@@ -6,6 +6,13 @@ export interface WholesaleRecoveryStorage {
   setItem(key:string,value:string):void|Promise<void>;
   removeItem(key:string):void|Promise<void>;
 }
+export interface WholesaleRecoveryHandle {
+  read():Promise<WholesaleRecovery|null>;
+  write(value:WholesaleRecovery):Promise<void>;
+  clear(mutationId:string):Promise<void>;
+  archives?():Promise<WholesaleRecovery[]>;
+  archive?(value:WholesaleRecovery):Promise<void>;
+}
 export const wholesaleRecoveryKey=(owner:string)=>'bello:wholesale-pending:v1:'+encodeURIComponent(owner);
 const record=(value:unknown):value is Record<string,unknown>=>typeof value==='object'&&value!==null;
 const validRequest=(v:unknown):v is WholesaleSaveRequest=>{
@@ -39,7 +46,27 @@ export function restoreWholesaleData(data:WholesaleData,recovery:WholesaleRecove
 }
 export function wholesaleRecoveryStore(storage:WholesaleRecoveryStorage,owner:string){
   const key=wholesaleRecoveryKey(owner);
+  const archiveKey=key+':archives';
+  const archives=async():Promise<WholesaleRecovery[]>=>{
+    const raw=await storage.getItem(archiveKey);if(raw===null)return [];
+    const values=JSON.parse(raw);if(!Array.isArray(values))throw Error('保管した受付を読み取れません。');
+    return values.map(value=>{const parsed=parseWholesaleRecovery(JSON.stringify(value),owner);if(!parsed)throw Error('保管した受付を読み取れません。');return parsed;});
+  };
   return {
+    archives,
+    archive:async(value:WholesaleRecovery)=>{
+      const parsed=parseWholesaleRecovery(JSON.stringify(value),owner);if(!parsed)throw Error('保管する受付を確認できません。');
+      const values=await archives(),prior=values.find(row=>row.request.mutationId===value.request.mutationId);
+      if(prior&&JSON.stringify(prior.request)!==JSON.stringify(value.request))throw Error('同じ受付番号に別の内容があります。');
+      const next=[...values.filter(row=>row.request.mutationId!==value.request.mutationId),parsed];
+      await storage.setItem(archiveKey,JSON.stringify(next));
+      if(JSON.stringify(await archives())!==JSON.stringify(next))throw Error('前回の受付を保管できませんでした。');
+      // Clear only after an independently readable copy exists. A lost response
+      // leaves the original recoverable from one or both locations.
+      const active=parseWholesaleRecovery(await storage.getItem(key),owner);
+      if(active?.request.mutationId===value.request.mutationId)await storage.removeItem(key);
+      if(parseWholesaleRecovery(await storage.getItem(key),owner))throw Error('前回の受付を切り替えられませんでした。');
+    },
     read:async()=>parseWholesaleRecovery(await storage.getItem(key),owner),
     write:async(value:WholesaleRecovery)=>{
       if(value.owner!==owner)throw Error('ログインした担当者が変わりました。');
@@ -52,6 +79,11 @@ export function wholesaleRecoveryStore(storage:WholesaleRecoveryStorage,owner:st
     clear:async(mutationId:string)=>{
       const prior=parseWholesaleRecovery(await storage.getItem(key),owner);
       if(prior?.request.mutationId===mutationId)await storage.removeItem(key);
+      const saved=await archives();
+      if(saved.some(row=>row.request.mutationId===mutationId)){
+        const next=saved.filter(row=>row.request.mutationId!==mutationId);
+        if(next.length)await storage.setItem(archiveKey,JSON.stringify(next));else await storage.removeItem(archiveKey);
+      }
     },
   };
 }
