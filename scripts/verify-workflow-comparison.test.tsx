@@ -42,3 +42,25 @@ test('missing, loading and failed historical workflow data keep current values w
     assert.match(html,/比較日 2026\/11\/30/);assert.match(html,/¥300/);assert.doesNotMatch(html,/合計の増減/);
   }
 });
+
+test('amount rows show summed units, including unpriced units and zero-stock stages',()=>{
+  const value=buildInventoryValue([{id:'a',quantity:3,purchasePrice:100,categoryId:'repair'},{id:'b',quantity:4,purchasePrice:null,categoryId:'repair'}],categories,'2026-12-11T03:00:00Z');
+  assert.equal(value.count,2);
+  const html=renderToStaticMarkup(<InventoryValueReport view={{status:'ok',value}}/>);
+  const amount=html.split('<details')[0].replace(/<[^>]+>/g,'');
+  assert.match(amount,/補修待ち¥300（7点）/);
+  assert.match(amount,/撮影待ち¥0（0点）/);
+  const unknown=renderToStaticMarkup(<InventoryValueReport view={{status:'ok',value:capture(8,null)}}/>).split('<details')[0].replace(/<[^>]+>/g,'');
+  assert.match(unknown,/補修待ち—（8点）/);
+});
+
+test('comparison amounts retain each capture quantity and missing groups stay unknown',()=>{
+  const current=capture(7),prior=capture(4,null);
+  const result=workflowComparison(current,prior,'amount');
+  assert.equal(result.rows[0].prior.value,null);
+  assert.equal(result.rows[0].prior.quantity,4);
+  assert.equal(workflowComparison(current,{...prior,groups:[]},'amount').rows[0].prior.quantity,null);
+  const render=(history:typeof prior)=>renderToStaticMarkup(<InventoryValueReport view={{status:'ok',value:current}} comparison={{day:'2026-11-30',prior:history}}/>).split('<details')[0].replace(/<[^>]+>/g,'');
+  assert.match(render(prior),/補修待ち—（4点）—¥700（7点）/);
+  assert.match(render({...prior,groups:[]}),/補修待ち—（点数未確認）—¥700（7点）/);
+});

@@ -32,7 +32,7 @@ export function WorkflowBreakdownComparison({value,comparison,metric}:{value:Inv
       <div role="row" className="analysis-paired-row analysis-paired-header"><span role="columnheader">区分</span><span role="columnheader">過去</span><span role="columnheader">現在</span><span role="columnheader">増減</span></div>
       {result.rows.map(row=><div role="row" className="analysis-paired-row" key={row.key}>
         <span role="rowheader" className="analysis-paired-label"><span className="analysis-dot" style={{backgroundColor:row.color}}/>{row.label}</span>
-        {(['prior','current'] as const).map(period=><div role="cell" className="analysis-paired-change" key={period}><strong>{row[period].value===null?'—':display(row[period].value)}</strong><small>{row[period].percent===null?'—':row[period].percent.toFixed(1)+'%'}</small></div>)}
+        {(['prior','current'] as const).map(period=><div role="cell" className="analysis-paired-change" key={period}><strong>{row[period].value===null?'—':display(row[period].value)}{metric==='amount'&&<span className="ml-1 inline-block text-xs font-normal">（{row[period].quantity===null?'点数未確認':row[period].quantity.toLocaleString('ja-JP')+'点'}）</span>}</strong><small>{row[period].percent===null?'—':row[period].percent.toFixed(1)+'%'}</small></div>)}
         <div role="cell" className="analysis-paired-change"><strong>{signedChange(row.change,display)}</strong><small>{formatPercentagePointDelta(row.points)}</small></div>
       </div>)}
     </div>
@@ -57,7 +57,7 @@ function Breakdown({value:v,metric}:{value:InventoryValue;metric:'amount'|'quant
       <dl>{v.groups.map(g=><div key={g.key} className="flex items-center gap-3 border-b border-slate-100 py-4 last:border-0">
         <span aria-hidden="true" style={{backgroundColor:g.color}} className="h-3 w-3 shrink-0 rounded-full"/>
         <dt className="flex-1 font-medium">{g.label}</dt>
-        <dd className="text-right"><span className="block text-xl font-semibold tabular-nums">{unknown ? '—' : display(g[metric])}</span><span className="mt-1 block text-xs text-slate-500 tabular-nums">{unknown ? '—' : (total>0?(g[metric]/total*100).toFixed(1):'0.0')+'%'}</span></dd>
+        <dd className="text-right"><span className="block text-xl font-semibold tabular-nums">{unknown ? '—' : display(g[metric])}{amount&&<span className="ml-1 inline-block text-sm font-normal">（{g.quantity.toLocaleString('ja-JP')}点）</span>}</span><span className="mt-1 block text-xs text-slate-500 tabular-nums">{unknown ? '—' : (total>0?(g[metric]/total*100).toFixed(1):'0.0')+'%'}</span></dd>
       </div>)}</dl>
     </div>
   </section>;
