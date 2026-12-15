@@ -340,10 +340,19 @@ function groupStats(category, band, rows, settings) {
   const retailPrice=mean(retail,r=>r.salePrice),wholesalePrice=mean(wholesale,r=>r.salePrice);
   const fee=mean(retail,r=>r.fee),ship=mean(retail,r=>r.shipping),maint=mean(rows,r=>r.maintenance);
   const survival=estimateSurvival(rows);
-  // Independent dated records, rather than the number of chairs in a lot, bound
-  // the evidence available to a product stopping decision.
+  // A physical lot can be split across many inventory IDs. Without a reliable
+  // lot ID, use a conservative purchase-date + title grouping for support only.
+  // Unit-weighted competing risks above remain unchanged. Unknown purchase
+  // date/title cannot establish an independent purchasing opportunity.
+  const supportLotKey=r=>{
+    const title=String(r.name??'').normalize('NFKC').trim()
+      .replace(/^(?:(?:[\s☆※]*【[^】]*】|[\s☆※]*《[^》]*》|\s*\[[^\]]*\])\s*)+/u,'').trim();
+    return day(r.purchaseDate)!==null && title && title!=='商品名非表示'?
+      JSON.stringify([r.category,r.brand??null,r.purchaseDate,title]):null;
+  };
   for (const month of survival.months) {
-    month.atRiskRecords=rows.filter(r=>survivalAge(r)!==null && r.event && survivalAge(r)>=month.month-1).length;
+    month.atRiskRecords=new Set(rows.filter(r=>survivalAge(r)!==null && r.event &&
+      (month.month===1?survivalAge(r)>=0:survivalAge(r)>month.month-1)).map(supportLotKey).filter(Boolean)).size;
     month.retailRecords=rows.filter(r=>r.event==='retail' && survivalAge(r)>month.month-1 && survivalAge(r)<=month.month).length;
   }
   const {space,monthlyStorage}=categoryStorage(category,settings);

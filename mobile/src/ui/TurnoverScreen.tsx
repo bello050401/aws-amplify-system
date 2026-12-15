@@ -47,7 +47,7 @@ export function TurnoverScreen({load,offline,openDetails}:TurnoverScreenProps) {
       {tab==='period'?<History report={data}/>:tab==='categories'?<Categories report={data}/>:tab==='inventory'?<Stock report={data}/>:<Validation report={data}/>}
     </>}
     {!state.error&&<Button label="分析を再読み込み" disabled={offline||state.busy} onPress={()=>setAttempt(v=>v+1)}/>}
-    {openDetails&&!offline&&<Button label="販売実績の詳細を開く" onPress={()=>{setDetailError(false);void openDetails().catch(()=>setDetailError(true));}}/>}
+    {openDetails&&!offline&&<Button label="小売期限・販売実績の詳細を開く" onPress={()=>{setDetailError(false);void openDetails().catch(()=>setDetailError(true));}}/>}
   </ScrollView>;
 }
 

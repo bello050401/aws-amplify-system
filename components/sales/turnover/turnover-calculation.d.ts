@@ -4,5 +4,5 @@ import type {Product,CompanyDataset} from '../../../lib/inventory/turnover/compa
 // native code imports the deliberately smaller reportTypes DTO instead.
 export function turnoverSettings(evidence: CompanyDataset['settingsEvidence'],overrides?:Record<string,unknown>): Record<string,any>;
 export function calculateTurnover(input:{records:Product[];purchaseHistory?:CompanyDataset['purchaseHistory'];settings:Record<string,unknown>;asOf:string;
-  markdownEvidence?:CompanyDataset['markdownEvidence'];financialEvidence:CompanyDataset['settingsEvidence'];manualKeys:string[]},
-  runtime?:{checkpoint?:()=>void;actualsOnly?:boolean}):{history:any;verification:any;simulation:any};
+  markdownEvidence?:CompanyDataset['markdownEvidence'];financialEvidence:CompanyDataset['settingsEvidence'];manualKeys:string[];decisionInputs?:Record<string,Record<string,number|null>>},
+  runtime?:{checkpoint?:()=>void;actualsOnly?:boolean}):{history:any;verification:any;simulation:any;stopping:any};

@@ -345,6 +345,11 @@ function forecast(p, thresholds, edits={}, detail=true) {
     const historicCap=scale(wantHistoric,remainingSales-wantRetail*retailCap);
     for(const b of groups) {
       b.retail*=retailCap;b.historic*=historicCap;
+      // Natural exits and configured shrinkage happen before a month-end
+      // deadline. Liquidation cannot turn those losses into saleable stock.
+      const afterNatural=Math.max(0,b.qty-b.retail-b.historic);
+      b.expectedLoss=Math.min(afterNatural,b.expectedLoss);
+      b.expectedLoss+=(afterNatural-b.expectedLoss)*(1-Math.pow(1-value(cfg.monthlyLossRate),step));
       b.forced=b.due?Math.max(0,b.qty-b.retail-b.historic-b.expectedLoss):0;wantForced+=b.forced;
     }
     const forceCap=scale(wantForced,remainingSales-wantRetail*retailCap-wantHistoric*historicCap);
@@ -361,9 +366,8 @@ function forecast(p, thresholds, edits={}, detail=true) {
       // Retail/natural sales are spread through the month. Forced disposal is at month-end.
       row.allocatedStorage+=(b.qty-(b.retail+b.historic)/2)*b.model.storage*step;
       b.qty=Math.max(0,b.qty-sold);
-      const observedLost=Math.min(b.qty,b.expectedLoss);b.qty-=observedLost;
-      const lost=observedLost+b.qty*(1-Math.pow(1-value(cfg.monthlyLossRate),step));
-      b.qty-=lost-observedLost;row.lostQty+=lost;row.inventoryLoss+=lost*b.cost;
+      const lost=Math.min(b.qty,b.expectedLoss);b.qty-=lost;
+      row.lostQty+=lost;row.inventoryLoss+=lost*b.cost;
       b.age+=step;
     }
     // Reserve storage costs only where the footprint of out-of-model stock is known.

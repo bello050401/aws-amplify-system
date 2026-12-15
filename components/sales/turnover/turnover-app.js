@@ -4,6 +4,7 @@ import {showSettings,readSettings} from './turnover-settings.js';
 import {renderHistory,renderValidation,bindEvidenceRows} from './turnover-evidence.js';
 import {renderStockRows} from './turnover-stock.js';
 import {renderSalesPeriod} from './turnover-period.js';
+import {renderStoppingRows,renderStoppingOverview} from './turnover-stopping-view.js';
 import {turnoverSettings} from './turnover-calculation.js';
 
 const endpoint='/api/inventory/turnover/';
@@ -24,17 +25,20 @@ export function mountTurnover(root) {
   const listen=(element,type,fn)=>element.addEventListener(type,fn,{signal:events.signal});
   const notice=one('notice'),form=one('conditions'),retry=one('retry');
   let dataset,defaults,settings,result,worker,revision,manualKeys=[];
-  let active='period',page=0,saving=false,loading=false;
+  let active='stopping',page=0,saving=false,loading=false;
+  const decisionInputs={};
 
   function stock() {
     const category=one('inv-cat').value;
     const needle=one('inv-search').value.normalize('NFKC').toLocaleLowerCase().trim();
-    const rows=(result.history.currentStock||[]).filter(row=>
+    const rows=(result.stopping?.products||[]).filter(row=>
       (!category||(row.category||'未分類')===category) &&
       (!needle||[row.name,row.brand].join(' ').normalize('NFKC').toLocaleLowerCase().includes(needle)));
     const pages=Math.ceil(rows.length/pageSize);
     page=Math.max(0,Math.min(page,pages-1));
-    one('stock-results').innerHTML=renderStockRows(rows.slice(page*pageSize,(page+1)*pageSize));
+    const shown=rows.slice(page*pageSize,(page+1)*pageSize);
+    one('stock-results').innerHTML=renderStoppingRows(shown)+'<details><summary>登録値の一覧</summary>'+renderStockRows(
+      (result.history.currentStock||[]).filter(r=>shown.some(s=>s.id===r.id)))+'</details>';
     one('page-label').textContent=rows.length.toLocaleString('ja-JP')+'件'+(pages?' ／ '+(page+1)+' / '+pages+'ページ':'');
     one('prev').disabled=page===0;
     one('next').disabled=page+1>=pages;
@@ -42,6 +46,7 @@ export function mountTurnover(root) {
   function show() {
     if (!result) return;
     const {history,verification,simulation}=result;
+    if (active==='stopping') one('stopping-results').innerHTML=renderStoppingOverview(result.stopping,decisionInputs['*']);
     if (active==='period') one('period-results').innerHTML=renderSalesPeriod(history,one('period-cat').value);
     if (active==='history') one('category-analysis').innerHTML=renderHistory(history,simulation,one('hist-cat').value);
     if (active==='inventory') stock();
@@ -69,7 +74,7 @@ export function mountTurnover(root) {
   }
   function calculate() {
     worker?.terminate();
-    notice.textContent='販売期間・仕入額とカテゴリー別の実績を集計しています。';
+    notice.textContent='販売期間と、現在の月齢から小売を待つ場合の回収額を計算しています。';
     worker=new Worker(new URL('./turnover-runner.js',import.meta.url),{type:'module'});
     worker.onerror=()=>{failed(new Error('試算を完了できませんでした。もう一度読み込んでください。'));};
     worker.onmessage=({data})=>{
@@ -86,7 +91,7 @@ export function mountTurnover(root) {
       show();
     };
     worker.postMessage({records:dataset.records,purchaseHistory:dataset.purchaseHistory,asOf:dataset.asOf,settings,markdownEvidence:dataset.markdownEvidence,
-      financialEvidence:dataset.settingsEvidence,manualKeys});
+      financialEvidence:dataset.settingsEvidence,manualKeys,decisionInputs});
   }
   function apply(overrides) {
     manualKeys=Object.keys(overrides||{});
@@ -126,6 +131,19 @@ export function mountTurnover(root) {
   listen(one('reset-settings'),'click',()=>{
     showSettings(one('setting-fields'),defaults,CATEGORY_SPECS);
     one('settings-status').textContent='実績と初期設定の値を入力しました。保存すると反映されます。';
+  });
+  listen(root,'submit',event=>{
+    const target=event.target.closest('form[data-decision-id]');
+    if(!target)return;
+    event.preventDefault();
+    const values={};
+    for(const input of target.querySelectorAll('input[name]')) {
+      if(input.value.trim()==='')continue;
+      const n=Number(input.value);
+      if(Number.isFinite(n))values[input.name]=input.dataset.percent==='true'?n/100:n;
+    }
+    decisionInputs[target.dataset.decisionId]=values;
+    calculate();
   });
   listen(form,'submit',async event=>{
     event.preventDefault();

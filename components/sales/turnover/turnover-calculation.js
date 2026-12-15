@@ -2,6 +2,7 @@ import {analyzeHistory,validateHistory,DEFAULT_SETTINGS} from './turnover-stats.
 import {runTurnoverSimulation,SIMULATION_DEFAULTS} from './turnover-engine.js';
 import {validateTurnoverPolicy} from './turnover-backtest.js';
 import {analyzeMarkdown} from './turnover-markdown.js';
+import {analyzeStoppingDecisions} from './turnover-stopping.js';
 
 /** One merge order for the web worker and the server report. */
 export function turnoverSettings(evidence,overrides={}) {
@@ -10,20 +11,21 @@ export function turnoverSettings(evidence,overrides={}) {
 }
 
 /** Runtime checkpoints bound server work without changing the web calculation. */
-export function calculateTurnover({records,purchaseHistory,settings,asOf,markdownEvidence,financialEvidence,manualKeys},runtime={}) {
+export function calculateTurnover({records,purchaseHistory,settings,asOf,markdownEvidence,financialEvidence,manualKeys,decisionInputs},runtime={}) {
   const checkpoint=runtime.checkpoint||(()=>{});
   checkpoint();
   const history=analyzeHistory(records,settings,{asOf,purchaseHistory});
+  const stopping=analyzeStoppingDecisions(history,settings,decisionInputs);
   checkpoint();
   if(runtime.actualsOnly) {
-    const simulation={status:'unavailable',actualsOnly:true,notes:['登録された実績だけを表示しています。将来予測・販売期限の最適化は実行していません。'],
+    const simulation={status:'unavailable',actualsOnly:true,notes:['全社の共通販売枠・資金を使う一律期限の最適化は実行していません。実績と、別枠の商品別・条件付き回収比較を表示します。'],
       missingCosts:[],excluded:0,candidates:history.currentStock.map(row=>({...row,cost:row.purchaseCost,
         candidate:false,overdue:false,comparisons:[]}))};
     const verification={cutoff:null,end:asOf,holdoutMonths:0,testUnits:0,trainingUnits:0,eligibleUnits:0,skippedUnits:0,unknownOutcomeUnits:0,
       predictedRetailUnits:null,actualRetailUnits:null,brierScore:null,reason:'実績表示では将来予測の検証を実行しません。',monetary:{},
       actualsOnly:true,policyBacktest:{status:'unavailable',reason:'実績表示では販売期限の検証を実行しません。',notes:[]}};
     const summary={...history};delete summary.stock;delete summary.unresolvedStock;delete summary.productProfiles;
-    checkpoint();return {history:summary,verification,simulation};
+    checkpoint();return {history:summary,verification,simulation,stopping};
   }
   const verification=validateHistory(records,settings,{asOf});
   checkpoint();
@@ -44,5 +46,5 @@ export function calculateTurnover({records,purchaseHistory,settings,asOf,markdow
   delete summary.unresolvedStock;
   delete summary.productProfiles;
   checkpoint();
-  return {history:summary,verification,simulation};
+  return {history:summary,verification,simulation,stopping};
 }

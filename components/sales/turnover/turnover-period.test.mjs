@@ -30,14 +30,15 @@ test('period category filtering preserves missing costs and escapes registered c
   assert.ok(renderSalesPeriod(history,'不存在').includes('月別に集計できる販売・仕入実績はありません'));
 });
 
-test('desktop defaults to a separate period destination and removes comparison UI and actions',()=>{
+test('desktop adds product stopping decisions while preserving separate period actuals and no global comparison',()=>{
   const panel=readFileSync(new URL('./TurnoverPanel.tsx',import.meta.url),'utf8');
   const app=readFileSync(new URL('./turnover-app.js',import.meta.url),'utf8');
   const runner=readFileSync(new URL('./turnover-runner.js',import.meta.url),'utf8');
   assert.ok(panel.includes("['period','販売期間'],['history','カテゴリー実績']"));
-  assert.ok(panel.includes("aria-pressed={id==='period'}"));
-  assert.ok(panel.includes('data-panel="period"'));assert.ok(panel.includes('data-panel="history" hidden'));
-  assert.ok(app.includes("active='period'"));assert.ok(app.includes('result.history.currentStock'));
+  assert.ok(panel.includes("aria-pressed={id==='stopping'}"));
+  assert.ok(panel.includes('data-panel="period" hidden'));assert.ok(panel.includes('data-panel="history" hidden'));
+  assert.ok(app.includes("active='stopping'"));assert.ok(app.includes('result.history.currentStock'));
+  assert.ok(app.includes('result.stopping?.products'));assert.ok(app.includes('renderStoppingOverview'));
   assert.ok(runner.includes('actualsOnly:true'));
   for(const text of ['overview','運用比較','経営比較','inv-filter','scenario-select','renderOverview']) {
     assert.ok(!panel.includes(text),text);assert.ok(!app.includes(text),text);

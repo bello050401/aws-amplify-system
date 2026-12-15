@@ -94,6 +94,6 @@ test('category cards use direct duration aggregation and omit unavailable net pr
 test('phone landing puts tabs and results before footer actions, omits long intro and timestamp',async()=>{
  const ui=harness(),props={load:async()=>({asOf:'2026-12-15',generatedAt:'2026-12-15T03:44:59Z',history:{},simulation:{}}),offline:false,openDetails:async()=>{}};
  ui.render(props);await flush();const tree=ui.render(props),all=nodes(tree);
- const resultIndex=all.findIndex(n=>typeof n.type==='function'&&n.type.name==='History'),retryIndex=all.findIndex(n=>n.props.label==='分析を再読み込み'),detailIndex=all.findIndex(n=>n.props.label==='販売実績の詳細を開く');
+ const resultIndex=all.findIndex(n=>typeof n.type==='function'&&n.type.name==='History'),retryIndex=all.findIndex(n=>n.props.label==='分析を再読み込み'),detailIndex=all.findIndex(n=>n.props.label==='小売期限・販売実績の詳細を開く');
  assert.ok(resultIndex>0&&retryIndex>resultIndex&&detailIndex>resultIndex);assert.equal(all.filter(n=>n.props.accessibilityLabel==='販売期間').length,1);assert.doesNotMatch(text(tree),/T03:44|販売開始から成約までの期間/);ui.dispose();
 });

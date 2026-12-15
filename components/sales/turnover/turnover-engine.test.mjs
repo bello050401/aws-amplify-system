@@ -100,6 +100,21 @@ test('dated zero-proceeds competing exits remove inventory and book value withou
  close(result.metrics.revenue,0);close(result.metrics.economicProfit,-2500);
 });
 
+test('month-end forced wholesale cannot sell the quantity already lost during the month',()=>{
+ const data=fixture(0);for(const m of data.groups[0].months)m.disposalProbability=.25;
+ const result=evaluateTurnoverPolicy(data,{...settings,monthlyPurchaseLimit:0},{chair:5});
+ close(result.metrics.lostQty,.25);close(result.metrics.inventoryLoss,2500);
+ close(result.metrics.wholesaleQty,.75);close(result.metrics.wholesaleRevenue,7500);
+ close(result.metrics.endingInventory,0);
+});
+
+test('a month-end wholesale deadline cannot suppress configured shrinkage either',()=>{
+ const data=fixture(0);
+ const result=evaluateTurnoverPolicy(data,{...settings,monthlyPurchaseLimit:0,monthlyLossRate:.25},{chair:5});
+ close(result.metrics.lostQty,.25);close(result.metrics.wholesaleQty,.75);
+ close(result.metrics.wholesaleRevenue,7500);close(result.metrics.inventoryLoss,2500);
+});
+
 test('opening inventory uses the most specific supported profile without duplicating sourcing weights',()=>{
  const data=fixture(.1);
  data.productProfiles=[{...data.groups[0],key:'specific',match:{category:'chair',brand:'X'},specificity:1,

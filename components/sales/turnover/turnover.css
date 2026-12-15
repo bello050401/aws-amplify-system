@@ -372,3 +372,14 @@
 .turnover-dashboard .product-comparison { margin: 12px 0; padding: 12px; border: 1px solid #dce3dc; border-radius: 8px; }
 .turnover-dashboard .product-comparison summary { cursor: pointer; font-weight: 600; line-height: 1.6; }
 .turnover-dashboard .lead .notice { margin-top: 12px; }
+.turnover-dashboard .decision-inputs { display:flex; flex-wrap:wrap; gap:12px; align-items:end; padding:12px 0; }
+.turnover-dashboard .decision-inputs label { display:flex; flex-direction:column; gap:4px; max-width:300px; font-size:14px; }
+.turnover-dashboard .decision-inputs input { width:170px; max-width:100%; }
+.turnover-dashboard .product-comparison ul { font-size:13px; line-height:1.8; }
+.turnover-dashboard .decision-card { border:1px solid #dce3dc; border-radius:10px; padding:16px; margin:16px 0; background:#fff; }
+.turnover-dashboard .decision-card h4 { margin:0 0 8px; overflow-wrap:anywhere; }
+.turnover-dashboard .decision-action { font-weight:700; color:#275c49; }
+.turnover-dashboard .decision-card dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin:12px 0; }
+.turnover-dashboard .decision-card dt { color:#5b635d; font-size:12px; }
+.turnover-dashboard .decision-card dd { margin:4px 0 0; font-size:16px; }
+.turnover-dashboard .decision-card small { display:block; font-size:12px; color:#5b635d; }

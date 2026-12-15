@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {chromium} from '@playwright/test';
 
-test('desktop browser loads actuals by default, filters categories and retains data/settings actions',{timeout:60000},async()=>{
+test('browser opens stopping decisions, keeps scenario inputs local and preserves monthly actuals',{timeout:60000},async()=>{
   const project=fileURLToPath(new URL('../../../',import.meta.url));
   const entry=await build({stdin:{contents:"import React from 'react';import {createRoot} from 'react-dom/client';import {TurnoverPanel} from './components/sales/turnover/TurnoverPanel.tsx';createRoot(document.getElementById('app')).render(React.createElement(TurnoverPanel));",resolveDir:project},
     bundle:true,format:'esm',write:false,jsx:'automatic',loader:{'.css':'empty'}});
@@ -33,11 +33,35 @@ test('desktop browser loads actuals by default, filters categories and retains d
     const page=await browser.newPage({viewport:{width:1440,height:1000}});
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.goto('http://127.0.0.1:'+server.address().port);
+    await page.locator('#stopping-results').getByRole('heading',{name:'小売で何か月待ってから、業販に切り替えるか'}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'小売を待つ期限',exact:true}).getAttribute('aria-pressed'),'true');
+    const shared=page.locator('form[data-decision-id="*"]');
+    await shared.locator('[name="monthlyMaintenance"]').fill('0');
+    await shared.locator('[name="retailShipping"]').fill('1500');
+    await shared.locator('[name="retailFeeRate"]').fill('10');
+    await shared.getByRole('button',{name:'共通の仮定で再計算'}).click();
+    await page.waitForFunction(()=>document.querySelector('#notice')?.textContent==='');
+    assert.equal(await shared.locator('[name="retailShipping"]').inputValue(),'1500');
+    assert.equal(saves,0,'scenario calculations must not save settings');
+    await page.getByRole('button',{name:'商品ごとの判断',exact:true}).click();
+    await page.locator('#inv-search').fill('現在の照明');
+    const card=page.locator('#stock-results .decision-card');
+    await card.waitFor();
+    assert.equal(await card.count(),1);
+    assert.match(await card.innerText(),/判断材料を補う/);
+    assert.equal(await card.locator('details').getAttribute('open'),null);
+    await card.locator('summary').click();
+    assert.equal(await card.locator('[name="retailShipping"]').inputValue(),'1500');
+    await card.locator('summary').click();
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'closed cards should fit a phone');
+    if(process.env.TURNOVER_UI_SCREENSHOT) await page.screenshot({path:process.env.TURNOVER_UI_SCREENSHOT,fullPage:true});
+    await page.setViewportSize({width:1440,height:1000});
+    await page.getByRole('button',{name:'販売期間',exact:true}).click();
     await page.locator('#period-results').getByRole('heading',{name:'月別の平均・中央値と実際の仕入額'}).waitFor();
     assert.equal(await page.getByRole('button',{name:'販売期間',exact:true}).getAttribute('aria-pressed'),'true');
     assert.equal(await page.locator('#turnover-history').isVisible(),false);
     assert.ok((await page.locator('#period-results').innerText()).includes('2,000円'));
-    if(process.env.TURNOVER_UI_SCREENSHOT) await page.screenshot({path:process.env.TURNOVER_UI_SCREENSHOT,fullPage:true});
     await page.locator('#period-cat').selectOption('照明');
     assert.ok(!(await page.locator('#period-results').innerText()).includes('2,000円'));
     assert.ok((await page.locator('#period-results').innerText()).includes('5,000円'));
@@ -45,7 +69,7 @@ test('desktop browser loads actuals by default, filters categories and retains d
     assert.equal(await page.locator('#turnover-history').isVisible(),true);
     assert.equal(await page.locator('#turnover-period').isVisible(),false);
     assert.ok(!(await page.locator('#category-analysis').innerText()).includes('比較案'));
-    await page.getByRole('button',{name:'保有中の商品',exact:true}).click();
+    await page.getByRole('button',{name:'商品ごとの判断',exact:true}).click();
     await page.locator('#inv-search').fill('原価未登録');
     assert.ok((await page.locator('#stock-results').innerText()).includes('原価未登録の椅子'));
     assert.ok(!(await page.locator('#stock-results').innerText()).includes('期待収益'));
