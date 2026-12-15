@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {PendingPaymentPanel} from '@/components/inventory/PendingPaymentPanel';
 import {notFound} from 'next/navigation';
 import {TurnoverPanel} from '@/components/sales/turnover/TurnoverPanel';
 import {disposalSummaryLabel} from '@/lib/inventory/disposalSummary';
@@ -224,6 +225,7 @@ export default async function SalesPage(props: SalesPageProps) {
           <SummaryTile label="平均販売単価" value={view.status === "ok" ? yen(Math.round(summary.averageSalePrice)) : "—"} />
         </div>
 
+        <PendingPaymentPanel summary={view.pendingPaymentSummary} asOf={view.aggregateRebuiltAt} error={view.status==='error'}/>
         <p className="mb-6 text-[12px] leading-relaxed text-gray-600">{disposalSummaryLabel(view.disposalSummary)}</p>
 
         <div className="mb-6 max-w-3xl border border-gray-200 p-3">

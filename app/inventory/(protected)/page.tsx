@@ -1,4 +1,6 @@
 import {InventoryBulkControls} from "./InventoryBulkPanel";
+import {Suspense} from 'react';
+import {PendingPaymentSnapshot} from './PendingPaymentSnapshot';
 import {withListImageUrls} from '@/lib/inventory/listImageUrls';
 import {browserListRow} from '@/lib/inventory/browserListRow';
 import {selectableLocations} from "@/lib/inventory/locationChoices";
@@ -275,6 +277,8 @@ export default async function InventoryListPage(props: InventoryListPageProps) {
               advRaw={searchParams.adv}
               totalLabel={<>{totalLabel}<InventoryQuantityTotal key={`${listReturnQuery}:${rows.map(row=>row.updatedAt).join(',')}`} filters={{...filters,q:searchParams.q}} adv={searchParams.adv} known={listResult?.totalQuantity}/></>}
             />
+            {categories.some(category=>categoryIds.includes(category.id)&&category.name.normalize('NFKC').trim()==='入金待ち')&&
+              <Suspense fallback={<p className="text-xs text-gray-500">未入金合計を読み込み中…</p>}><PendingPaymentSnapshot/></Suspense>}
         </div>
         <InventoryBulkControls categories={categories} locations={selectableLocations(locations)} customFieldDefs={customFieldDefs} />
         <InventoryListTools customFieldDefs={customFieldDefs} categories={categories} locations={locations} />
