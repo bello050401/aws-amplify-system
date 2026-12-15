@@ -345,7 +345,7 @@ function forecast(p, thresholds, edits={}, detail=true) {
     const historicCap=scale(wantHistoric,remainingSales-wantRetail*retailCap);
     for(const b of groups) {
       b.retail*=retailCap;b.historic*=historicCap;
-      b.forced=b.due?Math.max(0,b.qty-b.retail-b.historic):0;wantForced+=b.forced;
+      b.forced=b.due?Math.max(0,b.qty-b.retail-b.historic-b.expectedLoss):0;wantForced+=b.forced;
     }
     const forceCap=scale(wantForced,remainingSales-wantRetail*retailCap-wantHistoric*historicCap);
     for(const b of groups) {

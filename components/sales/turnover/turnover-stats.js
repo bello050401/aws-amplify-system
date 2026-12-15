@@ -302,6 +302,12 @@ function groupStats(category, band, rows, settings) {
   const retailPrice=mean(retail,r=>r.salePrice),wholesalePrice=mean(wholesale,r=>r.salePrice);
   const fee=mean(retail,r=>r.fee),ship=mean(retail,r=>r.shipping),maint=mean(rows,r=>r.maintenance);
   const survival=estimateSurvival(rows);
+  // Independent dated records, rather than the number of chairs in a lot, bound
+  // the evidence available to a product stopping decision.
+  for (const month of survival.months) {
+    month.atRiskRecords=rows.filter(r=>survivalAge(r)!==null && r.event && survivalAge(r)>=month.month-1).length;
+    month.retailRecords=rows.filter(r=>r.event==='retail' && survivalAge(r)>month.month-1 && survivalAge(r)<=month.month).length;
+  }
   const {space,monthlyStorage}=categoryStorage(category,settings);
   const storageRows=rows.filter(r=>r.ageMonths!==null && r.monthlyStorage!==null);
   const cumulativeStorage=storageRows.length?sum(storageRows,r=>r.ageMonths*r.monthlyStorage*r.quantity):null;
