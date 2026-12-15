@@ -3,6 +3,7 @@ import { inventoryAuthMode, serverDataClient } from "@/lib/amplify/dataClient";
 import { deserializeSnapshotMonths, monthsToMap, SALES_AGGREGATE_SNAPSHOT_ID } from "./salesAggregateSnapshot";
 import type { SalesMonthlyAggregateRow } from "./salesAggregate";
 import { validDisposalSummary, type DisposalSummary } from './disposalSummary';
+import { validPendingPaymentSummary, type PendingPaymentSummary } from './pendingPaymentSummary';
 
 /**
  * 売上月次集計の読み取り(2026-09-11 世代整合性修正、2026-09-11
@@ -47,6 +48,7 @@ export interface StoredAggregate extends SalesMonthlyAggregateRow {
 }
 
 interface SnapshotData {
+  pendingPaymentSummary: PendingPaymentSummary | null;
   disposalSummary: DisposalSummary | null;
   generation: string;
   rebuiltAt: string;
@@ -75,11 +77,14 @@ async function fetchSnapshot(): Promise<SnapshotData | null> {
   if (!data) return null;
   // This optional reference must never invalidate otherwise valid sales totals.
   let disposalSummary: DisposalSummary | null = null;
+  let pendingPaymentSummary: PendingPaymentSummary | null = null;
   try {
     const value = JSON.parse(data.inventoryValueJson ?? 'null');
     if (validDisposalSummary(value?.disposalSummary)) disposalSummary = value.disposalSummary;
+    if (validPendingPaymentSummary(value?.pendingPaymentSummary)) pendingPaymentSummary = value.pendingPaymentSummary;
   } catch { /* Old/missing reference is shown as unaggregated, not zero. */ }
   return {
+    pendingPaymentSummary,
     disposalSummary,
     generation: data.generation,
     rebuiltAt: data.rebuiltAt,
@@ -111,6 +116,7 @@ export async function getMonthlyAggregate(yearMonth: string): Promise<StoredAggr
 }
 
 export interface MonthlyAggregatesResult {
+  pendingPaymentSummary?: PendingPaymentSummary | null;
   disposalSummary?: DisposalSummary | null;
   aggregates: Map<string, StoredAggregate>;
   failedMonths: string[];
@@ -155,7 +161,7 @@ export async function getMonthlyAggregates(yearMonths: string[]): Promise<Monthl
     const row = byMonth.get(ym) ?? zeroRow(ym);
     aggregates.set(ym, toStored(row, snapshot));
   }
-  return { aggregates, failedMonths: [], disposalSummary: snapshot.disposalSummary };
+  return { aggregates, failedMonths: [], disposalSummary: snapshot.disposalSummary, pendingPaymentSummary: snapshot.pendingPaymentSummary };
 }
 
 /** 保存済みスナップショットの全月(drift検査・手動再構築スクリプトのdry-run表示で使う)。 */

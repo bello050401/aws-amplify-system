@@ -101,8 +101,13 @@ function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,l
   const loaded = !offline && data?.view.year===month.year && data.view.month===month.month ? data : null;
   const view=loaded?.view;
   const totals=view?.totals;const change=(delta:number)=>setMonth(shiftYearMonth(month.year,month.month,delta));
+  const pendingPayment=view?.pendingPaymentSummary;
+  const pendingValue=pendingPayment && pendingPayment.count>pendingPayment.unknownPriceCount ? yen(pendingPayment.totalSales)
+    : pendingPayment?.count===0 ? yen(0) : '—';
+  const pendingNote=!pendingPayment?'未集計':pendingPayment.unknownPriceCount>0
+    ? '価格未登録'+pendingPayment.unknownPriceCount+'件' : undefined;
   const button=(label:string,action:()=>void,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled} onPress={action} style={[s.button,disabled&&{opacity:.4}]}><Text style={s.link}>{label}</Text></Pressable>;
-  const tile=(label:string,value:string)=><View style={s.tile} key={label}><Text style={s.tileLabel}>{label}</Text><Text style={s.amount}>{value}</Text></View>;
+  const tile=(label:string,value:string,note?:string)=><View style={s.tile} key={label}><Text style={s.tileLabel}>{label}</Text><Text style={s.amount}>{value}</Text>{note?<Text style={s.tileLabel}>{note}</Text>:null}</View>;
   return <View style={s.screen}>
     <View style={s.controls}>
       <View style={s.row}>
@@ -125,8 +130,8 @@ function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,l
         <Text style={s.hint}>{view.status==="ok"&&view.aggregateRebuiltAt?"集計："+formatJstDateTime(view.aggregateRebuiltAt)+" JST":view.status==="missing"?"この月は未集計です。売上が0円という意味ではありません。":"集計を取得できませんでした。"}</Text>
         {loaded.forecast&&<View style={s.section}><Text style={s.heading}>今月の売上着地予測</Text><View style={s.tiles}>{tile("1日平均売上",yen(loaded.forecast.averageDailySales))}{tile("月末の売上予測",yen(loaded.forecast.projectedMonthEndSales))}</View><Text style={s.hint}>{loaded.forecast.month}月{loaded.forecast.today}日時点 / {loaded.forecast.totalDaysInMonth}日間</Text></View>}
         {loaded.forecastUnavailable?<Text style={s.hint}>集計日時を確認できないため、着地予測は算出できません。</Text>:null}
-        <View style={s.tiles}>{totals&&[["売上高",yen(totals.totalSales)],["原価",yen(totals.totalCost)],["粗利益",yen(totals.totalProfit)],["原価率",totals.costRate.toFixed(1)+"%"],["送料（参考）",yen(totals.totalShipping)],["販売件数",totals.count+"件"],["平均販売単価",yen(totals.averageSalePrice)]].map(([label,value])=>tile(label,view.status==="ok"?value:"—"))}</View>
-        <Text style={s.note}>送料は原価に含みません。</Text>
+        <View style={s.tiles}>{totals&&[["売上高",yen(totals.totalSales)],["原価",yen(totals.totalCost)],["粗利益",yen(totals.totalProfit)],["原価率",totals.costRate.toFixed(1)+"%"],["送料（参考）",yen(totals.totalShipping)],["販売件数",totals.count+"件"],["平均販売単価",yen(totals.averageSalePrice)]].map(([label,value])=>tile(label,view.status==="ok"?value:"—"))}{tile('入金待ち',pendingValue,pendingNote)}</View>
+        <Text style={s.note}>送料は原価に含みません。入金待ちは集計時点の全件です。</Text>
         <Text style={s.note}>{disposalSummaryLabel(view.disposalSummary)}</Text>
         <View style={s.chart}><Text style={s.heading}>直近12ヶ月の推移</Text><SalesTrendChart key={month.year+"-"+month.month} points={view.trend}/></View>
         {analysisState.tab==='sales' && <NativeAnalysis state={{...analysisState,preset:'month',saleMonth:month.year+'-'+String(month.month).padStart(2,'0')}} change={onAnalysisChange} ports={analysis} offline={offline} onOpen={onOpen} today={analysisToday} salesGeneration={view.aggregateGeneration}/>}

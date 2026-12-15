@@ -1,5 +1,6 @@
 import type {SalesTotals} from "./salesAggregate";
 import type {DisposalSummary} from './disposalSummary';
+import type {PendingPaymentSummary} from './pendingPaymentSummary';
 export type MonthAggregateStatus = "ok" | "missing" | "error";
 
 /** 12ヶ月推移グラフの1点。status !== "ok" のとき totalSales/totalGrossProfit は 0 だが、これは「実績が0円」ではなく「値を持たない」ことを表す — 呼び出し側(SalesTrendChart)は必ずstatusを見て描き分ける。 */
@@ -13,6 +14,8 @@ export interface SalesTrendPoint {
 }
 
 export interface SalesSummaryView {
+  /** Current unpaid category snapshot, independent of year/month. Null means unavailable. */
+  pendingPaymentSummary?: PendingPaymentSummary | null;
   disposalSummary?: DisposalSummary | null;
   year: number;
   month: number;
