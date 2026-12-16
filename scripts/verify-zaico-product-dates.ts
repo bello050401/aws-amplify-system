@@ -54,7 +54,7 @@ async function main(){
   assert.deepEqual([recent,tied].sort(inventoryComparator({field,direction:'desc'},fields)).map(x=>x.id),['b','a']);
  }
  assert.equal(productUpdatedAt({updatedAt:version}),version);
- assert.equal(toListRow({...old,sku:'B1',name:'old',images:[]} as any).listUpdatedAt,old.listUpdatedAt);
+ assert.equal(toListRow({...old,sku:'B1',name:'old',images:[]} as Parameters<typeof toListRow>[0]).listUpdatedAt,old.listUpdatedAt);
  assert.ok(buildScanProjection(['updatedAt']).attributes.includes('listUpdatedAt'));
  assert.equal(evaluateQuery(old,{combinator:'AND',conditions:[{id:'date',field:'updatedAt',operator:'after',value:'2026-01-01'}]},fields),false);
   assert.equal(evaluateQuery(old,{combinator:'AND',conditions:[{id:'date',field:'createdAt',operator:'on',value:'2022-05-07'}]},fields),true);

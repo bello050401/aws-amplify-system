@@ -12,7 +12,7 @@ function harness(){
     customFields:JSON.stringify({wholesalePrice:1000}),images:[{key:'photo',thumbnailKey:'old'}],
     updatedAt:original,listUpdatedAt:original,listingPartition:'ACTIVE'};
   let writes=0;
-  const commands:Record<string,unknown>[]=[];
+  const commands:NonNullable<NonNullable<ConstructorParameters<typeof TransactWriteCommand>[0]['TransactItems']>[number]['Update']>[]=[];
   const db={send:async(command:unknown)=>{
     if(command instanceof GetCommand)return {Item:structuredClone(row)};
     if(command instanceof TransactWriteCommand){
@@ -46,15 +46,15 @@ test('unchanged persisted nulls and normalized barcodes do not manufacture produ
   assert.equal(h.row.salePrice,null);
   await h.save({barcode:' 123 '});
   assert.equal(h.writes,1);
-  const write=h.commands[0] as any;
-  assert.ok(!Object.values(write.ExpressionAttributeNames).includes('listUpdatedAt'));
+  const write=h.commands[0];
+  assert.ok(!Object.values(write.ExpressionAttributeNames!).includes('listUpdatedAt'));
 });
 
 test('timestamp writes fence the observed product date independently of the database version',async()=>{
   const h=harness();await h.save({note:'genuine edit'});
-  const write=h.commands[0] as any;
-  assert.match(write.ConditionExpression,/#observedListDate = :observedListDate/);
-  assert.equal(write.ExpressionAttributeValues[':observedListDate'],original);
+  const write=h.commands[0];
+  assert.match(write.ConditionExpression!,/#observedListDate = :observedListDate/);
+  assert.equal(write.ExpressionAttributeValues![':observedListDate'],original);
   const local:Record<string,unknown>={...h.row,sourceSystem:'ZAICO',sourceInventoryId:'1'};
   const remote={id:1,update_date:'2099-01-01T00:00:00Z'} as V2Inventory;
   const source=sourceDatesUpdate('Inventory',local,remote,true)!;
