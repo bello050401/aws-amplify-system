@@ -8,6 +8,7 @@ import { withHumanEdits, productCustomFields } from './humanEdits';
 import { parseCustomFields, stringifyCustomFields } from './customFieldsCodecCore';
 import { SoldOutError, validateSoldOut, type SoldOutRequest, type SoldOutResult } from './soldOutInput';
 import {saleTitle} from './salePricing';
+import {extendPurchaseCost,soldPurchaseCost} from './purchaseCost';
 import {isWholesaleMarket} from './wholesaleAmounts';
 import {stockCountTitle} from './stockCountTitle';
 import {withSoldChannelTitle} from './soldChannelTitle';
@@ -67,6 +68,7 @@ export function createSoldOutService(ports: SoldOutPorts) {
     if (soldMaster.length!==1 || activeMaster.length!==1) throw new SoldOutError('INVALID','カテゴリマスタの「販売中」「売り切れ」を確認してください。');
     const currentCategories = inventoryCategoryIds(source);
     const sourceCustom = parseCustomFields(source.customFields);
+    if(soldPurchaseCost(source.customFields))throw new SoldOutError('INVALID','この商品の仕入価格は売却総額です。元の販売在庫を確認してください。');
     const reservation = sourceCustom?.__belloYahooPayment as YahooStockReservation | undefined;
     const settling = ports.settlingYahooPayment && payment && !payment.waiting;
     if (reservation?.state==='WAITING' && !settling) throw new SoldOutError('CONFLICT','この商品はヤフオクの入金待ちです。入金確認後に数量を更新します。');
@@ -77,7 +79,7 @@ export function createSoldOutService(ports: SoldOutPorts) {
     if(payment?.waiting&&!unpaid)throw new SoldOutError('INVALID','未入金のカテゴリを確認してください。');
     if(request.sourceCandidateId&&!masters.some(c=>['販売中','出品中','出品待ち','撮影待ち','補修待ち'].includes(c.name)&&before.includes(c.id)))throw new SoldOutError('INVALID','この商品は売却候補の対象カテゴリから外れています。商品を選び直してください。');
     const unlistedIntent=request.withoutEconveniListing===true?{withoutEconveniListing:true as const}:{};
-    const saleCustom={...(isWholesaleMarket(request.market)?{__belloWholesaleAmounts:{version:1,saleBasis:'total',costBasis:'unit',soldQuantity:request.quantity}}:{}),...(request.pricing||request.saleShippingReceived!==undefined||request.sourceCandidateId||payment||request.withoutEconveniListing===true?{__belloSale:{...request.pricing,physicalQuantity:request.quantity,total:request.salePrice,commissionTotal:request.saleCommission,sourceInventoryId:source.id,...unlistedIntent,...(request.saleShippingReceived!==undefined?{shippingReceived:request.saleShippingReceived}:{})}}:{}),...(payment?{__belloYahooPayment:{candidateId:payment.candidateId,auctionId:payment.auctionId,state:payment.waiting?'WAITING':'APPLIED',...(payment.waiting?{unpaidCategoryId:unpaid!.id}:{paidAt:payment.paidAt})}}:{})};
+    const saleCustom={...(isWholesaleMarket(request.market)?{__belloWholesaleAmounts:{version:1,saleBasis:'total',costBasis:'total',soldQuantity:request.quantity}}:{}),...(request.pricing||request.saleShippingReceived!==undefined||request.sourceCandidateId||payment||request.withoutEconveniListing===true?{__belloSale:{...request.pricing,physicalQuantity:request.quantity,total:request.salePrice,commissionTotal:request.saleCommission,sourceInventoryId:source.id,...unlistedIntent,...(request.saleShippingReceived!==undefined?{shippingReceived:request.saleShippingReceived}:{})}}:{}),...(payment?{__belloYahooPayment:{candidateId:payment.candidateId,auctionId:payment.auctionId,state:payment.waiting?'WAITING':'APPLIED',...(payment.waiting?{unpaidCategoryId:unpaid!.id}:{paidAt:payment.paidAt})}}:{})};
     if (before.includes(soldMaster[0].id)) throw new SoldOutError('INVALID','この商品はすでに売り切れです。');
     const activeIds=masters.filter(c=>['販売中','出品中'].includes(c.name)).map(c=>c.id);
     const after = [...before.filter(id=>!activeIds.includes(id)&&(!payment||!unpaidMasters.some(c=>c.id===id))),soldMaster[0].id,...(payment?.waiting?[unpaid!.id]:[])];
@@ -100,8 +102,10 @@ export function createSoldOutService(ports: SoldOutPorts) {
       catch(error){const committed=await readReceipt().catch(()=>null);if(committed)return committed;if((error as Error).name==='TransactionCanceledException')throw new SoldOutError('CONFLICT','同時に商品または入金情報が変更されました。通知を開き直してください。');throw new SoldOutError('UNCONFIRMED','登録結果を確認できません。同じ内容で結果を再確認してください。');}
       return result;
     }
+    let cost;
+    try{cost=extendPurchaseCost(source.purchasePrice,request.quantity);}catch(error){throw new SoldOutError('INVALID',(error as Error).message);}
     const soldId = split ? randomUUID() : source.id;
-    const changes: Row = {name:saleTitle(hasManagedStockTitle(source)?managedTitleBase(request.name,source):stockCountTitle(request.name,request.quantity),request.pricing),quantity:request.quantity,categoryId:after[0],categoryIds:after,saleEndDate:payment?.waiting?null:request.saleEndDate,externalProductId:request.externalProductId.trim(),market:request.market,salePrice:request.salePrice,updatedAt:now,listUpdatedAt:now,updatedBy:actor};
+    const changes: Row = {name:saleTitle(hasManagedStockTitle(source)?managedTitleBase(request.name,source):stockCountTitle(request.name,request.quantity),request.pricing),quantity:request.quantity,categoryId:after[0],categoryIds:after,saleEndDate:payment?.waiting?null:request.saleEndDate,externalProductId:request.externalProductId.trim(),market:request.market,salePrice:request.salePrice,purchasePrice:cost.purchasePrice,updatedAt:now,listUpdatedAt:now,updatedBy:actor};
     if(request.saleCommission!==undefined)changes.saleCommission=request.saleCommission;
     const result: SoldOutResult = {sourceId:source.id,soldId,remainingQuantity:source.quantity-request.quantity,soldQuantity:request.quantity,updatedAt:now,...unlistedIntent};
     let images: unknown[] = [];
@@ -129,14 +133,14 @@ export function createSoldOutService(ports: SoldOutPorts) {
       if(settling)writes.push(...persistence.categoryLinkChanges(source.id,currentCategories,before,now));
       const inherited: Row = {};
       for (const key of ['unit','statusId','locationId','note','barcode','purchasePrice',...ALL_EXTENDED_FIELDS.map(field=>field.key)]) if(source[key]!==undefined) inherited[key]=source[key];
-      const custom = {...productCustomFields(sourceCustom),...saleCustom,__belloStockSplit:{sourceInventoryId:source.id,operation:'SOLD_OUT',mutationId:request.mutationId}};
+      const custom = {...productCustomFields(sourceCustom),...saleCustom,__belloPurchaseCost:cost.metadata,__belloStockSplit:{sourceInventoryId:source.id,operation:'SOLD_OUT',mutationId:request.mutationId}};
       writes.push({Put:{TableName:table('Inventory'),Item:soldValues({...inherited,...changes,id:soldId,sku,images,customFields:stringifyCustomFields(custom),sourceSystem:'BELLO',listingPartition:'ACTIVE',createdAt:now,createdBy:actor,__typename:'Inventory'}),ConditionExpression:'attribute_not_exists(id)'}});
       writes.push(...persistence.categoryLinkChanges(soldId,[],after,now));
     } else {
-      update({...changes,customFields:stringifyCustomFields({...withHumanEdits(source,changes,sourceCustom,sourceCustom ?? undefined),...saleCustom})},true);
+      update({...changes,customFields:stringifyCustomFields({...withHumanEdits(source,changes,sourceCustom,sourceCustom ?? undefined),...saleCustom,__belloPurchaseCost:cost.metadata})},true);
       writes.push(...persistence.categoryLinkChanges(source.id,currentCategories,after,now));
     }
-    const oldValue=JSON.stringify({quantity:source.quantity,name:source.name,categoryIds:before,saleEndDate:source.saleEndDate,externalProductId:source.externalProductId,market:source.market,salePrice:source.salePrice});
+    const oldValue=JSON.stringify({quantity:source.quantity,name:source.name,categoryIds:before,saleEndDate:source.saleEndDate,externalProductId:source.externalProductId,market:source.market,salePrice:source.salePrice,purchasePrice:source.purchasePrice});
     const history = {inventoryId:source.id,fieldName:'売却登録',oldValue,newValue:JSON.stringify({requestHash:digest,result,changes:{...changes,name:soldValues(changes).name},...(request.saleShippingReceived!==undefined?{shippingReceived:request.saleShippingReceived}:{}),...(split?{remainingName:hasManagedStockTitle(source)?managedStockTitleChange({quantity:result.remainingQuantity},source).name:stockCountTitle(source.name,result.remainingQuantity)}:{})}),changedBy:actor,changedAt:now,createdAt:now,updatedAt:now,__typename:'InventoryHistory'};
     writes.push({Put:{TableName:table('InventoryHistory'),Item:{...history,id:receiptId},ConditionExpression:'attribute_not_exists(id)'}});
     if(split) writes.push({Put:{TableName:table('InventoryHistory'),Item:{...history,id:`${receiptId}:SPLIT`,inventoryId:soldId,fieldName:'売却分を分割'}}});

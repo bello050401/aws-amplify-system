@@ -1,3 +1,4 @@
+import {soldPurchaseCost} from './purchaseCost';
 import { inventoryCategoryIds } from './categories';
 import type { ValueSource } from './inventoryValue';
 
@@ -14,7 +15,7 @@ export function buildDisposalSummary(rows:readonly ValueSource[],categories:read
     const quantityKnown=nonnegativeInteger(row.quantity),costKnown=nonnegativeInteger(row.purchasePrice);
     if(!quantityKnown)summary.unknownQuantityCount++;
     if(!costKnown)summary.unknownCostCount++;
-    if(quantityKnown&&costKnown)summary.registeredCost+=row.quantity!*row.purchasePrice!;
+    if(quantityKnown&&costKnown)summary.registeredCost+=row.purchasePrice!*(soldPurchaseCost(row.customFields)?1:row.quantity!);
     // An unusable optional reference must not stop the existing sales publication.
     if(!Number.isSafeInteger(summary.registeredCost))return null;
   }

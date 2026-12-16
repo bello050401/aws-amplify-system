@@ -20,6 +20,15 @@ export function withHumanEdits(before: Record<string, unknown>, changes: Record<
   const next = { ...submittedCustom };
   // Internal metadata is not an editable product field. Web forms may omit it.
   for (const key of Object.keys(previous).filter(internal)) if (!(key in next)) next[key] = previous[key];
+  // Editing a completed sale enters transaction totals. Correct only the field
+  // explicitly changed now; historical edit flags are not evidence of basis.
+  const wholesale=previous.__belloWholesaleAmounts;
+  if(before.saleEndDate&&wholesale&&typeof wholesale==='object'&&!Array.isArray(wholesale)){
+    const basis={...wholesale} as Record<string,unknown>;
+    if(changes.purchasePrice!==undefined&&!valuesEqual(before.purchasePrice,changes.purchasePrice))basis.costBasis='total';
+    if(changes.salePrice!==undefined&&!valuesEqual(before.salePrice,changes.salePrice))basis.saleBasis='total';
+    next.__belloWholesaleAmounts=basis;
+  }
   const edited = humanEditedFields(previous);
   delete next[HUMAN_EDITED_FIELDS];
   for (const key of fields) if (changes[key] !== undefined && !valuesEqual(before[key], changes[key])) edited.add(key);

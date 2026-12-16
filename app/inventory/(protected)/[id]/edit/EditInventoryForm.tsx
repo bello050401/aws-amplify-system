@@ -1,4 +1,5 @@
 "use client";
+import {purchaseCostLabel} from '@/lib/inventory/purchaseCost';
 import {QuantityInput} from "@/app/inventory/QuantityInput";
 import {formatJstDateTime} from "@/lib/inventory/formatJst";
 import {productUpdatedAt} from "@/lib/inventory/productDates";
@@ -383,11 +384,11 @@ export function EditInventoryForm({ item, photoAssets = [], photoEditor, categor
                 // ベルのみ「購入価格」→「原価」に変更(フィールド/値/schema
                 // は不変)。同ファイルのコメント参照。
                 <LabeledInput
-                  label="原価"
+                  label={purchaseCostLabel(item)}
                   type="number"
                   value={purchasePrice}
                   onChange={setPurchasePrice}
-                  placeholder="円（送料等込みの最終原価）"
+                  placeholder={"円（送料等込み）"}
                   size="large"
                 />
               ) : undefined

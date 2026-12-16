@@ -14,6 +14,10 @@ import {summarizeSales} from '../lib/inventory/sales';
 import {buildMonthlyAggregates} from '../lib/inventory/salesAggregate';
 import {stockCountTitle} from '../lib/inventory/stockCountTitle';
 import {wholesaleFact} from '../lib/inventory/analysis/wholesale';
+import {buildInventoryValue} from '../lib/inventory/inventoryValue';
+import {buildUsedGoodsLedger} from '../lib/inventory/usedGoodsLedger';
+import {manualAcquisitionLot} from '../lib/inventory/analysis/normalize';
+import {normalizedCapturedSalesRecords} from '../lib/inventory/analysis/salesProjection';
 
 function fixture(quantity=5,withCandidate=false,overrides:Partial<SoldOutPorts>={}) {
   const id=randomUUID(), time='2026-10-24T01:00:00.000Z';
@@ -63,7 +67,7 @@ test('wholesale writer records saved totals for unit, set and legacy input in sp
   const amounts=pricing?saleAmounts(pricing):{quantity:physical,salePrice:17944,saleCommission:100};
   const result=await f.run({...f.request,...amounts,pricing,market:'リステージ業者間'},'actor');
   const sold=f.get(result.soldId),custom=JSON.parse(sold.customFields);
-  assert.deepEqual(custom.__belloWholesaleAmounts,{version:1,saleBasis:'total',costBasis:'unit',soldQuantity:physical});
+  assert.deepEqual(custom.__belloWholesaleAmounts,{version:1,saleBasis:'total',costBasis:'total',soldQuantity:physical});
   assert.deepEqual(wholesaleFact(sold),{market:'リステージ業者間',sales:amounts.salePrice!-amounts.saleCommission!,cost:1234*physical});
  }
 });
@@ -89,7 +93,7 @@ for(const [available,sold] of [[1,1],[5,2],[5,5],[10,1]])test(`${available}→${
   const f=fixture(available),result=await f.run({...f.request,quantity:sold},'actor');
   const product=f.get(result.soldId);assert.equal(product.quantity,sold);assert.equal(product.name,f.request.name);assert.equal(product.saleEndDate,'2026-10-20');assert.equal(product.market,'直接取引');assert.equal(product.salePrice,5000);assert.equal(product.externalProductId,'sale-id');assert.deepEqual(product.categoryIds,['other','sold']);
   assert.equal(f.inventory().reduce((sum,p)=>sum+p.quantity,0),available);
-  assert.equal(product.barcode,'SHARED-CODE');assert.equal(product.locationId,'location');assert.equal(product.purchasePrice,1234);assert.equal(product.transactionDate,'2026-09-01');assert.equal(product.counterpartyName,'仕入先');assert.equal(JSON.parse(product.customFields).seatDimensions,'40cm');
+  assert.equal(product.barcode,'SHARED-CODE');assert.equal(product.locationId,'location');assert.equal(product.purchasePrice,1234*sold);assert.equal(product.transactionDate,'2026-09-01');assert.equal(product.counterpartyName,'仕入先');assert.equal(JSON.parse(product.customFields).seatDimensions,'40cm');
   if(sold<available){assert.notEqual(result.soldId,f.source.id);assert.notEqual(product.sku,f.source.sku);assert.equal(product.sourceSystem,'BELLO');assert.equal(product.sourceInventoryId,undefined);const remaining=f.get(f.source.id);for(const key of ['name','salePrice','market','externalProductId','categoryIds','images','purchasePrice','createdAt'])assert.deepEqual(remaining[key],f.source[key as keyof typeof f.source]);assert.equal(remaining.quantity,available-sold);assert.equal(product.images.length,2);assert.notEqual(product.images[0].storageKey,f.source.images[0].storageKey);assert.equal(product.images[1].type,'DAMAGE');assert.deepEqual(JSON.parse(remaining.customFields).__belloEditedFields,['note','quantity']);}
   else {assert.equal(result.soldId,f.source.id);assert.equal(f.inventory().length,1);assert.equal(f.state.copies,0);assert.deepEqual(product.images,f.source.images);}
   assert.ok(product.updatedAt>f.source.updatedAt);assert.ok(f.rows().has(`InventoryCategory/${result.soldId}:sold`));
@@ -268,4 +272,71 @@ test('paid and manual Yahoo sales retain confirmed actual non-percentage fee',as
  const f=fixture(1,false,paid?{yahooPayment:{candidateId:'a'.repeat(64),auctionId:'g1247424811',waiting:false,paidAt:'2026-12-06T01:00:00.000Z'}}:{});
  const r=await f.run({...f.request,market:'ヤフオク',salePrice:112000,saleCommission:11199,externalProductId:'g1247424811',...(paid?{sourceCandidateId:'a'.repeat(64)}:{})},'actor');assert.equal(f.get(r.soldId).saleCommission,11199);
  }
+});
+
+test('13,200 unit cost becomes 26,400 sold total, 3,600 profit and 39,600 remaining value across sale routes',async()=>{
+ for(const market of ['直接取引','ヤフオク','メルカリSHOP','ベイス','リステージ業者間'])for(const quantity of [2,5]){
+  const f=fixture(5);f.get(f.source.id).purchasePrice=13200;
+  const request={...f.request,market,quantity,salePrice:30000,saleCommission:0};
+  const result=await f.run(request,'actor'),sold=f.get(result.soldId),remaining=f.get(result.sourceId);
+  assert.equal(sold.purchasePrice,13200*quantity);assert.equal(sold.salePrice,30000);
+  const custom=JSON.parse(sold.customFields);assert.deepEqual(custom.__belloPurchaseCost,{version:1,basis:'total',sourceUnitPrice:13200,soldQuantity:quantity});
+  const rows=normalizedCapturedSalesRecords(f.inventory(),'2026-12-16T00:00:00Z');
+  const summary=summarizeSales(rows,2026,10),aggregate=buildMonthlyAggregates(rows)[0];
+  assert.equal(summary.totalCost,13200*quantity);assert.equal(summary.totalProfit,30000-13200*quantity);assert.equal(aggregate.totalCost,summary.totalCost);assert.equal(aggregate.totalProfit,summary.totalProfit);
+  const value=buildInventoryValue(f.inventory(),[{id:'active',name:'販売中'},{id:'sold',name:'売り切れ'},{id:'other',name:'業者間'}],'2026-12-16T00:00:00Z');
+  assert.equal(value.total,13200*(5-quantity));assert.equal(value.excluded.find(e=>e.label==='売り切れ')!.amount,13200*quantity);
+  if(quantity<5){assert.equal(remaining.purchasePrice,13200);assert.equal(remaining.quantity,3);assert.equal(JSON.parse(remaining.customFields).__belloPurchaseCost,undefined);}
+  if(market==='リステージ業者間')assert.equal(wholesaleFact(sold)!.cost,13200*quantity);
+  assert.deepEqual(await f.run(request,'actor'),result);assert.equal(f.state.transactions,1);assert.equal(f.get(result.soldId).purchasePrice,13200*quantity);
+ }
+});
+
+test('full sold total keeps acquisition unit cost and later manual sold cost edits remain total',async()=>{
+ const f=fixture(5);const source=f.get(f.source.id);source.purchasePrice=13200;source.transactionType="買受";delete source.dailyPurchaseTotal;
+ const result=await f.run({...f.request,quantity:5,market:'リステージ業者間'},'actor'),sold=f.get(result.soldId);
+ const lot=manualAcquisitionLot(sold,JSON.parse(sold.customFields),'2026-12-16T00:00:00Z');assert.equal(lot!.costTotal,66000);
+ const ledger=buildUsedGoodsLedger(f.inventory(),2026);assert.equal(ledger.rows.find(r=>r.direction==='受入れ')!.unitPrice,13200);
+ sold.purchasePrice=60000;
+ assert.equal(wholesaleFact(sold)!.cost,60000);assert.equal(summarizeSales(normalizedCapturedSalesRecords([sold],'2026-12-16T00:00:00Z'),2026,10).totalCost,60000);
+ assert.equal(manualAcquisitionLot(sold,JSON.parse(sold.customFields),'2026-12-16T00:00:00Z')!.costTotal,66000);
+});
+
+test('unmarked historical MAGIS total and explicit historical wholesale totals never multiply from quantity',()=>{
+ const legacy={id:'magis',sku:'MAGIS',name:'MAGIS5',quantity:5,saleEndDate:'2026-12-05',purchasePrice:66000,salePrice:21533,market:'リステージ業者間'};
+ const rows=normalizedCapturedSalesRecords([legacy],'2026-12-16T00:00:00Z');assert.equal(summarizeSales(rows,2026,12).totalCost,66000);assert.equal(summarizeSales(rows,2026,12).totalProfit,-44467);
+ assert.equal(wholesaleFact(legacy)!.cost,66000);
+ assert.equal(wholesaleFact({...legacy,customFields:{__belloWholesaleAmounts:{version:1,saleBasis:'total',costBasis:'total',soldQuantity:5}}})!.cost,66000);
+ assert.equal(wholesaleFact({...legacy,purchasePrice:13200,customFields:{__belloWholesaleAmounts:{version:1,saleBasis:'total',costBasis:'unit',soldQuantity:5}}})!.cost,66000);
+});
+
+test('unknown and zero cost remain distinct; overflow fails before photos or writes',async()=>{
+ for(const cost of [null,0]){const f=fixture(5);f.get(f.source.id).purchasePrice=cost;const result=await f.run({...f.request,quantity:2},'actor');assert.equal(f.get(result.soldId).purchasePrice,cost);assert.equal(JSON.parse(f.get(result.soldId).customFields).__belloPurchaseCost.sourceUnitPrice,cost);}
+ const f=fixture(5);f.get(f.source.id).purchasePrice=Number.MAX_SAFE_INTEGER;await assert.rejects(()=>f.run({...f.request,quantity:2},'actor'),/仕入総額/);assert.equal(f.state.transactions,0);assert.equal(f.state.copies,0);
+});
+
+test('Yahoo multi-item partial and deferred full payment extend unit cost once, preserving manual total edits',async()=>{
+ for(const quantity of [2,5]){
+  const candidateId='a'.repeat(64),auctionId='g1247424811',categories=async()=>[{id:'active',name:'販売中'},{id:'sold',name:'売り切れ'},{id:'other',name:'業者間'},{id:'unpaid',name:'入金待ち'}];
+  const f=fixture(5,false,{categories,yahooPayment:{candidateId,auctionId,waiting:true}});f.get(f.source.id).purchasePrice=13200;
+  for(const category of await categories())f.rows().set('Category/'+category.id,category);
+  const result=await f.run({...f.request,quantity,market:'ヤフオク',externalProductId:auctionId,sourceCandidateId:candidateId,salePrice:30000,saleCommission:0},'actor');
+  const pending=f.get(result.soldId);assert.equal(pending.purchasePrice,quantity===5?13200:26400);
+  if(quantity===2)pending.purchasePrice=25000; // Staff correction is a total, including on payment replay.
+  const candidate={id:candidateId,state:'DONE',source:'GMAIL',channel:'YAHOO',identifierType:'AUCTION',orderId:auctionId,updatedAt:result.updatedAt,yahooPaymentState:'WAITING',result,yahooPaymentNotice:{receivedAt:'2026-12-06T01:00:00.000Z'}};
+  f.rows().set('Candidates/'+candidateId,candidate);
+  const queue={id:yahooPaymentKey(candidateId),state:YAHOO_PAYMENT_QUEUE_STATE,candidateId,auctionId,receivedAt:result.updatedAt,...result};f.rows().set('Candidates/'+queue.id,queue);
+  const reconciler=createYahooPaymentReconciler(f.db,'Candidates',x=>x,{categories,nextSku:async()=>'unused',copyPhotos:async()=>[],discardPhotos:async()=>{}});
+  assert.equal(await reconciler.settle(queue),'applied');const paid=f.get(result.soldId);
+  assert.equal(paid.purchasePrice,quantity===5?66000:25000);assert.equal(JSON.parse(paid.customFields).__belloPurchaseCost.basis,'total');
+  if(quantity===2){assert.equal(f.get(result.sourceId).purchasePrice,13200);assert.equal(f.get(result.sourceId).quantity,3);}
+  assert.equal(await reconciler.settle(queue),'skipped');assert.equal(f.get(result.soldId).purchasePrice,paid.purchasePrice);assert.equal(f.state.transactions,2);
+ }
+});
+
+test('a reclassified marked-total sale cannot create a new full Yahoo waiting reservation',async()=>{
+ const f=fixture(2,false,{categories:async()=>[{id:'active',name:'販売中'},{id:'sold',name:'売り切れ'},{id:'other',name:'業者間'},{id:'unpaid',name:'入金待ち'}],yahooPayment:{candidateId:'a'.repeat(64),auctionId:'g1247424811',waiting:true}});
+ f.get(f.source.id).customFields=JSON.stringify({__belloPurchaseCost:{version:1,basis:'total',sourceUnitPrice:1234,soldQuantity:2}});
+ await assert.rejects(()=>f.run({...f.request,quantity:2,market:'ヤフオク',externalProductId:'g1247424811',sourceCandidateId:'a'.repeat(64),saleCommission:null},'actor'),/仕入価格は売却総額/);
+ assert.equal(f.state.transactions,0);assert.equal(f.state.copies,0);
 });

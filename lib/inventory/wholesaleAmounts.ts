@@ -1,3 +1,4 @@
+import {soldPurchaseCost} from './purchaseCost';
 import {parseCustomFields} from './customFieldsCodecCore';
 
 // Match recorded destinations, never a broad workflow label.
@@ -11,6 +12,9 @@ export interface WholesaleAmounts {
 /** Only captured sale quantities authorize multiplication, never titles or current stock. */
 export function wholesaleAmounts(customFields:unknown) {
   const custom=parseCustomFields(customFields);
+  const cost=soldPurchaseCost(customFields);
+  // The new sale writer saves both fields as transaction totals on every route.
+  if(cost)return {saleBasis:'total',costBasis:'total',soldQuantity:cost.soldQuantity};
   const explicit=custom?.__belloWholesaleAmounts;
   if(explicit!==undefined){
     const value=explicit && typeof explicit==='object' && !Array.isArray(explicit) ? explicit as Record<string,unknown> : {};

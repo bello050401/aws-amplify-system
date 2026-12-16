@@ -1,3 +1,4 @@
+import {acquisitionUnitPrice} from '../purchaseCost';
 import { parseCustomFields } from '../customFieldsCodecCore';
 import { effectiveListThumbnailKey, normalizeImageRecord, resolveTopImage, type RawInventoryImage } from '../imageTypes';
 import { procurementPurchasePrice } from '../../procurement/pricing';
@@ -196,7 +197,7 @@ export function manualAcquisitionLot(row:AnalysisSource,custom:Fields,asOf:strin
   if (!date) return null;
   const source=row.sourceSystem?.trim() && row.sourceInventoryId?.trim() ? row.sourceSystem.trim() : 'BELLO_MANUAL';
   const sourceRecordId=source==='BELLO_MANUAL' ? row.id : row.sourceInventoryId!.trim();
-  const quantity=positive(row.purchaseQuantity),unit=nonnegative(row.purchasePrice);
+  const quantity=positive(row.purchaseQuantity),unit=nonnegative(acquisitionUnitPrice(row));
   const costTotal=quantity!==null&&unit!==null ? nonnegative(quantity*unit) : null;
   return {type:'lot',id:sourceKey(source,sourceRecordId),source,sourceRecordId,state:'confirmed',date,quantity,costTotal,categoryId:null,kindId:null,merchandise:true,operation:'acquisition',originalLotId:null};
 }

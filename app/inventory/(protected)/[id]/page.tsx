@@ -1,3 +1,4 @@
+import {purchaseCostLabel} from '@/lib/inventory/purchaseCost';
 import {InventoryDetailDisplay} from "./InventoryDetailDisplay";
 import {productUpdatedAt} from "@/lib/inventory/productDates";
 import {mergedInventoryTarget} from "@/lib/outbound/mergeInventory";
@@ -233,7 +234,7 @@ export default async function InventoryDetailPage(
   // (A-2)、9項目の後ろに追加で表示する。
   const usedGoodsLedgerRows: DetailInfoRow[] = [
     { label: "取引の年月日", value: formatAwsDate(item.transactionDate) },
-    { label: "購入価格", value: formatYen(item.purchasePrice) },
+    { label: purchaseCostLabel(item), value: formatYen(item.purchasePrice) },
     { label: "品目・数量", value: formatItemTypeAndQuantity(item.usedGoodsItemType, item.purchaseQuantity) },
     { label: "取引区分", value: item.transactionType || "-" },
     { label: "真偽確認のためにとった措置の区分および方法", value: item.identityVerificationMethod || "-" },

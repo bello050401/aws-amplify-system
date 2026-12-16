@@ -1,3 +1,4 @@
+import {acquisitionUnitPrice} from './purchaseCost';
 import {hasRecordedLedgerEntry,ordinaryFurnitureForLedger,ledgerAddressPlaceholder,ledgerDescription,ledgerFeature,ledgerPublicName,legacyRecordedAmount,purchaseMemo,resolveLedgerSources} from './usedGoodsLedgerEvidence';
 /** Read-only ledger projection. Quantity uses the stock field as requested by the owner. */
 export type LedgerSource = Record<string, unknown>;
@@ -69,6 +70,7 @@ function missing(row: UsedGoodsLedgerRow): string[] {
 }
 /** No grouping by title/barcode: separate acquisitions can legitimately share both. */
 export function buildUsedGoodsLedger(sources: LedgerSource[], selectedYear: number, generatedAt=new Date().toISOString()): UsedGoodsLedger {
+  sources=sources.map(source=>({...source,purchasePrice:acquisitionUnitPrice(source)}));
   const year=ledgerYear(selectedYear), prefix=String(year)+'-';
   const rows: UsedGoodsLedgerRow[]=[], issues: LedgerIssue[]=[], transactions=new Map<string,LedgerTransaction>();
   const seenImports=new Map<string, string>(); let omittedSplits=0;

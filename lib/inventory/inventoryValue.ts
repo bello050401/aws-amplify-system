@@ -1,3 +1,4 @@
+import {soldPurchaseCost} from './purchaseCost';
 import { inventoryCategoryIds } from './categories';
 import { buildDisposalSummary, type DisposalSummary } from './disposalSummary';
 import { buildPendingPaymentSummary, type PendingPaymentSummary } from './pendingPaymentSummary';
@@ -16,7 +17,7 @@ export const VALUE_GROUPS = [
 ] as const;
 export interface ValueSource {
   id: string; sku?: string | null; name?: string | null;
-  quantity?: number | null; purchasePrice?: number | null;
+  quantity?: number | null; purchasePrice?: number | null; customFields?:unknown;
   salePrice?: number | null; listingPartition?: string | null;
   categoryIds?: readonly (string | null)[] | null; categoryId?: string | null;
   saleEndDate?: string | null; deletedAt?: string | null;
@@ -56,7 +57,7 @@ export function selectInventoryValueRow(row: ValueSource, masters: ReadonlyMap<s
   const groupKey=groupPriority.find(key=>mappedKeys.includes(key))??fallback;
   const excludedLabel = labels.find(label=>excludedCategories.has(label));
   const validPrice=Number.isSafeInteger(row.purchasePrice)&&row.purchasePrice!>=0;
-  const amount=validPrice&&validQuantity?row.purchasePrice!*quantity:0;
+  const amount=validPrice&&validQuantity?row.purchasePrice!*(soldPurchaseCost(row.customFields)?1:quantity):0;
   if(!Number.isSafeInteger(amount))throw new Error('在庫金額が計算上限を超えています');
   return {labels,mappedKeys,groupKey,excludedLabel,quantity,validQuantity,validPrice,amount,
     eligible:!row.deletedAt&&!excludedLabel&&validQuantity&&quantity>0};
