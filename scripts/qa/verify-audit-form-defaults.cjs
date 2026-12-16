@@ -19,8 +19,8 @@ function moduleFrom(file,requirePort){const m={exports:{}};vm.runInNewContext(ts
  assert.equal(price({candidate:{...candidate,source:'GMAIL',channel:'MERCARI'}}),'');assert.equal(price({}),'12345');
  const overflow=renderToStaticMarkup(React.createElement(form.exports.SaleRegistrationForm,{...props,item:{...props.item,quantity:2},candidate:{...candidate,channel:'YAHOO',source:'GMAIL',identifierType:'AUCTION',orderId:'r1240092475',quantity:3,unitPrice:42800}}));
  assert.match(overflow,/数量超過/);assert.doesNotMatch(overflow,/<dd>-1/);
- assert.match(overflow,/aria-label="販売手数料"[^>]*value="4279\.67"/);
- assert.match(overflow,/自動計算の端数は、売却分の合計で調整/);
+ assert.match(overflow,/aria-label="販売手数料"[^>]*value=""/);
+ assert.match(overflow,/ヤフオクの販売手数料は自動計算しません/);
  // The UI formatting must not alter the precise allocated fee used for saving.
  const source=fs.readFileSync('components/sales/SaleRegistrationForm.tsx','utf8');
  assert.match(source,/unitCommission:fee\.trim\(\)\?Number\(fee\):null/);
