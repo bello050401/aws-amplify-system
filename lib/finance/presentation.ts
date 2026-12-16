@@ -82,7 +82,7 @@ export function referenceKpiRows(month:ManagementKpiMonth|undefined):{label:stri
  return [{label:'売上',value:month?.revenue},{label:'粗利',value:month?.grossProfit},{label:'営業利益',value:month?.operatingIncome}];
 }
 
-export function plRows(month:LedgerMonth|undefined):{label:string;value:number|undefined}[] {
+export function plRows(month:LedgerMonth|undefined,scope:'monthly'|'fiscal'='monthly'):{label:string;value:number|undefined}[] {
  const gross=month===undefined?undefined:month.revenue-month.costOfSales;
  return [
   {label:'売上',value:month?.revenue},
@@ -90,7 +90,7 @@ export function plRows(month:LedgerMonth|undefined):{label:string;value:number|u
   {label:'粗利',value:gross},
   {label:'販管費',value:month?.operatingExpenses},
   {label:'営業利益',value:month===undefined?undefined:month.revenue-month.costOfSales-month.operatingExpenses},
-  {label:'純利益',value:month?.netIncome},
+  {label:scope==='monthly'?'月次純利益':'当期純利益',value:month?.netIncome},
  ];
 }
 
@@ -104,4 +104,33 @@ export function bankSegments(points:readonly BankPoint[]) {
  });
  if(segment.length)segments.push(segment);
  return segments;
+}
+
+export function fiscalYears(snapshot:FinanceSnapshot):string[]{
+ const months=[...statementMonths(snapshot),...(snapshot.ledger?.months.map(value=>value.month)??[]),...(snapshot.ledger?.balanceSheets.map(value=>value.month)??[])];
+ return [...new Set(months.map(month=>fiscalYearStart(month).slice(0,4)))].sort();
+}
+
+export function annualStatements(snapshot:FinanceSnapshot,year:string){
+ if(!/^\d{4}$/.test(year))throw Error('INVALID_FINANCE_YEAR');
+ const startMonth=year+'-10',endMonth=(Number(year)+1)+'-09';
+ validMonth(startMonth);
+ const start=startMonth+'-01',end=endMonth+'-30',asOf=snapshot.ledger?.asOf??snapshot.asOf;
+ const cutoff=asOf<end?asOf:end,finished=asOf>=end;
+ const required=cutoff<start?[]:monthsBetween(startMonth,cutoff.slice(0,7));
+ const official=new Map(snapshot.ledger?.months.map(value=>[value.month,value]));
+ const missingMonths=required.filter(month=>!official.has(month));
+ let total:LedgerMonth|undefined;
+ if(required.length&&!missingMonths.length){
+  total={month:required.at(-1)!,revenue:0,costOfSales:0,operatingExpenses:0,netIncome:0};
+  for(const key of ['revenue','costOfSales','operatingExpenses','netIncome'] as const){
+   for(const month of required){total[key]+=official.get(month)![key];if(!Number.isSafeInteger(total[key]))throw Error('UNSAFE_FINANCE_TOTAL');}
+  }
+ }
+ const balanceSheet=snapshot.ledger?.balanceSheets.filter(value=>value.month>=startMonth&&value.month<=cutoff.slice(0,7)&&cutoff>=start).sort((a,b)=>a.month.localeCompare(b.month)).at(-1);
+ const balancePeriod=balanceSheet?statementPeriod(balanceSheet.month,asOf):undefined;
+ const referenceMonths=snapshot.managementKpis?.months.filter(value=>value.month>=startMonth&&value.month<=endMonth)??[];
+ return {year,start,end,cutoff,finished,missingMonths,total,balanceSheet,balancePeriod,referenceMonths,
+  label:start+'〜'+end,periodLabel:cutoff<start?'未開始':start+'〜'+cutoff+(finished?'（年度）':'（期中累計・年度未完了）'),
+  status:finished?'年度終了':'年度未完了'};
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {bankTrend,type FinanceSnapshot} from './model';
-import {bankSegments,cumulativeProfitAndLoss,fiscalYearStart,plRows,previousMonth,referenceKpiRows,statementMonth,statementMonths,statementPeriod} from './presentation';
+import {annualStatements,fiscalYears,bankSegments,cumulativeProfitAndLoss,fiscalYearStart,plRows,previousMonth,referenceKpiRows,statementMonth,statementMonths,statementPeriod} from './presentation';
 
 test('bank lines stop at missing observations and keep real zero / negative amounts',()=>{
  const points=[100,null,0,-10,null,30].map((balance,index)=>({date:`2026-0${index+1}-30`,balance,current:index===5}));
@@ -112,4 +112,30 @@ test('unsafe aggregate arithmetic fails explicitly rather than returning a round
  const snapshot=syntheticSnapshot(['2026-10','2026-11']);
  snapshot.ledger!.months.forEach(month=>{month.revenue=Number.MAX_SAFE_INTEGER;});
  assert.throws(()=>cumulativeProfitAndLoss(snapshot,'2026-11'),/UNSAFE_FINANCE_TOTAL/);
+});
+
+const fullYearMonths=Array.from({length:12},(_,index)=>{const date=new Date(Date.UTC(2025,9+index,1));return date.toISOString().slice(0,7);});
+test('complete fiscal year totals exactly twelve official months and BS is latest single balance',()=>{
+ const snapshot=syntheticSnapshot([...fullYearMonths,'2026-10','2026-11','2026-12']);
+ snapshot.ledger!.balanceSheets=[{month:'2025-09',assets:999,liabilities:500,equity:499},{month:'2026-08',assets:200,liabilities:50,equity:150},{month:'2026-09',assets:250,liabilities:100,equity:150},{month:'2026-12',assets:500,liabilities:300,equity:200}];
+ const annual=annualStatements(snapshot,'2025');
+ assert.equal(annual.finished,true);assert.equal(annual.status,'年度終了');assert.equal(annual.total?.revenue,1200);assert.equal(annual.total?.netIncome,480);assert.deepEqual(annual.missingMonths,[]);assert.equal(annual.cutoff,'2026-09-30');assert.equal(annual.balanceSheet?.assets,250);assert.equal(annual.balancePeriod?.end,'2026-09-30');assert.equal(annual.label,'2025-10-01〜2026-09-30');
+ assert.deepEqual(fiscalYears(snapshot),['2024','2025','2026']);
+ assert.equal(plRows(annual.total,'fiscal').at(-1)?.label,'当期純利益');assert.equal(plRows(snapshot.ledger!.months[0]).at(-1)?.label,'月次純利益');
+});
+test('unfinished fiscal year uses ledger cutoff without annualizing or borrowing future months',()=>{
+ const snapshot=syntheticSnapshot(['2026-10','2026-11','2026-12']);snapshot.asOf='2027-01-10';
+ const annual=annualStatements(snapshot,'2026');
+ assert.equal(annual.finished,false);assert.equal(annual.total?.revenue,300);assert.equal(annual.total?.netIncome,120);assert.equal(annual.cutoff,'2026-12-16');assert.match(annual.periodLabel,/期中累計・年度未完了/);assert.deepEqual(annual.missingMonths,[]);assert.equal(annual.balanceSheet?.assets,150);assert.equal(annual.balancePeriod?.end,'2026-12-16');
+});
+test('missing official months block annual total, management values never fill them, BS falls back with actual date',()=>{
+ const snapshot=syntheticSnapshot(fullYearMonths.filter(month=>month!=='2026-03'));
+ snapshot.ledger!.balanceSheets=[{month:'2025-09',assets:999,liabilities:500,equity:499},{month:'2026-08',assets:200,liabilities:50,equity:150}];
+ snapshot.managementKpis={source:{label:'Synthetic',url:'https://drive.google.com/synthetic',observedAt:'2026-12-16T00:00:00Z',sheet:'Synthetic'},months:[{month:'2026-03',entity:'individual',revenue:9999,grossProfit:9999,operatingIncome:9999},{month:'2026-06',entity:'corporate',revenue:9999,grossProfit:9999,operatingIncome:9999}]};
+ const annual=annualStatements(snapshot,'2025');assert.equal(annual.finished,true);assert.equal(annual.total,undefined);assert.deepEqual(annual.missingMonths,['2026-03']);assert.equal(annual.balanceSheet?.assets,200);assert.equal(annual.balancePeriod?.end,'2026-08-31');assert.deepEqual(annual.referenceMonths.map(value=>value.entity),['individual','corporate']);
+ snapshot.ledger!.balanceSheets=[{month:'2025-09',assets:999,liabilities:500,equity:499}];assert.equal(annualStatements(snapshot,'2025').balanceSheet,undefined);
+});
+test('annual PL preserves real zero and fails on unsafe aggregate arithmetic',()=>{
+ const snapshot=syntheticSnapshot(['2026-10','2026-11','2026-12']);snapshot.ledger!.months.forEach(month=>{month.netIncome=0;});assert.equal(annualStatements(snapshot,'2026').total?.netIncome,0);
+ snapshot.ledger!.months.forEach(month=>{month.revenue=Number.MAX_SAFE_INTEGER;});assert.throws(()=>annualStatements(snapshot,'2026'),/UNSAFE_FINANCE_TOTAL/);
 });

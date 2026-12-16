@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import Svg, {Circle, Line, Polyline} from 'react-native-svg';
 import {bankTotal, bankTrend, type FinanceView, type FinanceSnapshot} from '../../../lib/finance/model';
-import {bankSegments, plRows, previousMonth, statementMonths, statementMonth, cumulativeProfitAndLoss, referenceKpiRows} from '../../../lib/finance/presentation';
+import {annualStatements, fiscalYears, bankSegments, plRows, previousMonth, statementMonths, statementMonth, cumulativeProfitAndLoss, referenceKpiRows} from '../../../lib/finance/presentation';
 import {colors} from './theme';
 
 const yen=(v:number)=>`¥${v.toLocaleString('ja-JP',{maximumFractionDigits:0})}`;
@@ -21,13 +21,13 @@ export function ManagementScreen({loadFinance,offline,children}:{loadFinance?:()
  </View>;
 }
 function FinanceScreen({load}:{load:()=>Promise<FinanceView>}) {
- const [view,setView]=useState<FinanceView|null>(null),[error,setError]=useState(false),[revision,reload]=useState(0),[month,setMonth]=useState(''),[showReference,setShowReference]=useState<boolean|null>(null);
+ const [view,setView]=useState<FinanceView|null>(null),[error,setError]=useState(false),[revision,reload]=useState(0),[month,setMonth]=useState(''),[yearSelection,setYearSelection]=useState(''),[showReference,setShowReference]=useState<boolean|null>(null);
  useEffect(()=>{let active=true;setView(null);setError(false);void load().then(value=>{if(active){setView(value);setMonth(value.record?statementMonths(value.record.snapshot).at(-1)??'':'');}}).catch(()=>{if(active)setError(true);});return()=>{active=false;};},[load,revision]);
  if(error)return <View style={s.empty}><Text accessibilityRole="alert">財務情報を取得できませんでした。</Text><Pressable accessibilityRole="button" onPress={()=>reload(n=>n+1)} style={s.button}><Text>再読み込み</Text></Pressable></View>;
  if(!view)return <View style={s.empty}><ActivityIndicator/><Text>財務情報を読み込み中…</Text></View>;
  if(!view.record)return <View style={s.empty}><Text style={s.heading}>財務情報は未登録です</Text><Text style={s.note}>マネーフォワードの画面で確認したデータの取り込み後に表示されます。</Text><Pressable accessibilityRole="button" onPress={()=>reload(n=>n+1)} style={s.button}><Text>再読み込み</Text></Pressable></View>;
  const {snapshot,importedAt}=view.record, ledger=snapshot.ledger, statement=month?statementMonth(snapshot,month):null,selected=statement?.official,bs=statement?.balanceSheet;
- const months=statementMonths(snapshot);
+ const months=statementMonths(snapshot),years=fiscalYears(snapshot),year=yearSelection||years.at(-1)||'',annual=year?annualStatements(snapshot,year):null;
  const priorMonth=month?previousMonth(month):'',prior=ledger?.months.find(m=>m.month===priorMonth),priorBs=ledger?.balanceSheets.find(m=>m.month===priorMonth);
  const period=statement?.period,priorPeriod=statement?.previousPeriod,cumulative=month?cumulativeProfitAndLoss(snapshot,month):null,reference=statement?.reference;
  const referenceExpanded=showReference??!selected;
@@ -40,16 +40,19 @@ function FinanceScreen({load}:{load:()=>Promise<FinanceView>}) {
   <View style={s.card}><Text style={s.heading}>月次決算</Text><ScrollView horizontal contentContainerStyle={{gap:8}}>{months.map(m=><Pressable key={m} accessibilityRole="button" accessibilityState={{selected:m===month}} onPress={()=>{setMonth(m);setShowReference(null);}} style={[s.button,m===month&&s.active]}><Text>{m}</Text></Pressable>)}</ScrollView>
    {!selected&&referenceCard}
    {period&&priorPeriod&&<>
-    <Text style={s.heading}>損益計算書（PL）・単月</Text><Text style={s.note}>会計帳簿に基づく各月の収益と費用です。</Text>
+    <Text style={s.heading}>損益計算書（PL）・単月</Text><Text style={s.note}>会計帳簿に基づく各月の収益と費用です。「月次純利益」は選択月の純利益です。</Text>
     <Comparison rows={plRows(selected).map((row,i)=>({...row,previous:plRows(prior)[i].value}))} currentLabel={period.label} previousLabel={priorPeriod.label}/>
     {period.partial&&<Text style={s.note}>選択月は途中の累計です。前月の月全体と集計期間が異なります。</Text>}
-    {cumulative&&<View style={s.statementBlock}><Text style={s.heading}>損益計算書（PL）・期中累計</Text><Text style={s.note}>{cumulative.period.label}{'\n'}10月開始</Text><Values rows={plRows(cumulative.total)}/>{!cumulative.complete&&<Text style={s.note}>必要な月の会計帳簿が未取得のため、累計は未取得です。未取得月：{cumulative.missingMonths.join('、')}</Text>}<Text style={s.note}>会計帳簿のみを集計します。参考・管理表の数値は含めません。</Text></View>}
+    {cumulative&&<View style={s.statementBlock}><Text style={s.heading}>損益計算書（PL）・期中累計</Text><Text style={s.note}>{cumulative.period.label}{'\n'}10月開始</Text><Values rows={plRows(cumulative.total,'fiscal')}/>{!cumulative.complete&&<Text style={s.note}>必要な月の会計帳簿が未取得のため、累計は未取得です。未取得月：{cumulative.missingMonths.join('、')}</Text>}<Text style={s.note}>会計帳簿のみを集計します。参考・管理表の数値は含めません。</Text></View>}
     <Text style={s.heading}>貸借対照表（BS）・時点残高</Text><Text style={s.note}>各月末・会計基準日時点の残高です。月ごとの残高は合算しません。</Text>
     <Comparison rows={[{label:'資産',value:bs?.assets,previous:priorBs?.assets},{label:'負債',value:bs?.liabilities,previous:priorBs?.liabilities},{label:'純資産',value:bs?.equity,previous:priorBs?.equity}]} currentLabel={period.balanceLabel} previousLabel={priorPeriod.balanceLabel}/>
     <Text style={s.note}>未取得の値は「未取得」と表示します。</Text>
     {selected&&referenceCard}
    </>}
    {!ledger&&<Text style={s.note}>決算データは未登録です。</Text>}
+  </View>
+  <View style={s.card}><Text style={s.heading}>年度決算</Text><Text style={s.note}>対象年度（10月〜翌年9月）</Text><ScrollView horizontal accessibilityLabel="対象年度" contentContainerStyle={{gap:8}}>{years.map(y=><Pressable key={y} accessibilityRole="button" accessibilityLabel={y+'年度'} accessibilityState={{selected:y===year}} onPress={()=>setYearSelection(y)} style={[s.button,y===year&&s.active]}><Text>{y}年10月〜{Number(y)+1}年9月</Text></Pressable>)}</ScrollView>
+   {annual&&<><Text style={s.note}>{annual.label}{'\n'}{annual.status}</Text><Text style={s.heading}>損益計算書（PL）・年度</Text><Text style={s.note}>{annual.periodLabel}</Text><Values rows={plRows(annual.total,'fiscal')}/>{annual.missingMonths.length>0&&<Text style={s.note}>必要な月の会計帳簿が未取得のため、年度の集計額は未取得です。未取得月：{annual.missingMonths.join('、')}</Text>}{!annual.finished&&<Text style={s.note}>年度は未完了です。表示額は基準日までの期中累計で、年間の確定額・年換算額ではありません。</Text>}<Text style={s.heading}>貸借対照表（BS）・年度内の最新残高</Text><Text style={s.note}>{annual.balancePeriod?.balanceLabel??'年度内のBSは未取得'}。月ごとの残高は合算しません。期末日の資料がない場合、期末残高として扱いません。</Text><Values rows={[{label:'資産',value:annual.balanceSheet?.assets},{label:'負債',value:annual.balanceSheet?.liabilities},{label:'純資産',value:annual.balanceSheet?.equity}]}/><Text style={s.note}>会計帳簿のみを集計します。参考・管理表の数値は含めません。会計基準日：{ledger?.asOf??'未取得'}{'\n'}出典：{ledger?.source??'未取得'}</Text>{annual.referenceMonths.length>0&&<Text style={s.note}>年度内の参考・管理表（集計対象外）：{annual.referenceMonths.map(m=>m.month+' '+entityLabel[m.entity]).join('、')}。各月の参考値は月次決算から確認できます。</Text>}</>}
   </View>
   <View style={s.card}><Text style={s.heading}>データの出典・更新日時</Text><Pressable accessibilityRole="link" onPress={()=>void Linking.openURL(snapshot.source.url)}><Text style={{color:colors.blue}}>{snapshot.source.label} ↗</Text></Pressable><Text style={s.note}>銀行データ基準日：{snapshot.asOf}{'\n'}画面確認：{timestamp(snapshot.source.observedAt)}{'\n'}MF画面上の最終同期：{timestamp(snapshot.source.syncedAt)}{'\n'}BELLO取り込み：{timestamp(importedAt)}</Text>{ledger&&<Text style={s.note}>決算データ基準日：{ledger.asOf}{'\n'}決算出典：{ledger.source}</Text>}</View>
  </ScrollView>;
