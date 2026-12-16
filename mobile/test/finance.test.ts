@@ -72,3 +72,18 @@ test('partial PL and BS-only month keep prior values and distinct cutoffs',async
  assert.equal(comparisons[1].props.rows[0].value,5);assert.equal(comparisons[1].props.rows[0].previous,undefined);
  assert.doesNotMatch(text(tree),/%|前月比/);ui.dispose();
 });
+
+test('monthly statements expose January reference separately and never fill official totals',async()=>{
+ const ui=harness();
+ const snapshot:model.FinanceSnapshot={schemaVersion:1,asOf:'2026-12-16',source:{label:'SYNTHETIC',url:'https://accounting.moneyforward.com/',observedAt:'2026-12-16T00:00:00Z',syncedAt:null},bankAccounts:[],bankMonthEnds:[],ledger:{asOf:'2026-12-16',source:'SYNTHETIC LEDGER',months:[{month:'2026-10',revenue:9,costOfSales:3,operatingExpenses:2,netIncome:1}],balanceSheets:[]},managementKpis:{source:{label:'SYNTHETIC MANAGEMENT',url:'https://drive.google.com/synthetic',observedAt:'2026-12-16T00:00:00Z',sheet:'SYNTHETIC SHEET'},months:[{month:'2026-01',entity:'individual',revenue:8,grossProfit:4.6,operatingIncome:2}]}};
+ const load=async()=>({version:'s',record:{version:'s',snapshot,importedAt:'2026-12-16T00:00:00Z',importedBy:'s'}});
+ ui.render('FinanceScreen',{load});await flush();let tree=ui.render('FinanceScreen',{load});
+ assert.match(text(tree),/損益計算書（PL）・単月/);assert.match(text(tree),/期中累計/);assert.match(text(tree),/時点残高/);assert.match(text(tree),/2026-11、2026-12/);
+ const january=nodes(tree).find(n=>n.type==='Pressable'&&text(n)==='2026-01');assert.ok(january);january.props.onPress();tree=ui.render('FinanceScreen',{load});
+ assert.match(text(tree),/参考・管理表/);assert.match(text(tree),/個人事業/);assert.match(text(tree),/SYNTHETIC MANAGEMENT/);assert.ok(text(tree).indexOf('SYNTHETIC MANAGEMENT')<text(tree).indexOf('損益計算書（PL）・単月'));
+ const official=nodes(tree).filter(n=>typeof n.type==='function'&&n.type.name==='Comparison');assert.ok(official.every(n=>n.props.rows.every((row:any)=>row.value===undefined)));
+ const toggle=nodes(tree).find(n=>n.type==='Pressable'&&n.props.accessibilityState?.expanded===true);assert.ok(toggle);toggle.props.onPress();tree=ui.render('FinanceScreen',{load});assert.doesNotMatch(text(tree),/SYNTHETIC MANAGEMENT/);nodes(tree).find(n=>n.type==='Pressable'&&n.props.accessibilityState?.expanded===false)!.props.onPress();tree=ui.render('FinanceScreen',{load});
+ assert.match(text(tree),/SYNTHETIC MANAGEMENT/);assert.match(text(tree),/SYNTHETIC SHEET/);assert.match(text(tree),/期中累計には含めません/);
+ const values=nodes(tree).filter(n=>typeof n.type==='function'&&n.type.name==='Values');assert.equal(values.length,2);const cumulative=values.find(n=>n.props.rows.length===6)!,reference=values.find(n=>n.props.rows.length===3)!;assert.ok(cumulative.props.rows.every((row:any)=>row.value===undefined));assert.deepEqual(reference.props.rows.map((row:any)=>row.value),[8,4.6,2]);const displayed=text((reference.type as any)(reference.props));assert.match(displayed,/¥5/);assert.doesNotMatch(displayed,/¥4\.6/);assert.match(text(tree),/円単位に丸めて表示/);
+ const outer=nodes(tree).filter(n=>n.type==='ScrollView'&&!n.props.horizontal);assert.equal(outer.length,1);snapshot.ledger!.months.push({month:'2026-01',revenue:6,costOfSales:2,operatingExpenses:1,netIncome:1});january.props.onPress();tree=ui.render('FinanceScreen',{load});assert.doesNotMatch(text(tree),/SYNTHETIC MANAGEMENT/);assert.ok(nodes(tree).some(n=>n.type==='Pressable'&&n.props.accessibilityState?.expanded===false));const officialJanuary=nodes(tree).find(n=>typeof n.type==='function'&&n.type.name==='Comparison')!;assert.equal(officialJanuary.props.rows[0].value,6);ui.dispose();
+});
