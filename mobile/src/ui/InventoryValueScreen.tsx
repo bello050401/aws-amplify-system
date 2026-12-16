@@ -54,12 +54,13 @@ function Breakdown({value:v,metric,comparison}:{value:InventoryValue;metric:Work
     </View>)}</View>
   </View>;
 }
-export function InventoryValueScreen({load,offline,month,setMonth,analysis,analysisView,comparison}:{load:(month?:string)=>Promise<InventoryValueView>;offline:boolean;month?:string;setMonth:(month?:string)=>void;analysis?:React.ReactNode;analysisView?:InventoryValueView;comparison?:WorkflowComparison}) {
+export function InventoryValueScreen({load,offline,month,setMonth,analysis,analysisView,comparison,header}:{header?:React.ReactNode;load:(month?:string)=>Promise<InventoryValueView>;offline:boolean;month?:string;setMonth:(month?:string)=>void;analysis?:React.ReactNode;analysisView?:InventoryValueView;comparison?:WorkflowComparison}) {
   const [data,setData]=useState<InventoryValueView|null>(null),[retry,setRetry]=useState(0);
   useEffect(()=>{let active=true;setData(null);if(offline)return()=>{active=false;};void load(month).then(v=>{if(active)setData(v);}).catch(()=>{if(active)setData({status:'error'});});return()=>{active=false;};},[load,offline,retry,month]);
   const view=analysisView ?? data;
   const v=view?.status==='ok'?view.value:null;
   return <ScrollView contentContainerStyle={s.body}>
+    {header}
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{[undefined,...inventoryMonthOptions()].map(m=><Pressable key={m??'current'} accessibilityRole="button" accessibilityState={{selected:month===m}} onPress={()=>setMonth(m)} style={[s.month,month===m&&s.monthSelected]}><Text style={{color:month===m?'white':'#264e47',fontWeight:'600'}}>{m?m.replace('-','年')+'月末':'現在の在庫'}</Text></Pressable>)}</ScrollView>
     {offline?<Text style={s.note}>通信できる状態で在庫金額を確認してください。</Text>:!view?<ActivityIndicator accessibilityLabel="在庫金額を読み込み中"/>:!v?<View style={s.card}><Text style={s.title}>{view.status==='missing'?'在庫金額はまだ集計されていません':'在庫金額を取得できませんでした'}</Text><Text style={s.note}>在庫が0円という意味ではありません。</Text><Pressable accessibilityRole="button" onPress={()=>setRetry(n=>n+1)} style={s.button}><Text style={s.buttonText}>再読み込み</Text></Pressable></View>:<>
       <View><Text style={s.note}>{v.month?v.month.replace('-','年')+'月末の在庫金額':'集計時点の在庫金額'}</Text><Text style={s.total}>{v.count>0 && v.unpricedCount>=v.count ? '—' : yen(v.total)}</Text><Text style={s.note}>登録済みの購入単価をもとに集計した在庫原価です。</Text><Text style={s.date}>{formatJstDateTime(v.asOf)} 時点 · {v.month?'月末の記録':'12時間ごとに自動集計'}</Text></View>

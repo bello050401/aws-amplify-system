@@ -51,26 +51,26 @@ export function SalesScreen(props:SalesProps) {
   const renderAnalysis = () => <NativeAnalysis
     state={state} change={change} ports={props.analysis} offline={props.offline}
     onOpen={props.onOpen} today={today} inventoryRead={state.tab === 'inventory' ? read : undefined} historicalRead={state.tab==='inventory'?historicalRead:undefined}/>;
-  return <View style={{flex:1,backgroundColor:'white'}}>
-    <View style={s.tabs} accessibilityLabel="売上・在庫の切り替え">
+  const navigation = <View style={s.tabs} accessibilityLabel="売上・在庫の切り替え">
       {TABS.map(({key,label})=><Pressable key={key} accessibilityRole="tab" accessibilityLabel={label} aria-selected={activeTab===key} accessibilityState={{selected:activeTab===key}}
         onPress={()=>{setTurnoverSelected(false);if(key!==state.tab) change({tab:key,slice:null});}} style={[s.tab,activeTab===key&&s.tabActive]}>
         <Text style={[s.tabText,activeTab===key&&s.tabTextActive]}>{label}</Text>
       </Pressable>)}
       {props.loadTurnover&&<Pressable accessibilityRole="tab" accessibilityLabel="在庫回転・収益分析" aria-selected={turnoverOpen} accessibilityState={{selected:turnoverOpen}}
         onPress={()=>setTurnoverSelected(true)} style={[s.tab,turnoverOpen&&s.tabActive]}><Text style={[s.tabText,turnoverOpen&&s.tabTextActive]}>在庫回転</Text></Pressable>}
-    </View>
+    </View>;
+  return <View style={{flex:1,backgroundColor:'white'}}>
     <View style={[s.screen,activeTab !== 'sales' && {display:'none'}]} accessibilityElementsHidden={activeTab!=='sales'}>
-      <SalesSummaryScreen {...props}/>
+      <SalesSummaryScreen {...props} navigation={navigation}/>
     </View>
-    {turnoverOpen&&props.loadTurnover ? <TurnoverScreen openDetails={props.openTurnoverDetails} load={props.loadTurnover} offline={props.offline}/> : state.tab === 'sales' ? null
+    {turnoverOpen&&props.loadTurnover ? <TurnoverScreen header={navigation} openDetails={props.openTurnoverDetails} load={props.loadTurnover} offline={props.offline}/> : state.tab === 'sales' ? null
       : state.tab === 'inventory' && props.loadInventoryValue && !state.slice
-        ? <InventoryValueScreen load={props.loadInventoryValue} offline={props.offline} month={state.inventoryMonth || undefined}
+        ? <InventoryValueScreen header={navigation} load={props.loadInventoryValue} offline={props.offline} month={state.inventoryMonth || undefined}
             setMonth={inventoryMonth=>change({inventoryMonth:inventoryMonth??'',slice:null})} analysis={renderAnalysis()} analysisView={inventoryView} comparison={workflowComparison}/>
-        : <ScrollView contentContainerStyle={s.body}>{renderAnalysis()}</ScrollView>}
+        : <ScrollView key={state.tab} contentContainerStyle={s.body}>{navigation}{renderAnalysis()}</ScrollView>}
   </View>;
 }
-function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,legacyMonth:month,onLegacyMonthChange:setMonth,analysis,analysisState,onAnalysisChange,today:analysisToday}:SalesProps){
+function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,legacyMonth:month,onLegacyMonthChange:setMonth,analysis,analysisState,onAnalysisChange,today:analysisToday,navigation}:SalesProps & {navigation:React.ReactNode}){
   const today=nowInJst(new Date());
   const [data,setData]=useState<SalesResponse|null>(null);const [error,setError]=useState("");const [busy,setBusy]=useState(false);
   const version=useRef(0);
@@ -109,6 +109,8 @@ function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,l
   const button=(label:string,action:()=>void,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled} onPress={action} style={[s.button,disabled&&{opacity:.4}]}><Text style={s.link}>{label}</Text></Pressable>;
   const tile=(label:string,value:string,note?:string)=><View style={s.tile} key={label}><Text style={s.tileLabel}>{label}</Text><Text style={s.amount}>{value}</Text>{note?<Text style={s.tileLabel}>{note}</Text>:null}</View>;
   return <View style={s.screen}>
+    <ScrollView contentContainerStyle={s.body}>
+    {navigation}
     <View style={s.controls}>
       <View style={s.row}>
         <Pressable accessibilityRole="button" accessibilityLabel="前月" disabled={month.year===2000&&month.month===1} onPress={()=>change(-1)} style={s.arrow}><Ionicons name="chevron-back" size={22} color="#374151"/></Pressable>
@@ -118,7 +120,6 @@ function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,l
       </View>
 
     </View>
-    <ScrollView contentContainerStyle={s.body}>
       {recalculateSales&&<View style={{marginBottom:12,gap:6}}>
         <Pressable accessibilityRole="button" accessibilityLabel="売上を再集計" accessibilityState={{disabled:recalculating||offline,busy:recalculating}} disabled={recalculating||offline} onPress={()=>void recalculate()} style={{minHeight:44,padding:12,borderWidth:1,borderColor:'#b7c6c0',borderRadius:8,alignItems:'center',opacity:offline?0.5:1}}><Text style={{fontWeight:'700',color:'#264e47'}}>{recalculating?'集計中…':'売上を再集計'}</Text></Pressable>
         {recalculating?<Text style={s.hint}>集計中です。完了すると売上が更新されます。</Text>:null}
@@ -152,7 +153,7 @@ function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,l
   </View>;
 }
 const s=StyleSheet.create({
-  tabs:{flexDirection:'row',marginHorizontal:14,marginVertical:8,padding:4,borderRadius:12,backgroundColor:'#eef2ef'},tab:{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:9},tabActive:{backgroundColor:'white'},tabText:{fontSize:15,fontWeight:'700',color:'#526359'},tabTextActive:{color:'#264e47'},
+  tabs:{flexDirection:'row',padding:4,borderRadius:12,backgroundColor:'#eef2ef'},tab:{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:9},tabActive:{backgroundColor:'white'},tabText:{fontSize:15,fontWeight:'700',color:'#526359'},tabTextActive:{color:'#264e47'},
   screen:{flex:1,backgroundColor:"white"},controls:{paddingHorizontal:16,paddingTop:4,paddingBottom:8,borderBottomWidth:1,borderColor:"#e5e7eb",backgroundColor:"white"},
   row:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},arrow:{width:44,height:44,alignItems:"center",justifyContent:"center"},monthButton:{minHeight:44,flex:1,flexDirection:"row",gap:8,alignItems:"center",justifyContent:"center"},monthTitle:{fontSize:20,fontWeight:"700",color:"#111827"},
   selected:{backgroundColor:"#111827"},white:{color:"white"},reload:{height:44,width:44,alignItems:"center",justifyContent:"center"},

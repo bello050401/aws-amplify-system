@@ -3,7 +3,7 @@ import {ActivityIndicator,Modal,Pressable,ScrollView,StyleSheet,Text,TextInput,V
 import type {TurnoverReport} from '../../../lib/inventory/turnover/reportTypes';
 import {colors} from './theme';
 
-export interface TurnoverScreenProps {load:(signal?:AbortSignal)=>Promise<TurnoverReport>;offline:boolean;openDetails?:()=>Promise<void>}
+export interface TurnoverScreenProps {header?:React.ReactNode;load:(signal?:AbortSignal)=>Promise<TurnoverReport>;offline:boolean;openDetails?:()=>Promise<void>}
 const amount=(n:number|null|undefined)=>typeof n==='number'&&Number.isFinite(n)?'¥'+Math.round(n).toLocaleString('ja-JP'):'未算出';
 const number=(n:number|null|undefined,unit='')=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('ja-JP',{maximumFractionDigits:1})+unit:'未算出';
 const normalize=(value:string)=>value.normalize('NFKC').toLocaleLowerCase('ja-JP').trim();
@@ -21,7 +21,7 @@ function Choice({label,value,choices,onChange}:{label:string;value:string;choice
 }
 function Pager({page,pages,onChange}:{page:number;pages:number;onChange:(page:number)=>void}) {return <View style={s.pager}><Button label="前へ" disabled={page===0} onPress={()=>onChange(page-1)}/><Text style={s.note}>{pages?`${page+1} / ${pages}ページ`:'0件'}</Text><Button label="次へ" disabled={page+1>=pages} onPress={()=>onChange(page+1)}/></View>;}
 
-export function TurnoverScreen({load,offline,openDetails}:TurnoverScreenProps) {
+export function TurnoverScreen({load,offline,openDetails,header}:TurnoverScreenProps) {
   const [state,setState]=useState<{owner:typeof load;data:TurnoverReport|null;busy:boolean;error:string}>({owner:load,data:null,busy:!offline,error:''});
   const [detailError,setDetailError]=useState(false);
   const [attempt,setAttempt]=useState(0);
@@ -36,6 +36,7 @@ export function TurnoverScreen({load,offline,openDetails}:TurnoverScreenProps) {
   // The parent keys this screen by account. Also hide data synchronously if its read port changes.
   const data=state.owner===load?state.data:null;
   return <ScrollView style={s.screen} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+    {header}
     <View style={s.topLine}><Text accessibilityRole="header" style={s.title}>販売実績</Text>{data&&<ReportDate report={data}/>}</View>
     {detailError&&<Text accessibilityRole="alert" style={s.warning}>詳細画面を開けませんでした。</Text>}
     {state.busy&&<View accessibilityLiveRegion="polite" style={s.loading}><ActivityIndicator color={colors.blue}/><Text style={s.note}>販売実績を読み込んでいます。</Text></View>}

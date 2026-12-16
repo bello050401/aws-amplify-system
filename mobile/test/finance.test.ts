@@ -24,3 +24,24 @@ test('imported bank and ledger values retain dated provenance and missing histor
  const waterfall=nodes(tree).find(n=>typeof n.type==='function'&&n.type.name==='WaterfallChart')!;assert.match(text((waterfall.type as any)(waterfall.props)),/当期純利益/);assert.match(text((waterfall.type as any)(waterfall.props)),/¥1/);ui.dispose();
 });
 
+
+
+test('compact management back returns to chooser and revoked finance cannot remain visible',()=>{
+ const ui=harness(),child=React.createElement('Text',{},'existing sales');
+ const loadFinance=async()=>({version:null,record:null});
+ const props={offline:false,loadFinance,children:child};
+ const press=(tree:any,label:string)=>{const action=nodes(tree).find(n=>n.type==='Pressable'&&(n.props.accessibilityLabel===label||text(n)===label));assert.ok(action,label+' is reachable');action.props.onPress();};
+ let tree=ui.render('ManagementScreen',props);
+ press(tree,'売上');tree=ui.render('ManagementScreen',props);
+ assert.match(text(tree),/existing sales/);assert.doesNotMatch(text(tree),/マネーフォワード/);
+ press(tree,'経営分析に戻る');tree=ui.render('ManagementScreen',props);
+ assert.doesNotMatch(text(tree),/existing sales/);press(tree,'マネーフォワード');
+ tree=ui.render('ManagementScreen',props);assert.ok(nodes(tree).some(n=>typeof n.type==='function'&&n.type.name==='FinanceScreen'));
+ tree=ui.render('ManagementScreen',{...props,offline:true});
+ assert.ok(!nodes(tree).some(n=>typeof n.type==='function'&&n.type.name==='FinanceScreen'));
+ tree=ui.render('ManagementScreen',props);press(tree,'マネーフォワード');ui.render('ManagementScreen',props);
+ tree=ui.render('ManagementScreen',{...props,loadFinance:undefined});
+ assert.ok(!nodes(tree).some(n=>typeof n.type==='function'&&n.type.name==='FinanceScreen'));
+ tree=ui.render('ManagementScreen',{...props,loadFinance:undefined});assert.doesNotMatch(text(tree),/マネーフォワード/);press(tree,'売上');
+ assert.match(text(ui.render('ManagementScreen',{...props,loadFinance:undefined})),/existing sales/);ui.dispose();
+});
