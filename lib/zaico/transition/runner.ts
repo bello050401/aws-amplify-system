@@ -1,4 +1,5 @@
 import {unpaidSaleMatch} from './unpaidSaleMatch';
+import {findCreateIdentityCollision} from './createIdentityGuard';
 import {randomUUID} from 'node:crypto';
 import {applyFields,localFields,normalizeSharedFields,outgoingPatch,remoteFields,type Masters,type Row} from './mapping';
 import {changedFields,equal,reconcileFields,type SharedFields} from './protocol';
@@ -223,7 +224,7 @@ export async function runTransition(p:TransitionPort){
   // list rather than skipping records when updated_at/page contents move.
   if(!control.work){
     const initial=control.phase==='BASELINING';
-    const full=initial||control.phase==='FINALIZING'||!control.lastFullReconciliationAt||
+    const full=initial||control.phase==='FINALIZING'||!!control.fullReconciliationRequestedAt||!control.lastFullReconciliationAt||
       p.now()-Date.parse(control.lastFullReconciliationAt)>=86_400_000;
     const end=new Date(p.now()-(control.stopRequestedAt?0:5_000)).toISOString();
     const start=!full&&control.lastSuccessfulPullAt?new Date(Date.parse(control.lastSuccessfulPullAt)-60_000).toISOString():undefined;
@@ -240,7 +241,8 @@ export async function runTransition(p:TransitionPort){
     if(remote.length!==expectedCount)throw Error('ZAICO一覧の件数が一致しません。基準日時は進めません。');
     const backup=initial&&!control.backupKey?await p.archive('initial-full-bello',{rows,masters:{categories:masters.categories,locations:masters.locations,statuses:masters.statuses}}):control.backupKey;
     const key=await p.archive('remote-window',{remote,end,start,full,initial});
-    control=await p.saveControl({...control,backupKey:backup,work:{key,index:0,end,full,initial},lastError:null});
+    control=await p.saveControl({...control,backupKey:backup,work:{key,index:0,end,full,initial,
+      ...(full&&control.fullReconciliationRequestedAt?{fullRequestAt:control.fullReconciliationRequestedAt}:{})},lastError:null});
   }
   const window=await p.readArchive(control.work.key);
   if(!Array.isArray(window.remote)||window.end!==control.work.end||typeof window.initial!=='boolean')
@@ -287,7 +289,7 @@ export async function runTransition(p:TransitionPort){
   }
   // An ambiguous sale split must fence new outbound creates, but must not
   // freeze unrelated linked products or the inbound polling watermark.
-  const ambiguousSale=()=>[...stateById.values()].some(s=>s.status==='ERROR'&&String(s.error).includes('同じオークションの入金待ち売却在庫'));
+  const ambiguousSale=()=>[...stateById.values()].some(s=>s.sourceId&&s.status==='ERROR'&&String(s.error).includes('同じオークションの入金待ち売却在庫'));
   if(window.initial){
     const failures=[...stateById.values()].filter(s=>s.status==='ERROR');
     if(failures.length){
@@ -330,6 +332,13 @@ export async function runTransition(p:TransitionPort){
       if(!state?.sourceId){
         if(!local)continue;
         if(ambiguousSale()){pending++;await checkpoint();continue;}
+        // An explicit local sale hold is scoped to that page. Other uniquely
+        // unmatched purchases can proceed once orphan remote guards resolve.
+        if(state?.status==='ERROR'&&String(state.error).includes('同じオークションの入金待ち売却在庫')){pending++;await checkpoint();continue;}
+        const collision=findCreateIdentityCollision(id,desired,[...stateById.values()]
+          .filter(s=>s.sourceId&&s.status!=='DELETED'&&s.remoteBase)
+          .map(s=>({inventoryId:s.inventoryId,sourceId:s.sourceId,fields:s.remoteBase})));
+        if(collision)throw Error(`連携済みの商品 ${collision.inventoryId} と出品IDが重なっています。新規作成せず、売却記録の対応を確認してください。`);
         if(local.sourceInventoryId)throw Error('初回同期で未確認の商品です。ZAICOから再取得してください。');
         // Mark BEFORE non-idempotent create. A timeout must never produce a second inventory.
         state=await save({...state,id:ITEM_PREFIX+id,inventoryId:id,status:'CREATE_UNCONFIRMED',desired,localBase:desired,remoteBase:desired,localVersion:local.updatedAt});
@@ -460,9 +469,12 @@ export async function runTransition(p:TransitionPort){
   }
   const errors=[...stateById.values()].filter(s=>!['OK','DELETED'].includes(s.status));
   const conflicts=[...stateById.values()].filter(s=>s.conflict&&!s.conflictAcknowledgedAt);
+  const completedFullRequest=!!control.fullReconciliationRequestedAt&&window.full&&control.work.fullRequestAt===control.fullReconciliationRequestedAt;
+  const fullRequest=completedFullRequest?null:control.fullReconciliationRequestedAt;
   control=await p.saveControl({...control,...statusSummary(),work:null,lastSuccessfulPullAt:window.end,
     ...(window.full?{lastFullReconciliationAt:new Date(p.now()).toISOString()}:{}),
-    nextRunAt:p.now()+control.pollMinutes*60_000,
+    ...(completedFullRequest?{fullReconciliationRequestedAt:null}:{}),
+    nextRunAt:fullRequest?0:p.now()+control.pollMinutes*60_000,
     summary:{items:stateById.size,pending,errors:errors.length,conflicts:conflicts.length},
     lastError:ambiguousSale()?'入金待ち売却在庫とZAICOの対応を確認してください。新規送信を保留し、連携済み商品の同期を継続しています。':errors.length?`${errors.length} 件の未反映・要確認があります。`:null});
   // Finalization is deliberately two-stage. The administrator approves a

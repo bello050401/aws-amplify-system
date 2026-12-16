@@ -10,7 +10,7 @@ The authenticated transition persistence adapter can preserve exact ZAICO titles
 
 ## Verification
 
-- 50 transition runner scenarios passed with ordinary checkpoints and again with compressed checkpoints.
+- 54 transition runner scenarios passed with ordinary checkpoints and again with compressed checkpoints.
 - 26 transition protocol checks plus exact-value assertions passed.
 - Shared barcode/persistence checks passed, including exact source title, unknown quantity, sale field preservation, invalid quantity rejection, interactive unknown quantity rejection, and stale version rejection.
 - 10 existing stock title/mobile utility cases and 17 record encoding/store checks passed.
@@ -19,8 +19,12 @@ The authenticated transition persistence adapter can preserve exact ZAICO titles
 - Full project typecheck is blocked by existing unavailable packages, missing amplify_outputs, and mobile configuration; this is not reported as passing.
 - Existing verify-zaico-concurrent-write lost-acknowledgement assertion fails identically against the unmodified HEAD persistence implementation; baseline evidence is kept with local artifacts.
 
-Implementation worker: gpt-6.1-sol / high, selected for bidirectional synchronization/data-integrity debugging. Independent review: separate gpt-6.1-sol / medium worker accepted after a P2 stale rejection-journal finding was corrected and independently retested (all 50 runner scenarios and all 6 sale-identity tests). Host commands ran deterministic checks. This was a recorded delegated execution, not a claimed successful Orchestrator eco run.
+Implementation worker: gpt-6.1-sol / high, selected for bidirectional synchronization/data-integrity debugging. Independent review: separate gpt-6.1-sol / medium worker accepted after a P2 stale rejection-journal finding was corrected and independently retested (all 54 runner scenarios, 6 sale-identity tests, and 6 create-identity tests). Host commands ran deterministic checks. This was a recorded delegated execution, not a claimed successful Orchestrator eco run.
 
 Deployment authorization was relayed by the parent after source verification. Production release and operational verification are recorded in the task checkpoint and local release artifacts.
 
 
+
+Follow-up live coverage: outbound CREATE now checks existing confirmed remote identities. Exact marketplace IDs, or a Yahoo numeric/prefixed pair corroborated by title or barcode, hold only the colliding local page. An explicit local sale guard no longer blocks unrelated purchases. The guard never links, merges, deletes, or changes sale metadata. FULL_POLL records an explicit full refresh request and preserves any frozen in-flight window until completion.
+
+Production release 1: Amplify job819 succeeded for 3a352f3e. Live Lambda hash bJC31BJ21zUAvgTIDcNe4GIpq1SKohKZQHQPrGd9TRc= was downloaded and source signatures verified. Its scheduled full run advanced lastSuccessfulPullAt from 2026-12-06T11:28:18.445Z to 2026-12-16T08:57:20.523Z and completed full reconciliation at 08:59:30.423Z. The parent owns explicit sale identity/business-record repairs. Follow-up source release verification is retained in the task checkpoint and local artifacts.

@@ -25,7 +25,7 @@ export async function getZaicoTransitionStatus(){
     rawCount:control.rawCount??0,
   };
 }
-export async function changeZaicoTransition(input:{operation:'START'|'POLL'|'INTERVAL'|'FINAL_CHECK'|'STOP'|'ACKNOWLEDGE';minutes?:number;inventoryId?:string;confirmed?:boolean}){
+export async function changeZaicoTransition(input:{operation:'START'|'POLL'|'FULL_POLL'|'INTERVAL'|'FINAL_CHECK'|'STOP'|'ACKNOWLEDGE';minutes?:number;inventoryId?:string;confirmed?:boolean}){
   const store=await admin(),owner=randomUUID();
   if(!await store.acquire(owner))return {ok:false,message:'同期処理中です。処理が終わってからもう一度操作してください。'};
   try{
@@ -44,6 +44,12 @@ export async function changeZaicoTransition(input:{operation:'START'|'POLL'|'INT
       if(!Number.isInteger(input.minutes)||input.minutes!<1||input.minutes!>1440)throw Error('取得間隔は1〜1440分で指定してください。');
       control={...control,pollMinutes:input.minutes};
     }else if(input.operation==='POLL')control={...control,nextRunAt:0};
+    else if(input.operation==='FULL_POLL'){
+      if(control.phase!=='ACTIVE')throw Error('初回同期が完了してから全件照合を実行してください。');
+      // Preserve any frozen in-flight window; the runner consumes the request
+      // only after the requested full window itself completes.
+      control={...control,fullReconciliationRequestedAt:new Date().toISOString(),nextRunAt:0};
+    }
     else if(input.operation==='FINAL_CHECK'){
       if(control.phase!=='ACTIVE')throw Error('初回同期が完了してから操作してください。');
       control={...control,phase:'FINALIZING',work:null,nextRunAt:0,finalCheck:null};

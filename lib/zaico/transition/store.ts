@@ -12,6 +12,7 @@ export interface Control extends Row{
   lastFullReconciliationAt?:string; nextRunAt?:number;
   /** Missing/historical local inventory alone never authorizes a remote delete. */
   allowRemoteDeletes?:boolean;
+  fullReconciliationRequestedAt?:string|null;
 }
 export interface TransitionReadMetrics {count:number;pages:number;readUnits:number;durationMs:number;compressedItems:number}
 export function transitionStore(db:DynamoDBDocumentClient,table:string,options:{compactItemPayloads?:boolean;onListRead?:(metrics:TransitionReadMetrics)=>void}={}){

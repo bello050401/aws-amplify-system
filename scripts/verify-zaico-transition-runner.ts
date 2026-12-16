@@ -67,6 +67,37 @@ export function harness(){
 let checks=0;
 async function test(name:string,fn:()=>Promise<void>){await fn();checks++;console.log('PASS '+name);}
 async function main(){
+  await test('Explicit full reconciliation re-reads old sources without resetting the baseline',async()=>{
+    const h=harness();h.seed();await h.run();
+    h.control={...h.control,fullReconciliationRequestedAt:'2026-10-21T10:00:01Z',nextRunAt:0};
+    const list=h.port.api.list;let start:string|undefined='sentinel';
+    h.port.api.list=async input=>{start=input.start;return list(input);};
+    await h.run();assert.equal(start,undefined);assert.equal(h.control.fullReconciliationRequestedAt,null);
+    assert.equal(h.control.phase,'ACTIVE');assert.equal(h.control.work,null);
+  });
+  await test('A full request preserves and follows a frozen delta window',async()=>{
+    const h=harness();h.seed();await h.run();const end='2026-10-21T10:00:01Z';
+    h.archives.set('older-delta',{remote:[],end,full:false,initial:false});
+    h.control={...h.control,work:{key:'older-delta',index:0,end,full:false,initial:false},fullReconciliationRequestedAt:'2026-10-21T10:00:02Z'};
+    await h.run();assert.ok(h.control.fullReconciliationRequestedAt);assert.equal(h.control.nextRunAt,0);
+    await h.run();assert.equal(h.control.fullReconciliationRequestedAt,null);
+  });
+  await test('Existing numeric-ID duplicate holds outbound create while unique purchases proceed',async()=>{
+    const h=harness();h.seed();h.remotes.set('1',{...remote(1),'title':'SANCAL 椅子',optional_attributes:{'⚫︎商品ID':'1249190539'}});await h.run();
+    const duplicate={id:'duplicate',name:'【ヤフオク】SANCAL 椅子',market:'ヤフオク',externalProductId:'f1249190539',quantity:1,saleQuantity:1,salePrice:32800,categoryIds:[],customFields:JSON.stringify({__belloSale:{sourceInventoryId:'parent'}}),updatedAt:'2026-10-20T00:00:00Z'};
+    h.rows.set('duplicate',clone(duplicate));h.rows.set('unique',{id:'unique',name:'unique purchase',quantity:1,categoryIds:[],updatedAt:'2026-10-20T00:00:00Z'});
+    h.calls.length=0;await h.tick();assert.equal(h.calls.filter(c=>c.method==='POST').length,1);
+    assert.deepEqual(h.rows.get('duplicate'),duplicate);assert.match(h.states.get('duplicate')!.error,/新規作成せず/);
+    assert.equal(h.rows.get('unique')!.sourceInventoryId,'999');assert.equal(h.remotes.get('1')!.title,'SANCAL 椅子');
+  });
+  await test('An explicit local sale guard is scoped to its own page',async()=>{
+    const h=harness();h.seed();await h.run();
+    h.rows.set('guarded',{id:'guarded',name:'guarded sale',quantity:1,categoryIds:[],updatedAt:'2026-10-20T00:00:00Z'});
+    h.states.set('guarded',{id:'transition#item#guarded',inventoryId:'guarded',status:'ERROR',error:'同じオークションの入金待ち売却在庫の確認待ち',version:'guard'});
+    h.rows.set('unique',{id:'unique',name:'unique purchase',quantity:1,categoryIds:[],updatedAt:'2026-10-20T00:00:00Z'});
+    h.calls.length=0;await h.tick();assert.equal(h.calls.filter(c=>c.method==='POST').length,1);
+    assert.equal(h.rows.get('guarded')!.sourceInventoryId,undefined);assert.equal(h.rows.get('unique')!.sourceInventoryId,'999');
+  });
   await test('Missing and historical local pages never authorize a remote deletion by default',async()=>{
     for(const historical of [false,true]){
       const h=harness();h.seed();await h.run();
