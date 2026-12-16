@@ -32,7 +32,7 @@ test('actual list enrichment keeps auth, deduplicates reads, and exposes no full
  });
  const items=await enrich([candidate,{...candidate}]);assert.equal(reads,1);
  assert.match(items[0].yahooInventoryWarning??'',/二重処理/);assert.equal(items[0].completedSale?.quantity,1);
- assert.equal(items[0].completedSale?.total,10000);assert.equal(items[0].yahooPaymentState,'WAITING');
+ assert.equal(items[0].completedSale?.total,10000);assert.equal(items[0].completedSale?.commission,null);assert.equal(items[0].yahooPaymentState,'WAITING');
  assert.doesNotMatch(JSON.stringify(items),/never-client|__belloYahooPayment/);
 });
 test('fresh healthy inventory clears derived warning without changing payment state',async()=>{
@@ -42,4 +42,11 @@ test('fresh healthy inventory clears derived warning without changing payment st
 test('failed inventory read remains a failed read instead of a healthy or zero-stock summary',async()=>{
  const enrich=await harness(async()=>({errors:[{message:'unavailable'}]}));
  await assert.rejects(enrich([candidate]),/SALE_SUMMARY_UNAVAILABLE/);
+});
+
+test('paid actual fee survives stale WAITING marker and reservation receipt',async()=>{
+ for(const quantityDeferred of [false,true]){
+ const enrich=await harness(async()=>({data:{id:'source',name:'入金済み',quantity:1,salePrice:112000,saleCommission:11199,saleEndDate:'2026-12-06',customFields:JSON.stringify({__belloYahooPayment:marker})}}));
+ const [item]=await enrich([{...candidate,result:{...candidate.result!,quantityDeferred}}]);assert.equal(item.completedSale?.commission,11199);assert.equal(item.completedSale?.date,'2026-12-06');
+ }
 });

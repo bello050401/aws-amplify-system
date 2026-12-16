@@ -37,7 +37,7 @@ test('human completes notification before first worker poll: seed EC processing;
 });
 test('Yahoo excludes shipping fee and keeps quantity/date deferred until authenticated payment',()=>{
  const y=parsePurchaseMail({gmailId:'qa',from:'auction-master@mail.yahoo.co.jp',subject:'即決価格での落札：木製チェア(r1240092475)',receivedAt:now,authenticatedYahooSender:true,text:'商品：木製チェア\nオークションID：r1240092475\n落札価格：10000 円\n落札数量：1\n送料：1000 円'})[0];
- const d=automaticSaleDecision(y,[id],item,DEFAULT_FEES,cutoff);assert.equal(d.kind,'SELL');if(d.kind==='SELL'){assert.equal(d.request.saleCommission,999);assert.equal(d.request.awaitingYahooPayment,true);assert.equal(d.request.saleEndDate,'');}
+ const d=automaticSaleDecision(y,[id],item,DEFAULT_FEES,cutoff);assert.equal(d.kind,'SELL');if(d.kind==='SELL'){assert.equal(d.request.saleCommission,null);assert.equal(d.request.awaitingYahooPayment,true);assert.equal(d.request.saleEndDate,'');}
  const missing=parsePurchaseMail({gmailId:'qa2',from:'auction-master@mail.yahoo.co.jp',subject:'即決価格での落札：木製チェア(r1240092475)',receivedAt:now,authenticatedYahooSender:true,text:'商品：木製チェア\nオークションID：r1240092475\n落札価格：10000 円\n残り数量：0\n送料：0 円'})[0];
  assert.equal((automaticSaleDecision(missing,[id],item,DEFAULT_FEES,cutoff) as any).reason,'QUANTITY_UNKNOWN');
 });
@@ -99,7 +99,7 @@ test('Yahoo reservation promptly executes other-channel actions while retaining 
  await runAutomaticSale(f.job,f.p);assert.equal(f.counts().saleWrites,0);assert.equal(f.counts().stopWrites,1);assert.equal(f.job.reason,'WAITING_PAYMENT');assert.equal(f.job.state,'SALE_AUTO_ACTIVE');
 });
 test('unknown Yahoo shipping remains null and never becomes fake zero or part of the commission',()=>{
- const d=decide({channel:'YAHOO',source:'GMAIL',senderAuthenticated:true,verifiedSaleFacts:true,yahooStatus:'WON',yahooAuthenticatedWonAt:now,quantity:1,shipping:null,identifierType:'AUCTION',orderId:'r1240092475',externalListingId:'r1240092475'});assert.equal(d.kind,'SELL');if(d.kind==='SELL'){assert.equal(d.request.saleShippingReceived,null);assert.equal(d.request.saleCommission,999);}
+ const d=decide({channel:'YAHOO',source:'GMAIL',senderAuthenticated:true,verifiedSaleFacts:true,yahooStatus:'WON',yahooAuthenticatedWonAt:now,quantity:1,shipping:null,identifierType:'AUCTION',orderId:'r1240092475',externalListingId:'r1240092475'});assert.equal(d.kind,'SELL');if(d.kind==='SELL'){assert.equal(d.request.saleShippingReceived,null);assert.equal(d.request.saleCommission,null);}
 });
 test('30-second EC interval waits without retrying sale',async()=>{const f=flow();f.p.execute=async p=>({...p,nextAt:Date.parse(now)+45000});await runAutomaticSale(f.job,f.p);assert.equal(f.job.state,'SALE_AUTO_ACTIVE');assert.equal(f.job.nextAt,Date.parse(now)+45000);await runAutomaticSale(f.job,f.p);assert.equal(f.counts().saleWrites,1);});
 test('privacy removes contact spans, preserves name, question, product URL and sizes',()=>{
@@ -124,4 +124,9 @@ test('already split unpaid Yahoo waits without relisting and without replaying s
 test('another location keeps sold-channel stock continuation authorized when source location is exhausted',async()=>{
  const f=flow();f.setCandidate({...c,state:'DONE',result:{sourceId:id,soldId:id,remainingQuantity:0,soldQuantity:2,updatedAt:now}});f.plan.soldChannel='MERCARI_SHOPS';f.plan.remaining=0;f.plan.availableQuantity=3;f.plan.rows=[{channel:'MERCARI_SHOPS',operation:'STOCK',state:'READY'}];
  await runAutomaticSale(f.job,f.p);assert.equal(f.counts().saleWrites,0);assert.equal(f.counts().stopWrites,1);
+});
+
+test('paid Yahoo automation keeps unknown fee blank instead of a percentage estimate',()=>{
+ const d=decide({channel:'YAHOO',source:'GMAIL',senderAuthenticated:true,verifiedSaleFacts:true,yahooStatus:'AWAITING_SHIPMENT',yahooAuthenticatedWonAt:now,yahooPaymentNotice:{gmailId:'paid',receivedAt:now},quantity:1,shipping:0,identifierType:'AUCTION',orderId:'r1240092475',externalListingId:'r1240092475'});
+ assert.equal(d.kind,'SELL');if(d.kind==='SELL'){assert.equal(d.request.saleCommission,null);assert.equal(d.request.awaitingYahooPayment,undefined);assert.equal(d.request.saleEndDate,'2026-11-08');}
 });

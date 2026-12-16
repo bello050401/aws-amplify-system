@@ -205,3 +205,67 @@ test('unpaid partial pays child only once, preserving remaining three and paymen
  assert.deepEqual(f.get(r.sourceId),remaining);assert.equal(f.get(r.sourceId).quantity,3);assert.equal(f.get(r.soldId).quantity,1);assert.equal(f.get(r.soldId).saleEndDate,'2026-12-06');assert.deepEqual(f.get(r.soldId).categoryIds,['other','sold']);assert.equal(f.rows().has('Candidates/'+queue.id),false);
  assert.equal(f.rows().get('Candidates/'+candidateId).saleDate,'2026-12-06');assert.equal(await reconciler.settle(queue),'skipped');assert.equal(f.state.transactions,2);
 });
+
+test('new full unpaid Yahoo reservation clears inherited fees and audits them while preserving stock and other metadata',async()=>{
+ const candidateId='a'.repeat(64),auctionId='g1247424811';
+ const f=fixture(2,false,{categories:async()=>[{id:'active',name:'販売中'},{id:'sold',name:'売り切れ'},{id:'other',name:'業者間'},{id:'unpaid',name:'入金待ち'}],yahooPayment:{candidateId,auctionId,waiting:true}});
+ f.rows().set('Category/unpaid',{id:'unpaid'});
+ const oldSale={unitCommission:999,commissionTotal:1998,shippingReceived:3260,unitPrice:10000,privateExtension:'preserve'};
+ const original={...f.source,saleCommission:1998,customFields:JSON.stringify({...JSON.parse(f.source.customFields),__belloSale:oldSale})};
+ f.rows().set('Inventory/'+f.source.id,structuredClone(original));
+ const pricing:SalePricing={mode:'UNIT',units:2,itemsPerUnit:1,unitPrice:10000,unitCommission:999};
+ const request={...f.request,...saleAmounts(pricing),pricing,market:'ヤフオク',externalProductId:auctionId,sourceCandidateId:candidateId};
+ const result=await f.run(request,'actor'),saved=f.get(result.soldId),custom=JSON.parse(saved.customFields);
+ assert.equal(result.quantityDeferred,true);assert.equal(saved.saleCommission,null);
+ assert.deepEqual(custom.__belloSale,{...oldSale,unitCommission:null,commissionTotal:null});
+ assert.equal(custom.__belloYahooPayment.request.saleCommission,null);assert.equal(custom.__belloYahooPayment.request.pricing.unitCommission,null);
+ for(const key of ['quantity','name','salePrice','images','note','market','externalProductId'] as const)assert.deepEqual(saved[key],original[key]);
+ assert.equal(custom.seatDimensions,'40cm');assert(custom.__belloEditedFields.includes('saleCommission'));
+ const history=f.rows().get('InventoryHistory/YAHOO_RESERVATION:'+request.mutationId);
+ assert.equal(JSON.parse(history.oldValue).saleCommission,1998);assert.deepEqual(JSON.parse(history.oldValue).sale,oldSale);
+ assert.equal(JSON.parse(history.newValue).saleCommission,null);
+ assert.deepEqual(await f.run(request,'actor'),result);assert.equal(f.state.transactions,1);
+});
+
+test('paid Yahoo registration preserves explicitly entered actual fee',async()=>{
+ const candidateId='a'.repeat(64),auctionId='g1247424811';
+ const f=fixture(1,false,{yahooPayment:{candidateId,auctionId,waiting:false,paidAt:'2026-12-06T01:00:00.000Z'}});
+ const pricing:SalePricing={mode:'UNIT',units:1,itemsPerUnit:1,unitPrice:112000,unitCommission:11199};
+ const result=await f.run({...f.request,...saleAmounts(pricing),pricing,market:'ヤフオク',externalProductId:auctionId,sourceCandidateId:candidateId},'actor');
+ const saved=f.get(result.soldId),custom=JSON.parse(saved.customFields);
+ assert.equal(saved.saleCommission,11199);assert.equal(custom.__belloSale.unitCommission,11199);assert.equal(custom.__belloSale.commissionTotal,11199);assert.equal(saved.saleEndDate,'2026-12-06');
+});
+
+test('payment replay of an archived deferred request cannot restore its estimated fee',async()=>{
+ const candidateId='a'.repeat(64),auctionId='g1247424811';
+ const categories=async()=>[{id:'active',name:'販売中'},{id:'sold',name:'売り切れ'},{id:'other',name:'業者間'},{id:'unpaid',name:'入金待ち'}];
+ const f=fixture(1,false,{categories,yahooPayment:{candidateId,auctionId,waiting:true}});f.rows().set('Category/unpaid',{id:'unpaid'});
+ const pricing:SalePricing={mode:'UNIT',units:1,itemsPerUnit:1,unitPrice:10000,unitCommission:null};
+ const result=await f.run({...f.request,...saleAmounts(pricing),pricing,market:'ヤフオク',externalProductId:auctionId,sourceCandidateId:candidateId},'actor');
+ const pending=f.get(result.sourceId),custom=JSON.parse(pending.customFields);
+ custom.__belloYahooPayment.request.saleCommission=999;custom.__belloYahooPayment.request.pricing.unitCommission=999;
+ pending.customFields=JSON.stringify(custom);
+ const candidate={id:candidateId,state:'DONE',source:'GMAIL',channel:'YAHOO',identifierType:'AUCTION',orderId:auctionId,updatedAt:result.updatedAt,yahooPaymentState:'WAITING',yahooPaymentNotice:{receivedAt:'2026-12-06T01:00:00.000Z'},result};
+ f.rows().set('Candidates/'+candidateId,candidate);
+ const queue={id:yahooPaymentKey(candidateId),state:YAHOO_PAYMENT_QUEUE_STATE,candidateId,auctionId,receivedAt:result.updatedAt,...result};f.rows().set('Candidates/'+queue.id,queue);
+ const reconcile=createYahooPaymentReconciler(f.db,'Candidates',x=>x,{categories,nextSku:async()=>'unused',copyPhotos:async()=>[],discardPhotos:async()=>{}});
+ assert.equal(await reconcile.settle(queue),'applied');
+ const paid=f.get(result.soldId),sale=JSON.parse(paid.customFields).__belloSale;
+ assert.equal(paid.saleCommission,null);assert.equal(sale.unitCommission,null);assert.equal(sale.commissionTotal,null);assert.equal(paid.saleEndDate,'2026-12-06');
+ assert.equal(await reconcile.settle(queue),'skipped');assert.equal(f.state.transactions,2);
+});
+
+test('full pending reservation clears prior fee fields while retaining stock and unrelated metadata',async()=>{
+ const candidateId='a'.repeat(64),auctionId='g1247424811';
+ const f=fixture(1,false,{categories:async()=>[{id:'active',name:'販売中'},{id:'sold',name:'売り切れ'},{id:'other',name:'業者間'},{id:'unpaid',name:'入金待ち'}],yahooPayment:{candidateId,auctionId,waiting:true}});f.rows().set('Category/unpaid',{id:'unpaid'});
+ const source=f.get(f.source.id);source.saleCommission=499;source.customFields=JSON.stringify({seatDimensions:'40cm',__belloSale:{unitCommission:499,commissionTotal:499,shippingReceived:700,note:'preserve'}});
+ const r=await f.run({...f.request,market:'ヤフオク',externalProductId:auctionId,sourceCandidateId:candidateId,saleCommission:499,pricing:{mode:'UNIT',units:1,itemsPerUnit:1,unitPrice:5000,unitCommission:499}},'actor');
+ const sold=f.get(r.soldId),custom=JSON.parse(sold.customFields);assert.equal(sold.saleCommission,null);assert.equal(custom.__belloSale.unitCommission,null);assert.equal(custom.__belloSale.commissionTotal,null);assert.equal(custom.__belloSale.shippingReceived,700);assert.equal(custom.__belloSale.note,'preserve');assert.equal(custom.seatDimensions,'40cm');assert.equal(custom.__belloYahooPayment.request.saleCommission,null);assert.equal(custom.__belloYahooPayment.request.pricing.unitCommission,null);assert.equal(sold.quantity,1);assert.equal(sold.name,source.name);assert.equal(sold.salePrice,source.salePrice);
+ const history=[...f.rows().values()].find((x:any)=>x.fieldName==='ヤフオク入金待ち登録');assert.equal(JSON.parse(history.oldValue).saleCommission,499);assert.equal(JSON.parse(history.newValue).saleCommission,null);
+});
+test('paid and manual Yahoo sales retain confirmed actual non-percentage fee',async()=>{
+ for(const paid of [false,true]){
+ const f=fixture(1,false,paid?{yahooPayment:{candidateId:'a'.repeat(64),auctionId:'g1247424811',waiting:false,paidAt:'2026-12-06T01:00:00.000Z'}}:{});
+ const r=await f.run({...f.request,market:'ヤフオク',salePrice:112000,saleCommission:11199,externalProductId:'g1247424811',...(paid?{sourceCandidateId:'a'.repeat(64)}:{})},'actor');assert.equal(f.get(r.soldId).saleCommission,11199);
+ }
+});

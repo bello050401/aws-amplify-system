@@ -45,13 +45,14 @@ export function automaticSaleDecision(c:SaleCandidate,ids:string[],item:Record<s
  if(c.unitPrice===null||!Number.isSafeInteger(c.unitPrice)||c.unitPrice<0||c.shipping===null&&c.channel!=='YAHOO'||c.shipping!==null&&(!Number.isSafeInteger(c.shipping)||c.shipping<0))return review('ORDER_REVIEW');
  const price=c.unitPrice*c.quantity;if(!Number.isSafeInteger(price))return review('ORDER_REVIEW');
  if(c.channel==='MERCARI'&&c.orderTotal!==null&&(!Number.isSafeInteger(c.orderTotal)||c.orderTotal!==price+c.shipping!))return review('ORDER_REVIEW');
- let shipping=c.shipping,fee:number;
+ let shipping=c.shipping,fee:number|null;
  if(c.orderLineCount>1){
   if(c.shipping===null)return review('ORDER_REVIEW');
   const a=c.feeAllocation;if(!a||a.amounts[a.index]!==price)return review('ORDER_REVIEW');
   shipping=allocateFee(c.shipping,a.amounts)[a.index];
  }
- if(c.channel==='BASE'&&c.confirmedLineFee!==undefined)fee=c.confirmedLineFee;
+ if(c.channel==='YAHOO')fee=null;
+ else if(c.channel==='BASE'&&c.confirmedLineFee!==undefined)fee=c.confirmedLineFee;
  else if(c.channel==='BASE'&&c.orderLineCount>1){const a=c.feeAllocation!;fee=allocateFee(calculateFee('BASE',a.amounts.reduce((n,v)=>n+v,0)+c.shipping!,c.payment,fees,c.orderRoute==='PAY_ID_APP'),a.amounts)[a.index];}
  else fee=calculateFee(c.channel,price+(c.channel==='BASE'?shipping!:0),c.payment,fees,c.orderRoute==='PAY_ID_APP');
  const yahoo=yahooPaymentPlan(c);

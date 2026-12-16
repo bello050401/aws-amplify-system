@@ -32,7 +32,7 @@ export function createYahooPaymentReconciler(db:DynamoDBDocumentClient,candidate
    await createSoldOutService({db,table,...stockPorts,yahooPayment:payment,settlingYahooPayment:true,saleCommit:(result,now)=>[
     {Update:{TableName:candidateTable,Key:{id:candidate.id},UpdateExpression:'SET yahooPaymentState=:applied,yahooPaymentAppliedAt=:now,updatedAt=:now,#r=:result,saleDate=:date,yahooReservationVersion=:reservationVersion REMOVE yahooPaymentError',ConditionExpression:'#s=:done AND updatedAt=:version AND yahooPaymentState=:waiting',ExpressionAttributeNames:{'#s':'state','#r':'result'},ExpressionAttributeValues:{':applied':'APPLIED',':now':now,':done':'DONE',':version':candidate.updatedAt,':waiting':'WAITING',':result':result,':date':paymentDate(payment.paidAt!),':reservationVersion':receipt.updatedAt}}},
     {Delete:{TableName:candidateTable,Key:{id:queue.id},ConditionExpression:'candidateId=:candidate AND sourceId=:source AND quantityDeferred=:deferred',ExpressionAttributeValues:{':candidate':candidate.id,':source':source.id,':deferred':true}}}
-   ]})({...saved,expectedUpdatedAt:source.updatedAt},'ヤフオク入金確認');
+   ]})({...saved,saleCommission:null,...(saved.pricing?{pricing:{...saved.pricing,unitCommission:null}}:{}),expectedUpdatedAt:source.updatedAt},'ヤフオク入金確認');
    return 'applied';
   }
   const item=await persistence.getInventoryRaw(queue.soldId);

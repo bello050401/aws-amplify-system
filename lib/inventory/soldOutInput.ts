@@ -41,7 +41,7 @@ export function validateSoldOut(request: SoldOutRequest, available?: number, cur
   if (request.saleCommission!=null&&(!Number.isSafeInteger(request.saleCommission)||request.saleCommission<0))invalid('販売手数料は0以上の整数で入力してください。');
   if (request.saleShippingReceived!=null&&(!Number.isSafeInteger(request.saleShippingReceived)||request.saleShippingReceived<0))invalid('受取送料は0以上の整数で入力してください。');
   if(request.sourceCandidateId!==undefined&&!/^[a-f0-9]{64}$/.test(request.sourceCandidateId))invalid('購入通知を開き直してください。');
-  if(request.sourceCandidateId&&(request.salePrice==null||request.saleCommission==null))invalid('販売価格と販売手数料を確認して入力してください。');
+  if(request.sourceCandidateId&&(request.salePrice==null||request.saleCommission==null&&request.market!=='ヤフオク'))invalid('販売価格と販売手数料を確認して入力してください。');
   if(request.pricing){
     let a;try{a=saleAmounts(request.pricing);}catch(e){invalid((e as Error).message);}
     if(a!.quantity!==request.quantity||a!.salePrice!==request.salePrice||a!.saleCommission!==(request.saleCommission??null))invalid('売却数量・単価・手数料の合計が一致しません。');
