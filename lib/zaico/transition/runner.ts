@@ -200,8 +200,10 @@ export async function runTransition(p:TransitionPort){
     if(hasChange||conflicts.length)await p.archive(initial?'initial-before':'before-sync',{local,remote,conflicts});
     const matchesRemote=equal({...before,...changes},proposed.fields);
     const dates=sourceDatePatch(local,remote,matchesRemote);
+    const datedSource=[remote.update_date,remote.updated_at].some(value=>typeof value==='string'&&Number.isFinite(Date.parse(value)));
+    const listUpdatedAt=dates.listUpdatedAt??(datedSource?local.listUpdatedAt:undefined);
     let saved=hasChange?await p.saveInventory({...(!local.updatedAt?local:{}),...update,
-      listUpdatedAt:dates.listUpdatedAt??local.listUpdatedAt??local.updatedAt},local.updatedAt):local;
+      ...(listUpdatedAt?{listUpdatedAt}:{})},local.updatedAt):local;
     saved=await p.saveSourceDates(saved,remote,matchesRemote);
     if(hasChange)await p.history(saved,changedFields(before,localFields(saved)));
     byId.set(saved.id,saved);bySource.set(sourceId,saved);

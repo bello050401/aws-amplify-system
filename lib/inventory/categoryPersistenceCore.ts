@@ -74,6 +74,7 @@ async function persistInventoryWithCategories(input:Record<string,unknown>,expec
   // Newly assigned categories must still be active at commit time.
   const assigned=after.filter(id=>!before.includes(id));
   if(!_legacyOptions?.validatedCategories||assigned.some(id=>!_legacyOptions.validatedCategories!.includes(id)))await validateCategoryIds(assigned);
+  if(typeof input.barcode==='string')input={...input,barcode:input.barcode.trim()};
   const substantive=Object.fromEntries(Object.entries(input).filter(([key,value])=>value!==undefined&&!['id','updatedAt','listUpdatedAt','updatedBy'].includes(key)));
   // Missing-index repairs persist even when business fields are unchanged.
   // Ordinary unchanged saves still keep their position and history untouched.
@@ -81,9 +82,18 @@ async function persistInventoryWithCategories(input:Record<string,unknown>,expec
   if(current&&!missingIndexRepair&&Object.entries(substantive).every(([key,value])=>sameValue(value===null?undefined:value,current[key]))&&sameValue(before,after)&&!_legacyOptions?.extraWrites?.length)
     return {id,updatedAt:String(current.updatedAt),changed:false,revision:Number(current.revision??0)};
   const now=new Date(Math.max(Date.now(), Date.parse(String(current?.updatedAt??''))+1 || 0)).toISOString();
-  // Every creation path (including authenticated workers) joins the ordered GSI.
-  // Preserve explicit timestamps used by imports and existing caller policies.
-  const indexDefaults=current?{}:{listingPartition:input.listingPartition??'ACTIVE',listUpdatedAt:input.listUpdatedAt??now};
+  // Compare product values, excluding sync provenance and derived photo metadata.
+  // Null removes an attribute, while undefined leaves the current value intact.
+  const candidate:Record<string,unknown>={...current,...Object.fromEntries(Object.entries(input).filter(([,value])=>value!==undefined)),categoryIds:after};
+  for(const [key,value] of Object.entries(input))if(value===null)delete candidate[key];
+  const businessChanged=current&&(inventoryDiff({...current,categoryIds:before},candidate).length>0||
+    !sameValue(current.barcode??undefined,candidate.barcode));
+  // Centralize the default so custom amount edits and callers without an explicit
+  // stamp participate too. Imports may deliberately supply their source timestamp.
+  // Metadata-only writes must retain position even when an adapter supplies now.
+  const indexDefaults=current?{listUpdatedAt:businessChanged?input.listUpdatedAt??now:
+    missingIndexRepair?input.listUpdatedAt:undefined}:
+    {listingPartition:input.listingPartition??'ACTIVE',listUpdatedAt:input.listUpdatedAt??now};
   const values={...input,...indexDefaults,id,categoryId:after[0]??null,categoryIds:after,updatedAt:now,...(typeof input.barcode==='string'?{barcode:input.barcode.trim()}: {})};
   const changes=categoryLinkChanges(id,before,after,now);
   changes.push(...assigned.map(categoryId=>({ConditionCheck:{TableName:inventoryTable('Category'),Key:{id:categoryId},ConditionExpression:'attribute_exists(id) AND (attribute_not_exists(isActive) OR isActive=:active)',ExpressionAttributeValues:{':active':true}}})));
@@ -91,9 +101,12 @@ async function persistInventoryWithCategories(input:Record<string,unknown>,expec
     const entries=Object.entries(values).filter(([key,value])=>key!=='id' && value!==undefined);
     const names=Object.fromEntries(entries.map(([key],i)=>[`#f${i}`,key]));
     const attributes=Object.fromEntries(entries.flatMap(([,value],i)=>value===null?[]:[[`:v${i}`,value]]));
+    const stampGuard=values.listUpdatedAt!==undefined;
+    const stampCondition=stampGuard?(Object.hasOwn(current!,'listUpdatedAt')?' AND #observedListDate = :observedListDate':' AND attribute_not_exists(#observedListDate)'):'';
+    if(stampGuard){names['#observedListDate']='listUpdatedAt';if(Object.hasOwn(current!,'listUpdatedAt'))attributes[':observedListDate']=current!.listUpdatedAt;}
     const sets=entries.flatMap(([,value],i)=>value===null?[]:[`#f${i} = :v${i}`]),removes=entries.flatMap(([,value],i)=>value===null?[`#f${i}`]:[]);
     changes.unshift({Update:{TableName:inventoryTable('Inventory'),Key:{id},UpdateExpression:'SET '+sets.join(', ')+(removes.length?' REMOVE '+removes.join(', '):''),
-      ConditionExpression:'updatedAt = :version AND attribute_not_exists(outboundBatchId)',ExpressionAttributeNames:names,ExpressionAttributeValues:{...attributes,':version':expectedUpdatedAt}}});
+      ConditionExpression:'updatedAt = :version AND attribute_not_exists(outboundBatchId)'+stampCondition,ExpressionAttributeNames:names,ExpressionAttributeValues:{...attributes,':version':expectedUpdatedAt}}});
   } else changes.unshift({Put:{TableName:inventoryTable('Inventory'),Item:{...Object.fromEntries(Object.entries(values).filter(([,v])=>v!==null)),createdAt:now,__typename:'Inventory'},ConditionExpression:'attribute_not_exists(id)'}});
   if(_legacyOptions?.extraWrites)changes.push(..._legacyOptions.extraWrites);
   try { await sendInventoryTransaction(inventoryDdb,{TransactItems:changes},{source:_legacyOptions?.preserveZaicoSourceBarcode?'ZAICO同期':'在庫編集',..._legacyOptions?.history,before:current?new Map([[id,current]]):undefined}); }
