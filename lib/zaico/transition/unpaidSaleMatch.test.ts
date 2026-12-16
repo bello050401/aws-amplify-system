@@ -9,3 +9,9 @@ test('barcode, title or another auction never claims a source',()=>{assert.equal
 test('same barcode without auction evidence holds instead of creating a duplicate or guessing',()=>{assert.throws(()=>unpaidSaleMatch([{...row,barcode:'shared'}],{...fields,market:null,externalProductId:null,barcode:'shared'},'76233642'),/出品IDを照合/);});
 
 test('payment before first remote pull still holds a barcode-only duplicate',()=>{const paid={...row,barcode:'shared',saleEndDate:'2026-12-06',customFields:JSON.stringify({__belloSale:{sourceInventoryId:'parent'},__belloYahooPayment:{state:'APPLIED',auctionId:'g1247424811'}})};assert.throws(()=>unpaidSaleMatch([paid],{...fields,market:null,externalProductId:null,barcode:'shared'},'76233642'),/出品IDを照合/);});
+test('numeric-only auction candidates hold for review and never strip a prefix to claim a sale',()=>{
+ for(const market of ['ヤフオク',null])assert.throws(()=>unpaidSaleMatch([row],{...fields,market,externalProductId:'1247424811'},'new'),/完全な出品IDと取引記録/);
+ assert.equal(unpaidSaleMatch([{...row,customFields:'{}'}],{...fields,externalProductId:'1247424811'},'new'),undefined);
+ assert.equal(unpaidSaleMatch([{...row,externalProductId:'g9999999999'}],{...fields,externalProductId:'1247424811'},'new'),undefined);
+ assert.equal(unpaidSaleMatch([row],{...fields,externalProductId:'9999999999'},'new'),undefined);
+});

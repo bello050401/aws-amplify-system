@@ -67,6 +67,22 @@ export function harness(){
 let checks=0;
 async function test(name:string,fn:()=>Promise<void>){await fn();checks++;console.log('PASS '+name);}
 async function main(){
+  await test('Missing and historical local pages never authorize a remote deletion by default',async()=>{
+    for(const historical of [false,true]){
+      const h=harness();h.seed();await h.run();
+      if(historical)h.rows.get('one')!.listingPartition='MERGED';else h.rows.delete('one');
+      h.calls.length=0;await h.tick();assert.equal(h.calls.filter(c=>c.method==='DELETE').length,0);
+      assert.ok(h.remotes.has('1'));assert.equal(h.states.get('one')!.status,'CONFLICT');assert.match(h.states.get('one')!.error,/ZAICOは削除せず/);
+    }
+  });
+  await test('A numeric-only upstream auction candidate cannot create a duplicate sale',async()=>{
+    const h=harness();h.seed();await h.run();
+    h.rows.set('sale',{id:'sale',name:'SANCAL',market:'ヤフオク',externalProductId:'f1249190539',saleEndDate:'2026-12-16',quantity:1,categoryIds:[],updatedAt:'2026-10-20T00:00:00Z',customFields:JSON.stringify({__belloSale:{sourceInventoryId:'parent'},__belloYahooPayment:{state:'APPLIED',auctionId:'f1249190539'}})});
+    h.remotes.set('2',{...remote(2),'title':'SANCAL',optional_attributes:{'⚫︎商品ID':'1249190539'}});
+    h.calls.length=0;await h.tick();assert.equal(h.rows.size,2);assert.equal(h.rows.get('sale')!.sourceInventoryId,undefined);
+    assert.equal(h.states.get('remote-2')!.status,'ERROR');assert.match(h.states.get('remote-2')!.error,/完全な出品IDと取引記録/);
+    assert.equal(h.calls.filter(c=>c.method==='POST').length,0);
+  });
   await test('Divergent own baselines do not invent remote changes or erase local-only edits',async()=>{
     const h=harness();h.seed();await h.run();
     h.rows.get('one')!.note='local baseline';h.states.get('one')!.localBase.note='local baseline';
@@ -189,11 +205,12 @@ async function main(){
     assert.equal(h.rows.has('one'),false);assert.ok([...h.archives.keys()].some(k=>k.startsWith('before-delete')));assert.equal(h.states.get('one')!.status,'DELETED');
   });
   await test('Local deletion reaches upstream only if source unchanged',async()=>{
-    const h=harness();h.seed();await h.run();h.rows.delete('one');await h.tick();
+    const h=harness();h.seed();await h.run();h.control={...h.control,allowRemoteDeletes:true};h.rows.delete('one');await h.tick();
     assert.equal(h.calls.filter(c=>c.method==='DELETE').length,1);assert.equal(h.states.get('one')!.status,'DELETED');
   });
   await test('Database map key order cannot produce a false deletion conflict',async()=>{
     const h=harness();h.seed();await h.run();
+    h.control={...h.control,allowRemoteDeletes:true};
     const state=h.states.get('one')!;
     state.remoteBase=Object.fromEntries(Object.entries(state.remoteBase).reverse());
     state.remote=Object.fromEntries(Object.entries(state.remote).reverse());
@@ -218,6 +235,7 @@ async function main(){
   });
   await test('Lost deletion acknowledgement recovers from a confirmed 404 without repeating DELETE',async()=>{
     const h=harness();h.seed();await h.run();h.rows.delete('one');
+    h.control={...h.control,allowRemoteDeletes:true};
     const remove=h.port.api.remove;
     h.port.api.remove=async id=>{await remove(id);throw Error('Lost deletion reply');};
     await h.tick();assert.equal(h.states.get('one')!.status,'ERROR');

@@ -10,6 +10,8 @@ export interface Control extends Row{
   id:string; phase:typeof PHASES[number]; companyId:number; pollMinutes:number;
   initialRunId:string; initialCompletedAt?:string; lastSuccessfulPullAt?:string;
   lastFullReconciliationAt?:string; nextRunAt?:number;
+  /** Missing/historical local inventory alone never authorizes a remote delete. */
+  allowRemoteDeletes?:boolean;
 }
 export interface TransitionReadMetrics {count:number;pages:number;readUnits:number;durationMs:number;compressedItems:number}
 export function transitionStore(db:DynamoDBDocumentClient,table:string,options:{compactItemPayloads?:boolean;onListRead?:(metrics:TransitionReadMetrics)=>void}={}){

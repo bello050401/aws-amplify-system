@@ -379,6 +379,13 @@ export async function runTransition(p:TransitionPort){
         pending++;await checkpoint();continue;
       }
       if(!alive){
+        // A historical/missing local page is not proof of an authorized
+        // upstream deletion. Reconciliation defaults to a review-only hold.
+        if(control.allowRemoteDeletes!==true){
+          const archive=await p.archive('delete-review',{state,remote:fresh});
+          await save({...state,status:'CONFLICT',error:'BELLOの商品が見つからないか履歴在庫です。ZAICOは削除せず、対応の確認を待っています。',conflict:{archive}});
+          pending++;await checkpoint();continue;
+        }
         if(!equal(state.remoteBase,current.fields)||!equal(state.remote?.item_image,fresh.item_image)||
           (state.remote?.updated_at&&fresh.updated_at&&state.remote.updated_at!==fresh.updated_at)){
           const archive=await p.archive('delete-conflict',{state,remote:fresh});
