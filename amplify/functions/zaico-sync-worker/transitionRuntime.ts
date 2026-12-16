@@ -144,7 +144,7 @@ export async function runConfiguredTransition():Promise<boolean>{
         if(!result.Attributes)throw Error('同期後の在庫を確認できません。');
         return result.Attributes;
       }
-      const result=await persistence.persistInventoryWithCategories({...row,listUpdatedAt:row.listUpdatedAt??new Date().toISOString()},expected,{preserveZaicoSourceBarcode:true});
+      const result=await persistence.persistInventoryWithCategories({...row,listUpdatedAt:row.listUpdatedAt??new Date().toISOString()},expected,{preserveZaicoSourceBarcode:true,preserveZaicoSourceValues:true});
       const saved=await persistence.getInventoryRaw(result.id);
       if(!saved)throw Error('同期後の在庫を確認できません。');
       return saved;

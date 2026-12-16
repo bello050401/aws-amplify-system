@@ -94,6 +94,12 @@ async function main(){
  assert.deepEqual(merge.toBello,{title:'C'});assert.deepEqual(merge.toZaico,{quantity:2});
  check(merge.conflicts.length===1&&merge.conflicts[0].bello==='B');
  check(Object.keys(reconcileFields({title:'A'},{title:'B'},{title:'B'}).toZaico).length===0);
+ const localBase={title:'local baseline',quantity:1},remoteBase={title:'remote baseline',quantity:1};
+ assert.deepEqual(reconcileFields(localBase,localBase,remoteBase,remoteBase),{toBello:{},toZaico:{},conflicts:[]});
+ assert.deepEqual(reconcileFields(localBase,{...localBase,title:'local edit'},remoteBase,remoteBase).toZaico,{title:'local edit'});
+ assert.deepEqual(reconcileFields(localBase,localBase,{...remoteBase,title:'remote edit'},remoteBase).toBello,{title:'remote edit'});
+ const independent=reconcileFields(localBase,{title:'local edit',quantity:0},{...remoteBase,title:'remote edit'},remoteBase);
+ assert.deepEqual(independent.toBello,{title:'remote edit'});assert.deepEqual(independent.toZaico,{quantity:0});assert.equal(independent.conflicts.length,1);
  check(!shouldPoll({...active,phase:'STOPPED'},Date.now()));
  check(requiresDailyCheck(active,Date.parse('2026-10-22T00:00:00Z')));
  assert.throws(()=>finalize({...active,phase:'FINALIZING'},{adminConfirmed:true,pending:1,conflicts:0,failed:0,allRecordsCompared:true,finalDeltaCompleted:true,writeFenceVerified:true}));

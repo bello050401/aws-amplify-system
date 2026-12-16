@@ -56,6 +56,17 @@ async function main(){
  await p.deleteInventoryWithCategories('sold',String(records.get('sold')!.updatedAt));
  assert.equal(records.has('sold'),false);assert.deepEqual(records.get('remaining'),original);
  assert.equal(records.get('zaico')!.barcode,'2025030605436');
+ const managed={id:'source-exact',name:'【ヤフオク】【在庫2】椅子',quantity:2,categoryIds:[],saleQuantity:1,salePrice:8000,
+  customFields:JSON.stringify({memo:'維持',__belloStockTitle:{version:1,baseName:'椅子',prefix:'【ヤフオク】【在庫2】',salePrefix:'【ヤフオク】',lastQuantity:2}})};
+ const seeded=await p.persistInventoryWithCategories(managed);
+ const exact=await p.persistInventoryWithCategories({id:managed.id,name:'【2点山】椅子',quantity:null},seeded.updatedAt,{preserveZaicoSourceValues:true});
+ assert.equal(records.get(managed.id)!.name,'【2点山】椅子');
+ assert.equal(records.get(managed.id)!.quantity,undefined,'Unknown source quantity is cleared, never fabricated as zero/one');
+ assert.equal(records.get(managed.id)!.saleQuantity,1);assert.equal(records.get(managed.id)!.salePrice,8000);
+ assert.equal(JSON.parse(records.get(managed.id)!.customFields).memo,'維持');
+ await assert.rejects(p.persistInventoryWithCategories({id:managed.id,quantity:-1},exact.updatedAt,{preserveZaicoSourceValues:true}),/数量/);
+ await assert.rejects(p.persistInventoryWithCategories({id:managed.id,quantity:null},exact.updatedAt),/数量/,'Interactive managed stock still requires a confirmed count');
+ await assert.rejects(p.persistInventoryWithCategories({id:managed.id,name:'stale'},seeded.updatedAt,{preserveZaicoSourceValues:true}),e=>e instanceof InventorySaveError&&e.code==='CONFLICT');
  console.log('PASS: same-code create/duplicate/update/source import; separate quantities; delete isolation; format validation; stale version and atomic-write conflicts; no uniqueness scans or claims');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

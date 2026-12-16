@@ -67,6 +67,47 @@ export function harness(){
 let checks=0;
 async function test(name:string,fn:()=>Promise<void>){await fn();checks++;console.log('PASS '+name);}
 async function main(){
+  await test('Divergent own baselines do not invent remote changes or erase local-only edits',async()=>{
+    const h=harness();h.seed();await h.run();
+    h.rows.get('one')!.note='local baseline';h.states.get('one')!.localBase.note='local baseline';
+    h.calls.length=0;await h.tick();assert.equal(h.rows.get('one')!.note,'local baseline');
+    assert.equal(h.calls.filter(c=>c.method==='PATCH').length,0);
+    h.rows.get('one')!.note='local-only edit';h.calls.length=0;await h.tick();
+    assert.equal(h.rows.get('one')!.note,'local-only edit');assert.equal(h.remotes.get('1')!.etc,'local-only edit');
+    assert.deepEqual(h.calls.find(c=>c.method==='PATCH')!.body,{etc:'local-only edit'});
+  });
+  await test('Split ambiguity holds all new creates while linked edits and pull watermark advance',async()=>{
+    const h=harness();h.seed();await h.run();const previous=h.control.lastSuccessfulPullAt;
+    h.rows.get('one')!.note='linked local edit';
+    h.rows.set('new',{id:'new',name:'new purchase',quantity:1,categoryIds:[],updatedAt:'2026-10-20T00:00:00Z'});
+    h.rows.set('sale',{id:'sale',barcode:'blocked-code',quantity:1,categoryIds:[],customFields:JSON.stringify({__belloSale:{sourceInventoryId:'parent'},__belloYahooPayment:{state:'APPLIED',auctionId:'sale'}}),updatedAt:'2026-10-20T00:00:00Z'});
+    h.remotes.set('2',{...remote(2),code:'blocked-code'});h.calls.length=0;await h.tick();
+    assert.equal(h.remotes.get('1')!.etc,'linked local edit');assert.notEqual(h.control.lastSuccessfulPullAt,previous);
+    assert.equal(h.calls.filter(c=>c.method==='POST').length,0);assert.match(h.control.lastError!,/対応を確認/);
+    assert.equal(h.rows.get('sale')!.quantity,1);assert.equal(h.states.get('remote-2')!.status,'ERROR');
+  });
+  await test('A local edit during the mandatory upstream GET is sent from the latest row',async()=>{
+    const h=harness();h.seed();await h.run();h.rows.get('one')!.note='earlier edit';
+    const get=h.port.api.get;let changed=false;
+    h.port.api.get=async id=>{if(!changed){changed=true;h.rows.get('one')!.note='latest edit';}return get(id);};
+    await h.tick();assert.equal(h.remotes.get('1')!.etc,'latest edit');
+  });
+  await test('A rejected edit made during upstream GET is journaled exactly and not resent unchanged',async()=>{
+    const h=harness();h.seed();await h.run();h.rows.get('one')!.note='earlier edit';h.refusePatch=true;
+    const get=h.port.api.get;let changed=false;
+    h.port.api.get=async id=>{if(!changed){changed=true;h.rows.get('one')!.note='latest edit';}return get(id);};
+    h.calls.length=0;await h.tick();assert.equal(h.states.get('one')!.rejectedDesired.note,'latest edit');
+    await h.tick();assert.equal(h.calls.filter(c=>c.method==='PATCH').length,1);
+  });
+  await test('Full missing-source confirmation resumes after its durable cursor',async()=>{
+    const h=harness();h.seed();h.remotes.set('2',remote(2));h.remotes.set('3',remote(3));await h.run();
+    h.remotes.delete('2');h.remotes.delete('3');h.control={...h.control,lastFullReconciliationAt:'2020-01-01T00:00:00Z'};
+    const get=h.port.api.get;let interrupt=true;
+    h.port.api.get=async id=>{const value=await get(id);if(id==='2'&&interrupt){interrupt=false;h.port.deadline=h.port.now()+25_000;}return value;};
+    h.calls.length=0;await h.tick();assert.equal(h.control.work.missingAfter,'2');assert.ok(h.control.work);
+    await h.run();assert.equal(h.control.work,null);assert.equal(h.calls.filter(c=>c.method==='GET'&&c.id==='2').length,1);
+    assert.equal(h.calls.filter(c=>c.method==='GET'&&c.id==='3').length,1);
+  });
   await test('Payment before first barcode-only remote pull holds duplicate import',async()=>{
     const h=harness();h.control={...h.control,phase:'ACTIVE',initialCompletedAt:'2026-10-20T00:00:00Z'};
     h.rows.set('paid-child',{id:'paid-child',quantity:1,barcode:'2026102100001',saleEndDate:'2026-10-21',categoryIds:[],updatedAt:'2026-10-20T00:00:00Z',customFields:JSON.stringify({__belloSale:{sourceInventoryId:'parent'},__belloYahooPayment:{state:'APPLIED',auctionId:'g1247424811'}})});

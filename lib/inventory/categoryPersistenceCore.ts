@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DynamoDBDocumentClient, GetCommand, BatchGetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { inventoryCategoryIds } from './categories';
 import { InventorySaveError, InventoryMutationRejected } from './conditionalUpdate';
-import {managedStockTitleChange} from './managedStockTitle';
+import {managedStockTitleChange,stockTitleQuantity} from './managedStockTitle';
 import {sendInventoryTransaction, type HistoryWriteContext} from './historyTransaction';
 import {sameValue, inventoryDiff, readEditHistory, EMPTY_EDIT_HISTORY} from './reversibleHistory';
 import {historyReferenceTable,historyReferenceChanges} from './historyReferences';
@@ -42,7 +42,7 @@ function validateBarcode(value:unknown) {
   if(value == null) return;
   if(typeof value !== 'string' || value.trim().length>256 || /[\u0000-\u001f\u007f]/u.test(value)) throw new InventoryMutationRejected('BARCODE_INVALID');
 }
-async function persistInventoryWithCategories(input:Record<string,unknown>,expectedUpdatedAt?:string,_legacyOptions?:{preserveZaicoSourceBarcode?:boolean;current?:Record<string,unknown>;validatedCategories?:readonly string[];history?:HistoryWriteContext;extraWrites?:InventoryTransaction}):Promise<{id:string;updatedAt:string;changed?:boolean;revision?:number}> {
+async function persistInventoryWithCategories(input:Record<string,unknown>,expectedUpdatedAt?:string,_legacyOptions?:{preserveZaicoSourceBarcode?:boolean;preserveZaicoSourceValues?:boolean;current?:Record<string,unknown>;validatedCategories?:readonly string[];history?:HistoryWriteContext;extraWrites?:InventoryTransaction}):Promise<{id:string;updatedAt:string;changed?:boolean;revision?:number}> {
   if(Object.hasOwn(input,'revision')||Object.hasOwn(input,'editHistory'))throw new Error('変更履歴は直接書き換えできません。');
   const id=String(input.id || randomUUID());
   const current=expectedUpdatedAt?(_legacyOptions?.current??await getInventoryRaw(id)):undefined;
@@ -50,7 +50,12 @@ async function persistInventoryWithCategories(input:Record<string,unknown>,expec
   if(current?.listingPartition==='MERGED') throw new InventoryMutationRejected('MERGED');
   if(current?.outboundBatchId) throw new InventoryMutationRejected('OUTBOUND_RESERVED');
   // Category-only operations must not rewrite a managed title or its provenance.
-  if(input.name!==undefined||input.quantity!==undefined||input.customFields!==undefined||!current)
+  // Source reconciliation stores the authoritative title verbatim and permits
+  // an explicitly unknown quantity. Interactive/sale edits retain their count
+  // title rules. This option never bypasses version/category/history guards.
+  if(_legacyOptions?.preserveZaicoSourceValues){
+    if(input.quantity!==undefined&&input.quantity!==null)stockTitleQuantity(input.quantity);
+  }else if(input.name!==undefined||input.quantity!==undefined||input.customFields!==undefined||!current)
     input=managedStockTitleChange(input,current);
   if(input.name!==undefined)validateName(input.name);
   // Legacy adapter option remains compatible; every caller now allows shared codes.

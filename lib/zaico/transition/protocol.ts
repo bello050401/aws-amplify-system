@@ -34,13 +34,16 @@ export function changedFields(before: SharedFields, after: SharedFields): Shared
 }
 
 /** ZAICO wins a same-field collision; independent BELLO edits are still sent. */
-export function reconcileFields(base: SharedFields, bello: SharedFields, zaico: SharedFields) {
+export function reconcileFields(base: SharedFields, bello: SharedFields, zaico: SharedFields, remoteBase: SharedFields = base) {
   const toBello:SharedFields={}, toZaico:SharedFields={};
   const conflicts:FieldConflict[]=[];
   for(const field of new Set([...Object.keys(base),...Object.keys(bello),...Object.keys(zaico)])){
     if(!(field in zaico)) continue;
     const localChanged=field in bello && !equal(base[field],bello[field]);
-    const remoteChanged=!equal(base[field],zaico[field]);
+    // Each side has its own confirmed baseline. The values can legitimately
+    // differ (for example, an unrepresentable source value or a pending edit).
+    // Comparing ZAICO to BELLO's baseline would manufacture an upstream edit.
+    const remoteChanged=!equal(remoteBase[field],zaico[field]);
     if(equal(bello[field],zaico[field]))continue;
     if(remoteChanged){
       toBello[field]=zaico[field];

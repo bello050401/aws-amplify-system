@@ -171,7 +171,7 @@ export async function runTransition(p:TransitionPort){
     // Linking a separately created source must not erase the recorded sale or its photo copies.
     let changes=adoptedSale?{}:proposed.fields,conflicts:unknown[]=[];
     if(!adoptedSale&&!initial&&local&&state?.localBase){
-      const decision=reconcileFields(state.localBase,localFields(local),proposed.fields);
+      const decision=reconcileFields(state.localBase,localFields(local),proposed.fields,state.remoteBase);
       changes=decision.toBello;conflicts=decision.conflicts;
     }
     if(!local){
@@ -274,19 +274,20 @@ export async function runTransition(p:TransitionPort){
     const missing=new Map<string,Row>();
     for(const row of bySource.values())missing.set(String(row.sourceInventoryId),{sourceId:String(row.sourceInventoryId)});
     for(const state of stateById.values())if(state.sourceId)missing.set(state.sourceId,state);
-    for(const state of missing.values()){
+    for(const state of [...missing.values()].sort((a,b)=>String(a.sourceId).localeCompare(String(b.sourceId)))){
       if(!state.sourceId||remoteIds.has(state.sourceId)||state.status==='DELETED')continue;
+      if(control.work.missingAfter&&String(state.sourceId).localeCompare(control.work.missingAfter)<=0)continue;
       if(done(p))return;
       // Confirm absent records individually; never delete on a partial catalogue.
         const remote=await p.api.get(state.sourceId);
       if(remote)await acceptRemote(remote,window.initial);
       else await acceptRemote({id:Number(state.sourceId),deleted:true} as V2Inventory,window.initial);
+      control=await p.saveControl({...control,work:{...control.work,missingAfter:String(state.sourceId)}});
     }
   }
-  if([...stateById.values()].some(s=>s.status==='ERROR'&&String(s.error).includes('同じオークションの入金待ち売却在庫'))){
-    control=await p.saveControl({...control,...statusSummary(),work:null,nextRunAt:p.now()+control.pollMinutes*60_000,lastError:'入金待ち売却在庫とZAICOの対応を確認してください。重複作成を防ぐため送信を保留しています。'});
-    return;
-  }
+  // An ambiguous sale split must fence new outbound creates, but must not
+  // freeze unrelated linked products or the inbound polling watermark.
+  const ambiguousSale=()=>[...stateById.values()].some(s=>s.status==='ERROR'&&String(s.error).includes('同じオークションの入金待ち売却在庫'));
   if(window.initial){
     const failures=[...stateById.values()].filter(s=>s.status==='ERROR');
     if(failures.length){
@@ -328,6 +329,7 @@ export async function runTransition(p:TransitionPort){
     try{
       if(!state?.sourceId){
         if(!local)continue;
+        if(ambiguousSale()){pending++;await checkpoint();continue;}
         if(local.sourceInventoryId)throw Error('初回同期で未確認の商品です。ZAICOから再取得してください。');
         // Mark BEFORE non-idempotent create. A timeout must never produce a second inventory.
         state=await save({...state,id:ITEM_PREFIX+id,inventoryId:id,status:'CREATE_UNCONFIRMED',desired,localBase:desired,remoteBase:desired,localVersion:local.updatedAt});
@@ -398,15 +400,22 @@ export async function runTransition(p:TransitionPort){
         state=stateById.get(id)!;local=await p.inventory(id);
       }
       if(!local)continue;
-      // localBase is the last version actually applied/sent from BELLO. A
-      // verification GET can observe additional upstream edits in remoteBase;
-      // comparing BELLO against that newer snapshot would echo old values back.
-      const decision=reconcileFields(state.localBase,localFields(local),current.fields);
+      // The mandatory remote GET may take seconds. Re-read local fields before
+      // deciding the sparse write so edits during that GET are not sent stale.
+      local=await p.inventory(id);
+      if(!active(local)||local?.outboundBatchId){pending++;await checkpoint();continue;}
+      // Compare each side to its own last acknowledged fields. A verification
+      // response can contain additional upstream edits not yet applied locally.
+      let decision=reconcileFields(state.localBase,localFields(local!),current.fields,state.remoteBase);
       if(Object.keys(decision.toBello).length||decision.conflicts.length){
         await acceptRemote(fresh,false);
         state=stateById.get(id)!;local=await p.inventory(id);
       }
       if(!local)continue;
+      // Applying remote fields can await image/storage work. Recompute from
+      // the returned local revision before sending or recording a rejection.
+      const attemptedLocal=localFields(local);
+      decision=reconcileFields(state.localBase,attemptedLocal,current.fields,state.remoteBase);
       const toSend=decision.toZaico;
       if(Object.keys(toSend).length){
         await p.archive('before-outgoing',{local,remote:fresh,changes:toSend});
@@ -418,13 +427,16 @@ export async function runTransition(p:TransitionPort){
         const actual=await remoteFields(verified,masters);
         const refused=Object.keys(toSend).filter(key=>!equal(toSend[key],actual.fields[key]));
         if(refused.length){
-          await save({...state,status:'WRITE_REJECTED',rejectedDesired:desired});
+          await save({...state,status:'WRITE_REJECTED',rejectedDesired:attemptedLocal});
           throw Error(`ZAICOで保存を確認できない項目: ${refused.join(', ')}`);
         }
         // Store only the version actually sent. A concurrent edit remains pending.
         const latest=await p.inventory(id);
         if(latest)await p.saveSourceDates(latest,verified,equal(localFields(latest),actual.fields));
-        state=await save({...state,remote:verified,remoteBase:actual.fields,localBase:{...state.localBase,...decision.toBello,...toSend},status:'OK',error:null,desired:null,rejectedDesired:null});
+        // Verification can observe additional ZAICO edits not yet applied to
+        // BELLO. Keep their previous baseline until the inbound pass applies
+        // them; otherwise those edits disappear from both change comparisons.
+        state=await save({...state,remote:verified,remoteBase:{...current.fields,...toSend},localBase:{...state.localBase,...decision.toBello,...toSend},status:'OK',error:null,desired:null,rejectedDesired:null});
         await fillPhoto(local,state,verified);
       }else{
         const latest=await p.inventory(id);
@@ -445,7 +457,7 @@ export async function runTransition(p:TransitionPort){
     ...(window.full?{lastFullReconciliationAt:new Date(p.now()).toISOString()}:{}),
     nextRunAt:p.now()+control.pollMinutes*60_000,
     summary:{items:stateById.size,pending,errors:errors.length,conflicts:conflicts.length},
-    lastError:errors.length?`${errors.length} 件の未反映・要確認があります。`:null});
+    lastError:ambiguousSale()?'入金待ち売却在庫とZAICOの対応を確認してください。新規送信を保留し、連携済み商品の同期を継続しています。':errors.length?`${errors.length} 件の未反映・要確認があります。`:null});
   // Finalization is deliberately two-stage. The administrator approves a
   // verified result; ordinary ticking never stops the integration by date.
   if(control.phase==='FINALIZING'){
