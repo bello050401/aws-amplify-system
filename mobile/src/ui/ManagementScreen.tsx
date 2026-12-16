@@ -1,7 +1,8 @@
 import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
-import Svg, {Line, Rect} from 'react-native-svg';
-import {bankTotal, bankTrend, waterfall, type FinanceView, type FinanceSnapshot} from '../../../lib/finance/model';
+import Svg, {Circle, Line, Polyline} from 'react-native-svg';
+import {bankTotal, bankTrend, type FinanceView, type FinanceSnapshot} from '../../../lib/finance/model';
+import {bankSegments, plRows, previousMonth, statementPeriod} from '../../../lib/finance/presentation';
 import {colors} from './theme';
 
 const yen=(v:number)=>`¥${v.toLocaleString('ja-JP')}`;
@@ -26,14 +27,22 @@ function FinanceScreen({load}:{load:()=>Promise<FinanceView>}) {
  if(!view.record)return <View style={s.empty}><Text style={s.heading}>財務情報は未登録です</Text><Text style={s.note}>マネーフォワードの画面で確認したデータの取り込み後に表示されます。</Text><Pressable accessibilityRole="button" onPress={()=>reload(n=>n+1)} style={s.button}><Text>再読み込み</Text></Pressable></View>;
  const {snapshot,importedAt}=view.record, ledger=snapshot.ledger, selected=ledger?.months.find(m=>m.month===month),bs=ledger?.balanceSheets.find(m=>m.month===month);
  const months=Array.from(new Set([...(ledger?.months??[]).map(m=>m.month),...(ledger?.balanceSheets??[]).map(m=>m.month)])).sort();
+ const priorMonth=month?previousMonth(month):'',prior=ledger?.months.find(m=>m.month===priorMonth),priorBs=ledger?.balanceSheets.find(m=>m.month===priorMonth);
+ const period=month&&ledger?statementPeriod(month,ledger.asOf):null,priorPeriod=priorMonth&&ledger?statementPeriod(priorMonth,ledger.asOf):null;
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.row}><Text style={s.heading}>マネーフォワード</Text><Pressable accessibilityRole="button" onPress={()=>reload(n=>n+1)} style={s.button}><Text>再読み込み</Text></Pressable></View>
   <Text style={s.note}>画面確認データ・手動取り込み</Text>
   <View style={s.card}><Text style={s.note}>銀行残高合計 / {snapshot.asOf} 時点</Text><Text style={s.total}>{yen(bankTotal(snapshot))}</Text>{snapshot.bankAccounts.map(a=><View key={a.id} style={s.row}><Text style={s.account}>{a.label}</Text><Text style={s.value}>{yen(a.balance)}</Text></View>)}</View>
   <View style={s.card}><Text style={s.heading}>銀行残高の推移 / 12か月</Text><BankChart snapshot={snapshot}/><Text style={s.note}>当月は {snapshot.asOf} 時点。未取得の月は空欄です。</Text>{snapshot.bankMonthEnds.filter(p=>bankTrend(snapshot).some(t=>!t.current&&t.date===p.date)).map(p=><Text key={p.date} style={s.note}>{p.date}：{p.source}</Text>)}</View>
   <View style={s.card}><Text style={s.heading}>月次決算</Text><ScrollView horizontal contentContainerStyle={{gap:8}}>{months.map(m=><Pressable key={m} accessibilityRole="button" accessibilityState={{selected:m===month}} onPress={()=>setMonth(m)} style={[s.button,m===month&&s.active]}><Text>{m}</Text></Pressable>)}</ScrollView>
-   {selected?<><Text style={s.heading}>PL / {month}</Text><WaterfallChart month={selected}/><Text style={s.note}>差額は純利益と営業利益の差です。税額の内訳は推定していません。</Text></>:<Text style={s.note}>選択月のPLは未取得です。</Text>}
-   {bs?<><Text style={s.heading}>BS / {month}</Text><BalanceChart bs={bs}/></>:<Text style={s.note}>選択月のBSは未取得です。</Text>}
+   {period&&priorPeriod&&<>
+    <Text style={s.heading}>PL / 損益</Text>
+    <Comparison rows={plRows(selected).map((row,i)=>({...row,previous:plRows(prior)[i].value}))} currentLabel={period.label} previousLabel={priorPeriod.label}/>
+    {period.partial&&<Text style={s.note}>選択月は途中の累計です。前月の月全体と集計期間が異なります。</Text>}
+    <Text style={s.heading}>BS / 財政状態</Text>
+    <Comparison rows={[{label:'資産',value:bs?.assets,previous:priorBs?.assets},{label:'負債',value:bs?.liabilities,previous:priorBs?.liabilities},{label:'純資産',value:bs?.equity,previous:priorBs?.equity}]} currentLabel={period.balanceLabel} previousLabel={priorPeriod.balanceLabel}/>
+    <Text style={s.note}>未取得の値は「未取得」と表示します。</Text>
+   </>}
    {!ledger&&<Text style={s.note}>決算データは未登録です。</Text>}
   </View>
   <View style={s.card}><Text style={s.heading}>データの出典・更新日時</Text><Pressable accessibilityRole="link" onPress={()=>void Linking.openURL(snapshot.source.url)}><Text style={{color:colors.blue}}>{snapshot.source.label} ↗</Text></Pressable><Text style={s.note}>銀行データ基準日：{snapshot.asOf}{'\n'}画面確認：{timestamp(snapshot.source.observedAt)}{'\n'}MF画面上の最終同期：{timestamp(snapshot.source.syncedAt)}{'\n'}BELLO取り込み：{timestamp(importedAt)}</Text>{ledger&&<Text style={s.note}>決算データ基準日：{ledger.asOf}{'\n'}決算出典：{ledger.source}</Text>}</View>
@@ -41,16 +50,23 @@ function FinanceScreen({load}:{load:()=>Promise<FinanceView>}) {
 }
 function BankChart({snapshot}:{snapshot:FinanceSnapshot}) {
  let scroll:React.ElementRef<typeof ScrollView>|null=null;
- const points=bankTrend(snapshot),lo=Math.min(0,...points.map(p=>p.balance??0)),hi=Math.max(1,...points.map(p=>p.balance??0)),y=(v:number)=>110-(v-lo)/(hi-lo)*100;
- return <ScrollView horizontal ref={value=>{scroll=value;}} onContentSizeChange={()=>scroll?.scrollToEnd({animated:false})}><View style={{width:600}}><Svg width={600} height={125}><Line x1={0} x2={600} y1={y(0)} y2={y(0)} stroke={colors.border}/>{points.map((p,i)=>p.balance===null?null:<Rect key={p.date} x={i*50+15} y={y(Math.max(0,p.balance))} width={22} height={Math.max(1,Math.abs(y(p.balance)-y(0)))} fill={p.current?colors.orange:colors.turquoise}/>)}</Svg><View style={s.row}>{points.map(p=><View key={p.date} style={{width:50,alignItems:'center'}}><Text style={s.small}>{p.date.slice(2,7)}</Text><Text style={s.small}>{p.balance===null?'未取得':yen(p.balance)}</Text>{p.current&&<Text style={s.small}>当月途中</Text>}</View>)}</View></View></ScrollView>;
+ const points=bankTrend(snapshot),known=points.flatMap(p=>p.balance===null?[]:[p.balance]);
+ const lo=Math.min(0,...known),hi=Math.max(1,...known),y=(v:number)=>115-(v-lo)/(hi-lo)*100;
+ const column=104,width=points.length*column,x=(i:number)=>i*column+column/2;
+ return <ScrollView horizontal ref={value=>{scroll=value;}} onContentSizeChange={()=>scroll?.scrollToEnd({animated:false})} accessibilityLabel="銀行残高の推移。横にスクロールして各月を確認できます。"><View style={{width}}>
+  <Svg width={width} height={135} accessibilityLabel="取得済みの銀行残高を折れ線で表示。未取得の月では線を分断しています。">
+   <Line x1={0} x2={width} y1={y(0)} y2={y(0)} stroke={colors.border}/>
+   {bankSegments(points).filter(segment=>segment.length>1).map(segment=><Polyline key={segment[0].date} points={segment.map(p=>x(p.index)+','+y(p.balance)).join(' ')} fill="none" stroke={colors.turquoise} strokeWidth={3}/>)}
+   {points.map((p,i)=>p.balance===null?null:<Circle key={p.date} cx={x(i)} cy={y(p.balance)} r={5} fill={p.current?colors.orange:colors.turquoise}/>)}
+  </Svg>
+  <View style={{flexDirection:'row'}}>{points.map(p=><View key={p.date} style={{width:column,alignItems:'center',gap:3}}><Text style={s.chartDate}>{p.date}</Text><Text style={s.chartValue}>{p.balance===null?'未取得':yen(p.balance)}</Text><Text style={s.chartDate}>{p.current?'基準日時点':'月末'}</Text></View>)}</View>
+ </View></ScrollView>;
 }
-function WaterfallChart({month}:{month:NonNullable<FinanceSnapshot['ledger']>['months'][number]}) {
- const steps=waterfall(month),lo=Math.min(0,...steps.flatMap(p=>[p.start,p.end])),hi=Math.max(1,...steps.flatMap(p=>[p.start,p.end])),y=(v:number)=>110-(v-lo)/(hi-lo)*100;
- return <View><Svg width="100%" height={125} viewBox="0 0 320 125"><Line x1={0} x2={320} y1={y(0)} y2={y(0)} stroke={colors.border}/>{steps.map((p,i)=><React.Fragment key={p.label}><Rect x={i*64+10} y={y(Math.max(p.start,p.end))} width={43} height={Math.max(1,Math.abs(y(p.start)-y(p.end)))} fill={p.delta>=0?colors.turquoise:colors.orange}/><Line x1={i*64+53} x2={(i+1)*64+10} y1={y(p.end)} y2={y(p.end)} stroke={colors.border}/></React.Fragment>)}<Rect x={266} width={43} y={y(Math.max(0,month.netIncome))} height={Math.max(1,Math.abs(y(0)-y(month.netIncome)))} fill={month.netIncome>=0?colors.blue:colors.danger}/></Svg>{steps.map(p=><View key={p.label} style={s.row}><Text style={s.account}>{p.label}</Text><Text style={s.value}>{yen(p.delta)}</Text></View>)}<View style={s.row}><Text style={s.heading}>当期純利益</Text><Text style={s.value}>{yen(month.netIncome)}</Text></View></View>;
+function Comparison({rows,currentLabel,previousLabel}:{rows:{label:string,value:number|undefined,previous:number|undefined}[];currentLabel:string;previousLabel:string}) {
+ return <View style={{gap:10}}>
+  <View style={s.comparisonRow}><View style={s.comparisonCell}><Text style={s.note}>選択月</Text><Text style={s.period}>{currentLabel}</Text></View><View style={s.comparisonCell}><Text style={s.note}>前月</Text><Text style={s.period}>{previousLabel}</Text></View></View>
+  {rows.map(row=><View key={row.label} style={s.metric}><Text style={s.account}>{row.label}</Text><View style={s.comparisonRow}><Text accessibilityLabel={row.label+' 選択月 '+(row.value===undefined?'未取得':yen(row.value))} style={s.comparisonValue}>{row.value===undefined?'未取得':yen(row.value)}</Text><Text accessibilityLabel={row.label+' 前月 '+(row.previous===undefined?'未取得':yen(row.previous))} style={s.comparisonValue}>{row.previous===undefined?'未取得':yen(row.previous)}</Text></View></View>)}
+ </View>;
 }
-function BalanceChart({bs}:{bs:NonNullable<FinanceSnapshot['ledger']>['balanceSheets'][number]}) {
- const max=Math.max(1,Math.abs(bs.assets),Math.abs(bs.liabilities)+Math.abs(bs.equity));
- return <View>{([{label:'資産',amount:bs.assets,color:colors.turquoise},{label:'負債',amount:bs.liabilities,color:colors.orange},{label:'純資産',amount:bs.equity,color:colors.blue}]).map(p=><View key={p.label}><View style={s.row}><Text>{p.label}</Text><Text style={s.value}>{yen(p.amount)}</Text></View><View style={{height:12,width:`${Math.abs(p.amount)/max*100}%`,backgroundColor:p.color,marginVertical:5}}/></View>)}<Text style={s.note}>資産 {yen(bs.assets)} = 負債・純資産 {yen(bs.liabilities+bs.equity)}</Text></View>;
-}
-const s=StyleSheet.create({back:{minHeight:44,paddingHorizontal:16,justifyContent:'center',borderBottomWidth:1,borderColor:colors.border},choices:{flexDirection:'row',gap:8,padding:12,borderBottomWidth:1,borderColor:colors.border},choice:{flex:1,minHeight:48,padding:8,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:colors.surface},choiceText:{fontWeight:'700',fontSize:14,color:colors.text},active:{backgroundColor:'#DDF1F3'},empty:{flex:1,padding:24,gap:16,justifyContent:'center',alignItems:'center'},body:{padding:16,gap:16},card:{padding:16,gap:12,borderRadius:12,backgroundColor:colors.surface},heading:{fontWeight:'700',fontSize:17,color:colors.text},note:{fontSize:12,color:colors.muted,lineHeight:20},total:{fontSize:30,fontWeight:'700',color:colors.text},row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},account:{flex:1,color:colors.text,fontSize:13},value:{fontVariant:['tabular-nums'],fontSize:13,color:colors.text},button:{minHeight:44,padding:12,borderRadius:8,backgroundColor:colors.surface,justifyContent:'center',alignItems:'center'},small:{fontSize:9,color:colors.muted}});
+const s=StyleSheet.create({back:{minHeight:44,paddingHorizontal:16,justifyContent:'center',borderBottomWidth:1,borderColor:colors.border},choices:{flexDirection:'row',gap:8,padding:12,borderBottomWidth:1,borderColor:colors.border},choice:{flex:1,minHeight:48,padding:8,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:colors.surface},choiceText:{fontWeight:'700',fontSize:14,color:colors.text},active:{backgroundColor:'#DDF1F3'},empty:{flex:1,padding:24,gap:16,justifyContent:'center',alignItems:'center'},body:{padding:16,gap:16},card:{padding:16,gap:12,borderRadius:12,backgroundColor:colors.surface},heading:{fontWeight:'700',fontSize:17,color:colors.text},note:{fontSize:12,color:colors.muted,lineHeight:20},total:{fontSize:30,fontWeight:'700',color:colors.text},row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},account:{flex:1,color:colors.text,fontSize:13},value:{fontVariant:['tabular-nums'],fontSize:13,color:colors.text},button:{minHeight:44,padding:12,borderRadius:8,backgroundColor:colors.surface,justifyContent:'center',alignItems:'center'},chartDate:{fontSize:11,color:colors.muted},chartValue:{fontSize:12,color:colors.text,fontVariant:['tabular-nums']},comparisonRow:{flexDirection:'row',gap:12},comparisonCell:{flex:1},period:{fontSize:12,color:colors.text,lineHeight:18},metric:{gap:4,paddingBottom:8,borderBottomWidth:1,borderColor:colors.border},comparisonValue:{flex:1,fontSize:13,color:colors.text,fontVariant:['tabular-nums']}});
 

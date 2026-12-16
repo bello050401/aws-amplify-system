@@ -6,10 +6,11 @@ import React from 'react';
 import ts from 'typescript';
 import {readFinanceEnvelope} from '../src/domain/finance';
 import * as model from '../../lib/finance/model';
+import * as presentation from '../../lib/finance/presentation';
 const compiled=ts.transpileModule(readFileSync(new URL('../src/ui/ManagementScreen.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText;
 function text(v:any):string{if(v==null||typeof v==='boolean')return '';if(Array.isArray(v))return v.map(text).join(' ');if(React.isValidElement(v))return text((v.props as any).children);return String(v);}
 function nodes(v:any):React.ReactElement<any>[]{if(Array.isArray(v))return v.flatMap(nodes);if(!React.isValidElement(v))return [];return [v,...nodes((v.props as any).children)];}
-function harness(){const states:any[]=[],effects:any[]=[],pending:(()=>void)[]=[];let c=0,e=0;const hooks={__esModule:true,default:React,useState:(initial:any)=>{const i=c++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],(v:any)=>states[i]=typeof v==='function'?v(states[i]):v];},useEffect:(fn:any,deps:any[])=>{const i=e++,old=effects[i];if(!old||deps.some((d,j)=>d!==old.deps[j]))pending.push(()=>{old?.cleanup?.();effects[i]={deps,cleanup:fn()};});}};const exports:any={};const native=Object.fromEntries(['ActivityIndicator','Pressable','ScrollView','Text','View'].map(n=>[n,n]));vm.runInNewContext(compiled+'\nexports.FinanceScreen=FinanceScreen;',{exports,require:(n:string)=>n==='react'?hooks:n==='react-native'?{...native,Linking:{openURL:()=>{}},StyleSheet:{create:(v:any)=>v}}:n==='react-native-svg'?{__esModule:true,default:'Svg',Line:'Line',Rect:'Rect'}:n.includes('finance/model')?model:{colors:{}}});return {render:(name:string,p:any)=>{c=0;e=0;const tree=exports[name](p);pending.splice(0).forEach(fn=>fn());return tree;},dispose:()=>effects.forEach(e=>e.cleanup?.())};}
+function harness(){const states:any[]=[],effects:any[]=[],pending:(()=>void)[]=[];let c=0,e=0;const hooks={__esModule:true,default:React,useState:(initial:any)=>{const i=c++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],(v:any)=>states[i]=typeof v==='function'?v(states[i]):v];},useEffect:(fn:any,deps:any[])=>{const i=e++,old=effects[i];if(!old||deps.some((d,j)=>d!==old.deps[j]))pending.push(()=>{old?.cleanup?.();effects[i]={deps,cleanup:fn()};});}};const exports:any={};const native=Object.fromEntries(['ActivityIndicator','Pressable','ScrollView','Text','View'].map(n=>[n,n]));vm.runInNewContext(compiled+'\nexports.FinanceScreen=FinanceScreen;',{exports,require:(n:string)=>n==='react'?hooks:n==='react-native'?{...native,Linking:{openURL:()=>{}},StyleSheet:{create:(v:any)=>v}}:n==='react-native-svg'?{__esModule:true,default:'Svg',Line:'Line',Circle:'Circle',Polyline:'Polyline'}:n.includes('finance/model')?model:n.includes('finance/presentation')?presentation:{colors:{}}});return {render:(name:string,p:any)=>{c=0;e=0;const tree=exports[name](p);pending.splice(0).forEach(fn=>fn());return tree;},dispose:()=>effects.forEach(e=>e.cleanup?.())};}
 const flush=async()=>{for(let i=0;i<10;i++)await Promise.resolve();};
 test('finance envelope rejects another owner and malformed/version-mismatched data',()=>{assert.deepEqual(readFinanceEnvelope({owner:'a',version:null,record:null},'a'),{version:null,record:null});assert.throws(()=>readFinanceEnvelope({owner:'b',version:null,record:null},'a'));assert.throws(()=>readFinanceEnvelope({owner:'a',version:'v',record:null},'a'));assert.throws(()=>readFinanceEnvelope({owner:'a',version:'v',record:{version:'x',importedAt:'invalid',importedBy:'a'}},'a'));});
 test('management chooser preserves sales child and hides finance without verified port',()=>{const ui=harness(),child=React.createElement('Text',{},'existing sales');let tree=ui.render('ManagementScreen',{offline:false,children:child});assert.doesNotMatch(text(tree),/マネーフォワード/);nodes(tree).find(n=>n.type==='Pressable')!.props.onPress();assert.match(text(ui.render('ManagementScreen',{offline:false,children:child})),/existing sales/);ui.dispose();});
@@ -21,7 +22,7 @@ test('imported bank and ledger values retain dated provenance and missing histor
  const load=async()=>({version:'synthetic-v',record:{version:'synthetic-v',snapshot,importedAt:'2026-12-15T01:00:00Z',importedBy:'synthetic'}});
  ui.render('FinanceScreen',{load});await flush();const tree=ui.render('FinanceScreen',{load});assert.match(text(tree),/SYNTHETIC ACCOUNT/);assert.match(text(tree),/¥7/);assert.match(text(tree),/MF画面上の最終同期：\s*未確認/);assert.match(text(tree),/SYNTHETIC LEDGER/);
  const bank=nodes(tree).find(n=>typeof n.type==='function'&&n.type.name==='BankChart')!;assert.match(text((bank.type as any)(bank.props)),/未取得/);
- const waterfall=nodes(tree).find(n=>typeof n.type==='function'&&n.type.name==='WaterfallChart')!;assert.match(text((waterfall.type as any)(waterfall.props)),/当期純利益/);assert.match(text((waterfall.type as any)(waterfall.props)),/¥1/);ui.dispose();
+ const comparison=nodes(tree).filter(n=>typeof n.type==='function'&&n.type.name==='Comparison');assert.equal(comparison.length,2);const pl=(comparison[0].type as any)(comparison[0].props);assert.match(text(pl),/純利益/);assert.match(text(pl),/粗利/);assert.match(text(pl),/¥1/);assert.match(text(pl),/未取得/);assert.equal(comparison[0].props.rows.length,6);assert.equal(comparison[1].props.rows.length,3);ui.dispose();
 });
 
 
@@ -44,4 +45,30 @@ test('compact management back returns to chooser and revoked finance cannot rema
  assert.ok(!nodes(tree).some(n=>typeof n.type==='function'&&n.type.name==='FinanceScreen'));
  tree=ui.render('ManagementScreen',{...props,loadFinance:undefined});assert.doesNotMatch(text(tree),/マネーフォワード/);press(tree,'売上');
  assert.match(text(ui.render('ManagementScreen',{...props,loadFinance:undefined})),/existing sales/);ui.dispose();
+});
+
+test('bank-only view renders exact zero markers and never joins an unobserved month',async()=>{
+ const ui=harness();
+ const snapshot:model.FinanceSnapshot={schemaVersion:1,asOf:'2026-12-16',source:{label:'SYNTHETIC',url:'https://accounting.moneyforward.com/',observedAt:'2026-12-16T00:00:00Z',syncedAt:null},bankAccounts:[{id:'synthetic',label:'SYNTHETIC',balance:7}],bankMonthEnds:[{date:'2026-03-31',balance:0,source:'SYNTHETIC'},{date:'2026-11-30',balance:4,source:'SYNTHETIC'}],ledger:null};
+ const load=async()=>({version:'s',record:{version:'s',snapshot,importedAt:'2026-12-16T00:00:00Z',importedBy:'s'}});
+ ui.render('FinanceScreen',{load});await flush();const tree=ui.render('FinanceScreen',{load});
+ assert.match(text(tree),/決算データは未登録/);
+ const bank=nodes(tree).find(n=>typeof n.type==='function'&&n.type.name==='BankChart')!;
+ const chart=(bank.type as any)(bank.props),all=nodes(chart),lines=all.filter(n=>n.type==='Polyline');
+ assert.equal(all.filter(n=>n.type==='Circle').length,3);assert.equal(lines.length,1);
+ assert.equal(lines[0].props.points.split(' ').length,2);assert.match(text(chart),/¥0/);assert.match(text(chart),/2026-03-31/);assert.match(text(chart),/未取得/);
+ let scrolled=false;chart.props.ref({scrollToEnd:({animated}:any)=>{assert.equal(animated,false);scrolled=true;}});chart.props.onContentSizeChange();assert.equal(scrolled,true);ui.dispose();
+});
+
+test('partial PL and BS-only month keep prior values and distinct cutoffs',async()=>{
+ const ui=harness();
+ const snapshot:model.FinanceSnapshot={schemaVersion:1,asOf:'2026-12-17',source:{label:'SYNTHETIC',url:'https://accounting.moneyforward.com/',observedAt:'2026-12-17T00:00:00Z',syncedAt:null},bankAccounts:[{id:'synthetic',label:'SYNTHETIC',balance:7}],bankMonthEnds:[],ledger:{asOf:'2026-12-16',source:'SYNTHETIC',months:[{month:'2026-11',revenue:9,costOfSales:3,operatingExpenses:2,netIncome:1}],balanceSheets:[{month:'2026-12',assets:5,liabilities:3,equity:2}]}};
+ const load=async()=>({version:'s',record:{version:'s',snapshot,importedAt:'2026-12-17T00:00:00Z',importedBy:'s'}});
+ ui.render('FinanceScreen',{load});await flush();const tree=ui.render('FinanceScreen',{load}),comparisons=nodes(tree).filter(n=>typeof n.type==='function'&&n.type.name==='Comparison');
+ assert.match(text(tree),/集計期間が異なります/);assert.equal(comparisons.length,2);
+ assert.match(comparisons[0].props.currentLabel,/2026-12-16/);assert.match(comparisons[0].props.previousLabel,/2026-11-30/);
+ assert.match(comparisons[1].props.currentLabel,/2026-12-16/);assert.doesNotMatch(comparisons[1].props.currentLabel,/2026-12-17/);
+ assert.equal(comparisons[0].props.rows[0].value,undefined);assert.equal(comparisons[0].props.rows[0].previous,9);
+ assert.equal(comparisons[1].props.rows[0].value,5);assert.equal(comparisons[1].props.rows[0].previous,undefined);
+ assert.doesNotMatch(text(tree),/%|前月比/);ui.dispose();
 });
