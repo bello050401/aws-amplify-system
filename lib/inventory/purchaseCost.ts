@@ -33,4 +33,3 @@ export function acquisitionUnitPrice(row:{purchasePrice?:unknown;customFields?:u
 export function purchaseCostLabel(row:{saleEndDate?:unknown;customFields?:unknown}):string {
   return soldPurchaseCost(row.customFields)||row.saleEndDate?'仕入総額（売却数量分）':'仕入単価（1点あたり）';
 }
-
