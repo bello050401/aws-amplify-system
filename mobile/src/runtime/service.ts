@@ -1,4 +1,6 @@
 import { createSystemErrorReporter, safeErrorClass, safeErrorDigest } from '../../../lib/systemErrors/client';
+import {readFinanceEnvelope} from '../domain/finance';
+import type {FinanceView} from '../../../lib/finance/model';
 import type { SystemErrorSignal } from '../../../lib/systemErrors/contract';
 import type { InventorySearchInput } from "../domain/search";
 import { Amplify } from "aws-amplify";
@@ -93,6 +95,16 @@ const configKey = `bello.mobile-config.${API_ORIGIN}`;
 const secureTokens = new SecureTokenStorage();
 let configured: MobileConfig | null = null;
 export class StaffSessionError extends Error {}
+
+export async function readFinance(expectedOwner:string):Promise<FinanceView> {
+ const session=await authenticatedSession();
+ if(session.owner!==expectedOwner)throw new StaffSessionError('ログインした担当者が変わりました。');
+ const value=await jsonRequest('/api/mobile/finance',session.cookie);
+ if(!value||typeof value!=='object'||(value as {owner?:string}).owner!==expectedOwner)throw new StaffSessionError('ログイン状態を確認してください。');
+ const current=await authenticatedSession();
+ if(current.owner!==expectedOwner)throw new StaffSessionError('ログインした担当者が変わりました。');
+ return readFinanceEnvelope(value,expectedOwner);
+}
 
 async function jsonRequest(path: string, cookie?: string, retry = false): Promise<unknown> {
   try {

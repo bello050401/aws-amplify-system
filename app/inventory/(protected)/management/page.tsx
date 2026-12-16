@@ -1,0 +1,5 @@
+import {getInventoryRole} from '@/lib/amplify/requireInventoryUser';
+import {InventoryHeader} from '../../InventoryHeader';
+import {ManagementChooser} from '@/components/inventory/ManagementChooser';
+export const dynamic='force-dynamic';
+export default async function ManagementPage(){const role=await getInventoryRole();if(!role)return null;return <div className="flex h-full flex-col"><InventoryHeader role={role} center={<h1 className="font-bold">経営分析</h1>}/><main className="overflow-auto p-4 md:p-8"><h2 className="mb-2 text-2xl font-bold">経営の全体像を見る</h2><p className="mb-6 text-sm text-slate-500">会計・銀行残高と、BELLOの売上分析を選べます。</p><ManagementChooser admin={role==='ADMIN'}/><div className="mt-6 grid max-w-4xl gap-4 md:grid-cols-2"><section className="rounded-xl border bg-white p-6"><h3 className="font-bold">マネーフォワード</h3><p className="mt-2 text-sm text-slate-600">銀行の実残高、損益、資産・負債を出典と時点付きで確認します。管理者のみ利用できます。</p></section><section className="rounded-xl border bg-white p-6"><h3 className="font-bold">売上</h3><p className="mt-2 text-sm text-slate-600">既存の売上・在庫分析、推移、目標、商品明細を確認できます。</p></section></div></main></div>;}

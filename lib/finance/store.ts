@@ -1,0 +1,17 @@
+import 'server-only';
+import {cookies} from 'next/headers';
+import {fetchAuthSession} from 'aws-amplify/auth/server';
+import {S3Client,GetObjectCommand,PutObjectCommand} from '@aws-sdk/client-s3';
+import {runWithAmplifyServerContext} from '@/lib/amplify/serverUtils';
+import outputs from '@/amplify_outputs.json';
+import {parseSnapshot,type FinanceRecord,type FinanceView} from './model';
+import {saveFinance,FINANCE_CURRENT as key,type FinanceStorage} from './persistence';
+
+// Never register these private objects in KnowledgeDocument or its AI search index.
+async function storage(){return runWithAmplifyServerContext({nextServerContext:{cookies},operation:async ctx=>{const session=await fetchAuthSession(ctx);if(!session.credentials)throw Error('STORAGE_AUTH_UNAVAILABLE');return new S3Client({region:outputs.storage.aws_region,credentials:session.credentials,maxAttempts:2});}});}
+async function adapter():Promise<FinanceStorage>{const s3=await storage();const Bucket=outputs.storage.bucket_name;return {
+ read:async()=>{try{const r=await s3.send(new GetObjectCommand({Bucket,Key:key}),{abortSignal:AbortSignal.timeout(15000)});const raw=JSON.parse(await r.Body!.transformToString()) as FinanceRecord;parseSnapshot(raw.snapshot);if(!raw.version||!r.ETag)throw Error('INVALID_STORED_FINANCE');return {record:raw,etag:r.ETag};}catch(e){if((e as {name?:string}).name==='NoSuchKey')return {record:null,etag:null};throw e;}},
+ put:async(Key,record,condition)=>{try{await s3.send(new PutObjectCommand({Bucket,Key,Body:JSON.stringify(record),ContentType:'application/json',CacheControl:'private, no-store',ServerSideEncryption:'AES256',...(condition.etag?{IfMatch:condition.etag}:condition.create?{IfNoneMatch:'*'}:{})}),{abortSignal:AbortSignal.timeout(15000)});}catch(e){if((e as {name?:string}).name==='PreconditionFailed')throw Error('VERSION_CONFLICT');throw e;}}
+ };}
+export async function readFinance():Promise<FinanceView>{const {record}=await(await adapter()).read();return {version:record?.version??null,record};}
+export async function importFinance(expectedVersion:string|null,input:unknown,owner:string){return saveFinance(await adapter(),expectedVersion,input,owner);}

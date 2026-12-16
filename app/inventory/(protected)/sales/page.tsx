@@ -1,3 +1,4 @@
+import {ManagementChooser} from '@/components/inventory/ManagementChooser';
 import Link from "next/link";
 import {PendingPaymentPanel} from '@/components/inventory/PendingPaymentPanel';
 import {notFound} from 'next/navigation';
@@ -43,7 +44,7 @@ export default async function SalesPage(props: SalesPageProps) {
   if (searchParams.view === 'turnover') {
     if (!canManage) notFound();
     return <div className="flex h-full flex-col">
-      <InventoryHeader role={role} center={<h1 className="text-base font-bold">売上</h1>}/>
+      <InventoryHeader role={role} center={<ManagementChooser admin={canManage} active="sales"/>}/>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
         <SalesAnalysisTabs today={today} canManage={canManage}/>
         <TurnoverPanel/>
@@ -52,7 +53,7 @@ export default async function SalesPage(props: SalesPageProps) {
   }
   if (searchParams.view === 'breakdown') {
     return <div className="flex h-full flex-col">
-      <InventoryHeader role={role} center={<h1 className="text-base font-bold">売上</h1>}/>
+      <InventoryHeader role={role} center={<ManagementChooser admin={canManage} active="sales"/>}/>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
         <SalesAnalysisTabs today={today} canManage={canManage}/>
         <ProductionSalesAnalysis today={today} canManage={canManage}/>
@@ -62,7 +63,7 @@ export default async function SalesPage(props: SalesPageProps) {
   if (searchParams.view === 'inventory') {
     const inventory = await loadInventoryValue(searchParams.month || undefined);
     return <div className="flex h-full flex-col">
-      <InventoryHeader role={role} center={<h1 className="text-base font-bold">売上</h1>}/>
+      <InventoryHeader role={role} center={<ManagementChooser admin={canManage} active="sales"/>}/>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
         <SalesAnalysisTabs today={today} canManage={canManage}/>
         <div className="space-y-5">
@@ -139,7 +140,7 @@ export default async function SalesPage(props: SalesPageProps) {
 
   return (
     <div className="flex h-full flex-col">
-      <InventoryHeader role={role} center={<h1 className="text-base font-bold text-gray-900">売上</h1>} />
+      <InventoryHeader role={role} center={<ManagementChooser admin={canManage} active="sales"/>} />
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
         <SalesAnalysisTabs today={today} canManage={canManage}/>
         {/* 集計をいつ作り直したか、そもそも集計が無い/読めないのかを

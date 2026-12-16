@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {parseSnapshot,bankTrend,bankTotal,waterfall,type FinanceSnapshot,type FinanceRecord} from '../lib/finance/model';
+import {saveFinance,FINANCE_CURRENT,type FinanceStorage} from '../lib/finance/persistence';
+import {financeHandlers} from '../lib/finance/http';
+// Synthetic arithmetic only. No company balances or financial source records.
+const snapshot:FinanceSnapshot={schemaVersion:1,asOf:'2026-12-16',source:{label:'合成テスト',url:'https://accounting.moneyforward.com/home',observedAt:'2026-12-16T12:00:00+09:00',syncedAt:null},bankAccounts:[{id:'a',label:'合成口座A',balance:100},{id:'b',label:'合成口座B',balance:20}],bankMonthEnds:[{date:'2026-11-30',balance:80,source:'合成月末'}],ledger:{asOf:'2026-12-16',source:'合成帳簿',months:[{month:'2026-12',revenue:100,costOfSales:30,operatingExpenses:20,netIncome:40}],balanceSheets:[{month:'2026-12',assets:150,liabilities:80,equity:70}]}};
+async function main(){
+ assert.deepEqual(parseSnapshot(snapshot,'2026-12-16'),snapshot);assert.equal(bankTotal(snapshot),120);
+ const trend=bankTrend(snapshot);assert.equal(trend.length,12);assert.equal(trend[0].date,'2026-01-31');assert.equal(trend[10].date,'2026-11-30');assert.equal(trend[10].balance,80);assert.equal(trend[11].date,'2026-12-16');assert.equal(trend[11].balance,120);assert.equal(trend[0].balance,null);assert(!trend.some(t=>t.date==='2026-12-31'));
+ const january=bankTrend({...snapshot,asOf:'2027-01-04'});assert.equal(january[0].date,'2026-02-28');assert.equal(january[10].date,'2026-12-31');
+ assert.equal(waterfall(snapshot.ledger!.months[0]).at(-1)!.end,40);assert.equal(waterfall(snapshot.ledger!.months[0]).at(-1)!.delta,-10);
+ for(const bad of [{...snapshot,asOf:'2026-99-99'},{...snapshot,asOf:'2099-12-16'},{...snapshot,bankAccounts:[...snapshot.bankAccounts,snapshot.bankAccounts[0]]},{...snapshot,bankAccounts:[{id:'a',label:'bad',balance:0.5}]},{...snapshot,bankMonthEnds:[{date:'2026-11-29',balance:1,source:'bad'}]},{...snapshot,bankMonthEnds:[{date:'2026-12-31',balance:1,source:'future'}]},{...snapshot,source:{...snapshot.source,url:'https://evil.example'}},{...snapshot,ledger:{...snapshot.ledger,balanceSheets:[{month:'2026-12',assets:1,liabilities:1,equity:1}]}},{...snapshot,ledger:{...snapshot.ledger,months:[snapshot.ledger!.months[0],snapshot.ledger!.months[0]]}}])assert.throws(()=>parseSnapshot(bad,'2026-12-16'));
+ assert.equal(parseSnapshot({...snapshot,asOf:'2026-11-30',source:{...snapshot.source,observedAt:'2026-11-30T12:00:00+09:00'},ledger:null},'2026-12-16').bankMonthEnds.length,1);
+ let record:FinanceRecord|null=null,etag:string|null=null;const history:FinanceRecord[]=[];
+ const store:FinanceStorage={read:async()=>({record,etag}),put:async(key,value,c)=>{if(key===FINANCE_CURRENT){if(c.etag!==undefined&&c.etag!==etag||c.create&&record)throw Error('VERSION_CONFLICT');record=value;etag=value.version;}else{assert(c.create);history.push(value);}}};
+ const first=await saveFinance(store,null,snapshot,'admin');assert.equal(first.importedBy,'admin');assert.equal(history.length,1);await assert.rejects(saveFinance(store,null,snapshot,'admin'),/VERSION_CONFLICT/);assert.equal(history.length,1);
+ const second=await saveFinance(store,first.version,{...snapshot,bankAccounts:[{id:'a',label:'A',balance:200}]},'admin');assert.notEqual(second.version,first.version);assert.equal(history[0].snapshot.bankAccounts[0].balance,100);assert.equal(history.length,2);
+ const concurrentStore:FinanceStorage={read:async()=>({record:first,etag:'old'}),put:async(key)=>{if(key===FINANCE_CURRENT)throw Error('VERSION_CONFLICT');}};await assert.rejects(saveFinance(concurrentStore,first.version,snapshot,'admin'),/VERSION_CONFLICT/);
+ let reads=0,writes=0;const deps={session:async()=>({ok:true as const,role:'ADMIN',owner:'admin'}),read:async()=>{reads++;return {version:null,record:null};},save:async()=>{writes++;return first;},publicOrigin:'https://public.example'};
+ const req=(body:unknown,origin='https://public.example')=>new Request('https://internal.example/api/inventory/finance',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
+ for(const role of ['EDITOR','VIEWER','Admins','STAFF']){const h=financeHandlers({...deps,session:async()=>({ok:true,role,owner:'user'})});assert.equal((await h.GET()).status,403);assert.equal((await h.POST(req({expectedVersion:null,snapshot}))).status,403);}
+ const anonymous=financeHandlers({...deps,session:async()=>({ok:false,error:'SIGN_IN_REQUIRED',status:401})});assert.equal((await anonymous.GET()).status,401);assert.equal((await anonymous.POST(req({}))).status,401);assert.equal(reads,0);assert.equal(writes,0);
+ const h=financeHandlers(deps);const get=await h.GET();assert.equal(get.status,200);assert.equal(get.headers.get('cache-control'),'private, no-store');assert.deepEqual(await get.json(),{owner:'admin',version:null,record:null});
+ assert.equal((await h.POST(req({expectedVersion:null,snapshot},'https://evil.example'))).status,403);assert.equal((await h.POST(req({expectedVersion:null,snapshot:{...snapshot,asOf:'2026-99-99'}}))).status,422);assert.equal(writes,0);assert.equal((await h.POST(req({expectedVersion:null,snapshot}))).status,200);assert.equal(writes,1);
+ assert.equal((await h.POST(new Request('https://internal.example/api/inventory/finance',{method:'POST',headers:{origin:'https://public.example','content-type':'application/json'},body:'x'.repeat(262145)}))).status,413);
+ const unknown=financeHandlers({...deps,save:async()=>{throw Error('timeout');}});const u=await unknown.POST(req({expectedVersion:null,snapshot}));assert.equal(u.status,503);assert.equal((await u.json()).error,'WRITE_RESULT_UNKNOWN');
+ const conflict=financeHandlers({...deps,save:async()=>{throw Error('VERSION_CONFLICT');}});assert.equal((await conflict.POST(req({expectedVersion:null,snapshot}))).status,409);
+ console.log('PASS finance: validation, month boundaries, missing bank vs ledger, waterfall, BS identity, immutable history/CAS, admin-only GET/POST, origin, size, unknown write reconciliation');
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

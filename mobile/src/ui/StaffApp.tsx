@@ -45,6 +45,8 @@ import type { QuantityPlanningPorts } from "../../../lib/inventory/quantityPlann
 import {InventoryPhotoPreview} from './InventoryPhotoPreview';
 import {BarcodeScanner} from "./BarcodeScanner";
 import {SalesScreen, type SalesResponse} from "./SalesScreen";
+import {ManagementScreen} from './ManagementScreen';
+import type {FinanceView} from '../../../lib/finance/model';
 import {initialAnalysisState,jstDay,type AnalysisPorts,type AnalysisState} from "../../../lib/inventory/analysisUi/model";
 import { InventoryReadError } from "../domain/readError";
 import { HomeScreen } from "./HomeScreen";
@@ -61,7 +63,7 @@ type Tab = "home" | "inventory" | "outbound" | "sales";
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 const tabs: { key: Tab; label: string; icon: IconName }[] = [
   { key: "home", label: "ホーム", icon: "home" }, { key: "inventory", label: "在庫一覧", icon: "list" },
-  { key: "outbound", label: "出庫", icon: "exit-outline" }, { key: "sales", label: "売上", icon: "stats-chart" },
+  { key: "outbound", label: "出庫", icon: "exit-outline" }, { key: "sales", label: "経営分析", icon: "stats-chart" },
 ];
 export interface StaffAppPorts extends EditorPorts {
   snapshot: SnapshotStore;
@@ -84,6 +86,7 @@ export interface StaffAppPorts extends EditorPorts {
   renderSaleOperation?:(operation:"purchases"|"invoice",close:()=>void)=>React.ReactNode;
   recalculateSales?: (signal?:AbortSignal)=>Promise<void>;
   loadSales?: (year:number,month:number,items?:boolean)=>Promise<SalesResponse>;
+  loadFinance?:()=>Promise<FinanceView>;
   loadInventoryValue?:(month?:string)=>Promise<import('../../../lib/inventory/inventoryValue').InventoryValueView>;
   loadDetail?: (id: string, expectedVersion?: string) => Promise<InventoryItem>;
   loadEditableDetail?: (id: string, expectedVersion?: string) => Promise<InventoryItem>;
@@ -646,7 +649,7 @@ export function StaffApp({ ports, offline, preview, onToggleOffline, onLogout, w
             <View style={[s.rowRight,selecting&&{width:46}]}><View style={s.quantityBox}><Text style={s.quantity}>{item.quantityUnset?"—":item.quantity}</Text></View><Text numberOfLines={1} style={s.rowLocation}>● {item.location || "未設定"}</Text></View>
             </Pressable>
           </View>} />
-      </View> : tab === "outbound" ? <OutboundEntry offline={offline}/> : tab === "sales" && ports.loadSales ? <SalesScreen openTurnoverDetails={ports.openTurnoverDetails} loadTurnover={features.sales?ports.loadTurnover:undefined} recalculateSales={ports.recalculateSales} monthlyGoals={ports.monthlyGoals} loadInventoryValue={ports.loadInventoryValue} analysis={ports.analysis} today={ports.analysisToday} analysisState={salesState} onAnalysisChange={changeAnalysis}
+      </View> : tab === "outbound" ? <OutboundEntry offline={offline}/> : tab === "sales" && ports.loadSales ? <ManagementScreen loadFinance={ports.loadFinance} offline={offline}><SalesScreen openTurnoverDetails={ports.openTurnoverDetails} loadTurnover={features.sales?ports.loadTurnover:undefined} recalculateSales={ports.recalculateSales} monthlyGoals={ports.monthlyGoals} loadInventoryValue={ports.loadInventoryValue} analysis={ports.analysis} today={ports.analysisToday} analysisState={salesState} onAnalysisChange={changeAnalysis}
         renderSaleOperation={ports.renderSaleOperation} legacyMonth={legacyMonth} onLegacyMonthChange={setLegacyMonth} canIssueDocuments={canIssueDocuments} load={ports.loadSales} offline={offline}
         onOpen={id=>{
           if (!ports.loadDetail) return;
@@ -657,7 +660,7 @@ export function StaffApp({ ports, offline, preview, onToggleOffline, onLogout, w
             setTab("inventory");
             void openItem(item,true);
           }).catch(()=>{if(attempt === detailGeneration.current)setError("商品を取得できませんでした。");});
-        }}/> : <View style={s.pending}><Text style={s.pendingText}>売上を取得できませんでした。</Text></View>}
+        }}/></ManagementScreen> : <View style={s.pending}><Text style={s.pendingText}>売上を取得できませんでした。</Text></View>}
       {tab==='inventory'&&!selected&&selecting&&<View style={s.selectionActions}>
         <View style={s.selectionHeading}><Text style={s.selectText}>{editIds.size}件選択中</Text><Pressable accessibilityRole="button" accessibilityLabel="選択解除" onPress={()=>setEditIds(new Set())}><Text style={s.selectText}>解除</Text></Pressable></View>
         <View style={{flexDirection:'row',gap:8}}>{([{mode:'edit',label:'編集',icon:'create-outline'},{mode:'undo',label:'戻る',icon:'arrow-undo-outline'},{mode:'redo',label:'進む',icon:'arrow-redo-outline'},{mode:'history',label:'履歴',icon:'time-outline'}] as const).map(action=><Pressable key={action.mode} accessibilityRole="button" accessibilityLabel={'選択商品の'+action.label} disabled={!editIds.size||offline} onPress={()=>openSelection(action.mode)} style={[action.mode==='edit'?s.primaryAction:s.secondaryAction,(!editIds.size||offline)&&{opacity:.4}]}><Ionicons name={action.icon} size={18} color={action.mode==='edit'?'white':colors.text}/><Text style={action.mode==='edit'?s.editLabel:s.selectText}>{action.label}</Text></Pressable>)}</View>

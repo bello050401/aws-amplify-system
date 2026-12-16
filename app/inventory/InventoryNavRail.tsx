@@ -35,7 +35,7 @@ export const NAV_ITEMS = [
   // 在庫への紐付けへの入口。badgeは未登録バッチ件数(usePhotoRegistrationBadge)。
   { key: "photo-registration", label: "画像登録", href: "/inventory/photo-registration", enabled: true },
   // 夜間開発指示書 §12: 在庫一覧/売上/設定という主要構成。
-  { key: "sales", label: "売上", href: "/inventory/sales", enabled: true },
+  { key: "sales", label: "経営分析", href: "/inventory/management", enabled: true },
   { key: "sale-candidates", label: "売却管理", href: "/inventory/sale-candidates", enabled: true },
   // BELLO統合改修 master指示書(2026-08-29統合改修版) §14: 「EC出品」を
   // 売上の直下へ追加 — 在庫詳細画面の既存「EC出品」リンク
@@ -169,7 +169,7 @@ export function InventoryNavRail({canIssueDocuments=false}:{canIssueDocuments?:b
           // too, via a naive prefix check) — it's current only on an exact
           // match; 設定 is current for /inventory/settings and anything
           // nested under it.
-          const isCurrent = item.href != null && (item.href === "/inventory" ? pathname === "/inventory" : pathname?.startsWith(item.href));
+          const isCurrent = item.href != null && (item.href === "/inventory" ? pathname === "/inventory" : pathname?.startsWith(item.href) || (item.key === 'sales' && pathname?.startsWith('/inventory/sales')));
           // 統合改善指示書 §10: 10px は他の一覧UI(検索/サイドバーの保
           // 管場所・カテゴリ等、多くがtext-[12px]/[13px])と比べて明ら
           // かに小さく見えていた — w-16の密度を崩さない範囲で11pxへ。

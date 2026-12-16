@@ -1,4 +1,5 @@
 import {markdownPorts} from '../runtime/service';
+import {readFinance} from '../runtime/service';
 import {wholesalePorts} from '../runtime/service';
 import {WholesaleRejectedError} from '../domain/wholesale';
 import {partnerCatalogPorts} from '../runtime/service';
@@ -179,6 +180,7 @@ export function LiveApp() {
     loadCategories: readFilterCategories,
     uploadPhoto: uploadInventoryPhoto,
     loadSales: readSales,
+    loadFinance:async()=>{try{return await readFinance(userId);}catch(error){if(error instanceof StaffSessionError)await revoke(error.message);throw error;}},
     recalculateSales,
     monthlyGoals: monthlyGoalsPorts,
     loadInventoryValue: readInventoryValue,
@@ -238,6 +240,7 @@ export function LiveApp() {
     if(results.some(r=>r.status==='rejected'))setMessage("画面を閉じましたが、端末の保存情報を消去できない項目があります。ブラウザのサイトデータを消去してください。");
   };
   if (ports) return <StaffApp key={userId} ports={{...ports,
+    loadFinance:!offline&&access?.owner===userId&&access.role==='ADMIN'?ports.loadFinance:undefined,
     loadTurnover:!offline&&access?.owner===userId&&access.role==="ADMIN"&&access.features.sales?readTurnover:undefined,
     recalculateSales:access?.owner===userId && ["ADMIN","EDITOR"].includes(access.role)?ports.recalculateSales:undefined}} offline={offline} onLogout={logout} writesEnabled={canEdit && mobileWritesEnabled()}
     canManagePartnerCatalog={access?.owner===userId && access.role==="ADMIN"}
