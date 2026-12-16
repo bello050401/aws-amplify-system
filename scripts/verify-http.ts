@@ -78,6 +78,57 @@ async function testCallerAbortIsNotReportedAsTimeout() {
   }
 }
 
+async function testRequestAbortIsRespected() {
+  globalThis.fetch = neverRespondingFetch() as unknown as typeof fetch;
+  const controller = new AbortController();
+  const request = new Request("https://example.invalid/request", { signal: controller.signal });
+  setTimeout(() => controller.abort(), 20);
+  try {
+    await fetchWithTimeout(request, undefined, { timeoutMs: 150 });
+    check(false, "Request自体のsignalによる中断を尊重する");
+  } catch (err) {
+    check(
+      !(err instanceof FetchTimeoutError) && err instanceof Error && err.name === "AbortError",
+      "Request自体のsignalによる中断を尊重する",
+    );
+  }
+}
+
+async function testExplicitSignalOverridesRequestSignal() {
+  const requestController = new AbortController();
+  requestController.abort();
+  const request = new Request("https://example.invalid/override", { signal: requestController.signal });
+  const override = new AbortController();
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    if (init?.signal?.aborted) throw abortError();
+    return new Response("ok", { status: 200 });
+  }) as typeof fetch;
+  const response = await fetchWithTimeout(request, { signal: override.signal });
+  check(response.status === 200, "明示したinit.signalはRequest.signalより優先する");
+  const withoutSignal = await fetchWithTimeout(request, { signal: null });
+  check(withoutSignal.status === 200, "明示したnullはRequest.signalの中断を引き継がない");
+}
+
+async function testFirstAbortWinsWhenRejectionIsDelayed() {
+  globalThis.fetch = ((_input: unknown, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => {
+        setTimeout(() => reject(abortError()), 100);
+      }, { once: true });
+    })) as typeof fetch;
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 10);
+  try {
+    await fetchWithTimeout("https://example.invalid/delayed", { signal: controller.signal }, { timeoutMs: 50 });
+    check(false, "先に発生した呼び出し側の中断を維持する");
+  } catch (err) {
+    check(
+      !(err instanceof FetchTimeoutError) && err instanceof Error && err.name === "AbortError",
+      "先に発生した呼び出し側の中断を維持する",
+    );
+  }
+}
+
 async function testPassesThroughOnSuccess() {
   const seen: { input: unknown; init: unknown }[] = [];
   globalThis.fetch = (async (input: unknown, init: unknown) => {
@@ -98,6 +149,9 @@ async function main() {
   try {
     await testTimesOut();
     await testCallerAbortIsNotReportedAsTimeout();
+    await testRequestAbortIsRespected();
+    await testExplicitSignalOverridesRequestSignal();
+    await testFirstAbortWinsWhenRejectionIsDelayed();
     await testPassesThroughOnSuccess();
   } finally {
     globalThis.fetch = realFetch;

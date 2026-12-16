@@ -52,15 +52,16 @@ export async function fetchWithTimeout(
   // 呼び出し側が独自の AbortSignal を渡していたら、それも尊重する
   // （どちらが先に発火しても中断できるようにする）。
   const controller = new AbortController();
-  const caller = init?.signal;
-  const onCallerAbort = () => controller.abort();
+  const caller = init?.signal !== undefined ? init.signal : (input instanceof Request ? input.signal : undefined);
+  const onCallerAbort = () => controller.abort(caller?.reason);
   if (caller) {
-    if (caller.aborted) controller.abort();
+    if (caller.aborted) onCallerAbort();
     else caller.addEventListener("abort", onCallerAbort, { once: true });
   }
 
   let timedOut = false;
   const timer = setTimeout(() => {
+    if (controller.signal.aborted) return; // The caller's abort won the race.
     timedOut = true;
     controller.abort();
   }, timeoutMs);

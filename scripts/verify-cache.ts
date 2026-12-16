@@ -72,6 +72,30 @@ function testCountCacheStoreAndInvalidate() {
   check(COUNT_TTL_MS > 0 && COUNT_TTL_MS <= 5 * 60_000, "件数: TTLが短時間に収まっている", `${COUNT_TTL_MS}ms`);
 }
 
+function testCountCacheBoundAndExpiry() {
+  const originalNow = Date.now;
+  let now = originalNow();
+  try {
+    Date.now = () => now;
+    clearInventoryCountCache();
+    for (let i = 0; i < 256; i++) writeInventoryCount(`filter-${i}`, i);
+    check(readInventoryCount("filter-0") === 0, "件数: 0件も正しくキャッシュする");
+    writeInventoryCount("filter-0", 999);
+    writeInventoryCount("filter-new", 256);
+    check(readInventoryCount("filter-1") === null, "件数: 256件を超えると最古の条件を破棄する");
+    check(readInventoryCount("filter-0") === 999, "件数: 更新した条件は最新として保持する");
+    check(readInventoryCount("filter-new") === 256, "件数: 上限到達後も新しい条件を保持する");
+
+    now += COUNT_TTL_MS;
+    check(readInventoryCount("filter-0") === null, "件数: TTLちょうどで値が失効する");
+    writeInventoryCount("fresh", 0);
+    check(readInventoryCount("fresh") === 0, "件数: 期限切れ後に正常に再登録できる");
+  } finally {
+    Date.now = originalNow;
+    clearInventoryCountCache();
+  }
+}
+
 async function testMasterCache() {
   invalidateMasterCache();
   let loads = 0;
@@ -118,6 +142,7 @@ async function testMasterCacheDoesNotCacheFailures() {
 async function main() {
   testCountCacheKey();
   testCountCacheStoreAndInvalidate();
+  testCountCacheBoundAndExpiry();
   await testMasterCache();
   await testMasterCacheDoesNotCacheFailures();
   console.log(`\n${passes} passed, ${failures} failed`);

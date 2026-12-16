@@ -34,6 +34,8 @@ import type { InventoryCursorListFilters } from "./inventoryCursorList";
 /** 同じ条件の集計をプロセス内に持つ時間。 */
 export const COUNT_TTL_MS = 60_000;
 
+// 条件の組み合わせは多数になり得るため、長寿命プロセスでも保持数を制限する。
+const MAX_COUNT_CACHE_ENTRIES = 256;
 const countCache = new Map<string, { at: number; value: number }>();
 
 export function inventoryCountCacheKey(filters: InventoryCursorListFilters): string {
@@ -46,12 +48,25 @@ export function inventoryCountCacheKey(filters: InventoryCursorListFilters): str
 
 export function readInventoryCount(key: string): number | null {
   const hit = countCache.get(key);
-  if (hit && Date.now() - hit.at < COUNT_TTL_MS) return hit.value;
+  if (!hit) return null;
+  if (Date.now() - hit.at < COUNT_TTL_MS) return hit.value;
+  countCache.delete(key);
   return null;
 }
 
 export function writeInventoryCount(key: string, value: number): void {
-  countCache.set(key, { at: Date.now(), value });
+  const now = Date.now();
+  for (const [cachedKey, entry] of countCache) {
+    if (now - entry.at >= COUNT_TTL_MS) countCache.delete(cachedKey);
+  }
+  // Rewriting a key makes it the newest entry without extending any other TTL.
+  countCache.delete(key);
+  countCache.set(key, { at: now, value });
+  while (countCache.size > MAX_COUNT_CACHE_ENTRIES) {
+    const oldest = countCache.keys().next();
+    if (oldest.done) break;
+    countCache.delete(oldest.value);
+  }
 }
 
 /**
