@@ -8,16 +8,26 @@ import {colors} from './theme';
 const yen=(v:number)=>`¥${v.toLocaleString('ja-JP',{maximumFractionDigits:0})}`;
 const timestamp=(v:string|null)=>v?new Date(v).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未確認';
 const entityLabel={individual:'個人事業',incorporation:'設立月（帰属未確定）',corporate:'法人管理表'};
-export function ManagementScreen({loadFinance,offline,children}:{loadFinance?:()=>Promise<FinanceView>;offline:boolean;children:React.ReactNode}) {
- const [section,setSection]=useState<'finance'|'sales'|null>(null);
- // Revoked/offline access unmounts the finance view and discards its in-memory data.
- useEffect(()=>{if(!loadFinance||offline)setSection(current=>current==='finance'?null:current);},[loadFinance,offline]);
+export function ManagementScreen({loadFinance,offline,children,resetKey=0,onSelectAnalysis}:{loadFinance?:()=>Promise<FinanceView>;offline:boolean;children:React.ReactNode;resetKey?:number;onSelectAnalysis?:(section:'sales'|'inventory')=>void}) {
+ const [section,setSection]=useState<'finance'|'sales'|'inventory'|null>(null);
+ const [visited,setVisited]=useState({finance:false,analysis:false});
+ useEffect(()=>{setSection(null);},[resetKey]);
+ // Access loss discards private finance state even when its report is hidden.
+ useEffect(()=>{if(!loadFinance||offline){setSection(current=>current==='finance'?null:current);setVisited(current=>({...current,finance:false}));}},[loadFinance,offline]);
+ const select=(next:'finance'|'sales'|'inventory')=>{
+  if(next==='finance'&&(!loadFinance||offline))return;
+  if(next!=='finance')onSelectAnalysis?.(next);
+  setVisited(current=>({...current,[next==='finance'?'finance':'analysis']:true}));setSection(next);
+ };
  return <View style={{flex:1,backgroundColor:colors.paper}}>
-  {section===null?<View style={s.choices} accessibilityLabel="経営分析の切り替え">
-   {loadFinance&&<Pressable accessibilityRole="tab" accessibilityState={{selected:section==='finance'}} onPress={()=>setSection('finance')} style={[s.choice,section==='finance'&&s.active]}><Text style={s.choiceText}>マネーフォワード</Text></Pressable>}
-   <Pressable accessibilityRole="tab" accessibilityState={{selected:section==='sales'}} onPress={()=>setSection('sales')} style={[s.choice,section==='sales'&&s.active]}><Text style={s.choiceText}>売上</Text></Pressable>
-  </View>:<Pressable accessibilityRole="button" accessibilityLabel="経営分析に戻る" onPress={()=>setSection(null)} style={s.back}><Text style={s.choiceText}>‹ 経営分析に戻る</Text></Pressable>}
-  {section==='finance'&&loadFinance&&!offline?<FinanceScreen load={loadFinance}/>:section==='sales'?children:<View style={s.empty}><Text style={s.heading}>経営分析</Text><Text style={s.note}>上のメニューから表示する分析を選択してください。</Text></View>}
+  {section===null?<ScrollView contentContainerStyle={s.landing} accessibilityLabel="経営分析の切り替え">
+   <Text style={s.heading}>分析を選ぶ</Text><Text style={s.note}>売上・在庫・会計から選択してください。</Text>
+   <Pressable accessibilityRole="button" accessibilityLabel="売上を開く" onPress={()=>select('sales')} style={s.choice}><Text style={s.choiceText}>売上</Text><Text style={s.note}>売上・粗利益・販売の推移</Text></Pressable>
+   <Pressable accessibilityRole="button" accessibilityLabel="在庫を開く" onPress={()=>select('inventory')} style={s.choice}><Text style={s.choiceText}>在庫</Text><Text style={s.note}>在庫金額・在庫の推移</Text></Pressable>
+   {loadFinance&&<Pressable accessibilityRole="button" accessibilityLabel="会計を開く" accessibilityState={{disabled:offline}} disabled={offline} onPress={()=>select('finance')} style={[s.choice,offline&&{opacity:0.5}]}><Text style={s.choiceText}>会計</Text><Text style={s.note}>マネーフォワード・月次・年度決算{offline?'（通信時に利用できます）':''}</Text></Pressable>}
+  </ScrollView>:null}
+  {visited.finance&&loadFinance&&!offline?<View style={[s.report,section!=='finance'&&s.hidden]} accessibilityElementsHidden={section!=='finance'} importantForAccessibility={section==='finance'?'auto':'no-hide-descendants'}><FinanceScreen load={loadFinance}/></View>:null}
+  {visited.analysis?<View style={[s.report,(section===null||section==='finance')&&s.hidden]} accessibilityElementsHidden={section===null||section==='finance'} importantForAccessibility={section===null||section==='finance'?'no-hide-descendants':'auto'}>{children}</View>:null}
  </View>;
 }
 function FinanceScreen({load}:{load:()=>Promise<FinanceView>}) {
@@ -89,5 +99,5 @@ function Comparison({rows,currentLabel,previousLabel}:{rows:{label:string,value:
 function Values({rows}:{rows:{label:string,value:number|undefined}[]}) {
  return <View style={{gap:10}}>{rows.map(row=><View key={row.label} style={s.row}><Text style={s.account}>{row.label}</Text><Text style={s.value}>{row.value===undefined?'未取得':yen(row.value)}</Text></View>)}</View>;
 }
-const s=StyleSheet.create({statementBlock:{gap:12,paddingVertical:12,borderTopWidth:1,borderBottomWidth:1,borderColor:colors.border},reference:{gap:12,padding:12,borderRadius:8,backgroundColor:'#FFF8E6'},referenceToggle:{minHeight:44,justifyContent:'center',gap:4},back:{minHeight:44,paddingHorizontal:16,justifyContent:'center',borderBottomWidth:1,borderColor:colors.border},choices:{flexDirection:'row',gap:8,padding:12,borderBottomWidth:1,borderColor:colors.border},choice:{flex:1,minHeight:48,padding:8,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:colors.surface},choiceText:{fontWeight:'700',fontSize:14,color:colors.text},active:{backgroundColor:'#DDF1F3'},empty:{flex:1,padding:24,gap:16,justifyContent:'center',alignItems:'center'},body:{padding:16,gap:16},card:{padding:16,gap:12,borderRadius:12,backgroundColor:colors.surface},heading:{fontWeight:'700',fontSize:17,color:colors.text},note:{fontSize:12,color:colors.muted,lineHeight:20},total:{fontSize:30,fontWeight:'700',color:colors.text},row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},account:{flex:1,color:colors.text,fontSize:13},value:{fontVariant:['tabular-nums'],fontSize:13,color:colors.text},button:{minHeight:44,padding:12,borderRadius:8,backgroundColor:colors.surface,justifyContent:'center',alignItems:'center'},chartDate:{fontSize:11,color:colors.muted},chartValue:{fontSize:12,color:colors.text,fontVariant:['tabular-nums']},comparisonRow:{flexDirection:'row',gap:12},comparisonCell:{flex:1},period:{fontSize:12,color:colors.text,lineHeight:18},metric:{gap:4,paddingBottom:8,borderBottomWidth:1,borderColor:colors.border},comparisonValue:{flex:1,fontSize:13,color:colors.text,fontVariant:['tabular-nums']}});
+const s=StyleSheet.create({statementBlock:{gap:12,paddingVertical:12,borderTopWidth:1,borderBottomWidth:1,borderColor:colors.border},reference:{gap:12,padding:12,borderRadius:8,backgroundColor:'#FFF8E6'},referenceToggle:{minHeight:44,justifyContent:'center',gap:4},back:{minHeight:44,paddingHorizontal:16,justifyContent:'center',borderBottomWidth:1,borderColor:colors.border},report:{flex:1},hidden:{display:'none'},landing:{padding:20,gap:16,flexGrow:1,justifyContent:'center'},choices:{flexDirection:'row',gap:8,padding:12,borderBottomWidth:1,borderColor:colors.border},choice:{minHeight:88,padding:16,gap:8,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:colors.surface},choiceText:{fontWeight:'700',fontSize:14,color:colors.text},active:{backgroundColor:'#DDF1F3'},empty:{flex:1,padding:24,gap:16,justifyContent:'center',alignItems:'center'},body:{padding:16,gap:16},card:{padding:16,gap:12,borderRadius:12,backgroundColor:colors.surface},heading:{fontWeight:'700',fontSize:17,color:colors.text},note:{fontSize:12,color:colors.muted,lineHeight:20},total:{fontSize:30,fontWeight:'700',color:colors.text},row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},account:{flex:1,color:colors.text,fontSize:13},value:{fontVariant:['tabular-nums'],fontSize:13,color:colors.text},button:{minHeight:44,padding:12,borderRadius:8,backgroundColor:colors.surface,justifyContent:'center',alignItems:'center'},chartDate:{fontSize:11,color:colors.muted},chartValue:{fontSize:12,color:colors.text,fontVariant:['tabular-nums']},comparisonRow:{flexDirection:'row',gap:12},comparisonCell:{flex:1},period:{fontSize:12,color:colors.text,lineHeight:18},metric:{gap:4,paddingBottom:8,borderBottomWidth:1,borderColor:colors.border},comparisonValue:{flex:1,fontSize:13,color:colors.text,fontVariant:['tabular-nums']}});
 

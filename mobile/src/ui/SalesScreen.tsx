@@ -17,6 +17,7 @@ import {inventoryComparisonSelection} from '../../../lib/inventory/analysisUi/in
 import type {InventoryValueView} from '../../../lib/inventory/inventoryValue';
 export interface SalesResponse {view:SalesSummaryView;forecast:null|{averageDailySales:number;projectedMonthEndSales:number;month:number;today:number;totalDaysInMonth:number};forecastUnavailable:boolean;items?:SalesTargetItem[]}
 interface SalesProps {
+  navigationRevision?:number;
   loadTurnover?:TurnoverScreenProps['load'];
   openTurnoverDetails?:TurnoverScreenProps['openDetails'];
   recalculateSales?: (signal?:AbortSignal)=>Promise<void>;
@@ -39,6 +40,7 @@ export function SalesScreen(props:SalesProps) {
   const today = props.today ?? jstDay();
   const change = onAnalysisChange;
   const [turnoverSelected,setTurnoverSelected]=useState(false);
+  useEffect(()=>{setTurnoverSelected(false);},[props.navigationRevision]);
   const turnoverOpen=turnoverSelected&&!!props.loadTurnover;
   const activeTab=turnoverOpen?'turnover':state.tab;
   const read = useAnalysis(props.analysis?.load,activeTab === 'inventory' && !state.slice ? analysisRequest(state,today) : null,!props.offline);

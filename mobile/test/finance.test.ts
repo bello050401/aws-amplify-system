@@ -27,26 +27,6 @@ test('imported bank and ledger values retain dated provenance and missing histor
 
 
 
-test('compact management back returns to chooser and revoked finance cannot remain visible',()=>{
- const ui=harness(),child=React.createElement('Text',{},'existing sales');
- const loadFinance=async()=>({version:null,record:null});
- const props={offline:false,loadFinance,children:child};
- const press=(tree:any,label:string)=>{const action=nodes(tree).find(n=>n.type==='Pressable'&&(n.props.accessibilityLabel===label||text(n)===label));assert.ok(action,label+' is reachable');action.props.onPress();};
- let tree=ui.render('ManagementScreen',props);
- press(tree,'売上');tree=ui.render('ManagementScreen',props);
- assert.match(text(tree),/existing sales/);assert.doesNotMatch(text(tree),/マネーフォワード/);
- press(tree,'経営分析に戻る');tree=ui.render('ManagementScreen',props);
- assert.doesNotMatch(text(tree),/existing sales/);press(tree,'マネーフォワード');
- tree=ui.render('ManagementScreen',props);assert.ok(nodes(tree).some(n=>typeof n.type==='function'&&n.type.name==='FinanceScreen'));
- tree=ui.render('ManagementScreen',{...props,offline:true});
- assert.ok(!nodes(tree).some(n=>typeof n.type==='function'&&n.type.name==='FinanceScreen'));
- tree=ui.render('ManagementScreen',props);press(tree,'マネーフォワード');ui.render('ManagementScreen',props);
- tree=ui.render('ManagementScreen',{...props,loadFinance:undefined});
- assert.ok(!nodes(tree).some(n=>typeof n.type==='function'&&n.type.name==='FinanceScreen'));
- tree=ui.render('ManagementScreen',{...props,loadFinance:undefined});assert.doesNotMatch(text(tree),/マネーフォワード/);press(tree,'売上');
- assert.match(text(ui.render('ManagementScreen',{...props,loadFinance:undefined})),/existing sales/);ui.dispose();
-});
-
 test('bank-only view renders exact zero markers and never joins an unobserved month',async()=>{
  const ui=harness();
  const snapshot:model.FinanceSnapshot={schemaVersion:1,asOf:'2026-12-16',source:{label:'SYNTHETIC',url:'https://accounting.moneyforward.com/',observedAt:'2026-12-16T00:00:00Z',syncedAt:null},bankAccounts:[{id:'synthetic',label:'SYNTHETIC',balance:7}],bankMonthEnds:[{date:'2026-03-31',balance:0,source:'SYNTHETIC'},{date:'2026-11-30',balance:4,source:'SYNTHETIC'}],ledger:null};
@@ -96,4 +76,27 @@ test('iPhone annual selector shows completed, unfinished and missing official ye
  assert.match(text(tree),/年度未完了/);assert.match(text(tree),/年換算額ではありません/);assert.equal(annualValues(tree)[0].props.rows[0].value,300);assert.equal(annualValues(tree)[1].props.rows[0].value,200);
  const prior=nodes(tree).find(n=>n.type==='Pressable'&&n.props.accessibilityLabel==='2025年度');assert.ok(prior);prior.props.onPress();tree=ui.render('FinanceScreen',{load});assert.match(text(tree),/年度終了/);assert.match(text(tree),/2026-08-31/);assert.match(text(tree),/期末残高として扱いません/);assert.equal(annualValues(tree)[0].props.rows[0].value,1200);assert.equal(annualValues(tree)[1].props.rows[0].value,100);
  snapshot.ledger!.months=snapshot.ledger!.months.filter(month=>month.month!=='2026-03');tree=ui.render('FinanceScreen',{load});assert.match(text(tree),/未取得月：\s*2026-03/);assert.ok(annualValues(tree)[0].props.rows.every((row:any)=>row.value===undefined));assert.ok(nodes(tree).some(n=>n.type==='ScrollView'&&n.props.horizontal&&n.props.accessibilityLabel==='対象年度'));ui.dispose();
+});
+
+test('management landing selects actual sales/inventory and resets without unmounting visited reports',()=>{
+ const ui=harness(),child=React.createElement('Text',{},'saved filters'),selected:string[]=[];
+ const props={offline:false,children:child,resetKey:0,onSelectAnalysis:(tab:string)=>selected.push(tab),loadFinance:async()=>({version:null,record:null})};
+ const render=()=>ui.render('ManagementScreen',props);
+ const press=(tree:any,label:string)=>{const button=nodes(tree).find(n=>n.props.accessibilityLabel===label);assert.ok(button,label);button.props.onPress();};
+ let tree=render();assert.deepEqual(nodes(tree).filter(n=>n.type==='Pressable').map(n=>n.props.accessibilityLabel),['売上を開く','在庫を開く','会計を開く']);
+ press(tree,'会計を開く');tree=render();const finance=nodes(tree).find(n=>typeof n.type==='function'&&n.type.name==='FinanceScreen');assert.ok(finance);
+ props.resetKey++;render();tree=render();assert.ok(nodes(tree).some(n=>n.type===finance.type),'finance instance remains mounted behind chooser');assert.equal(nodes(tree).find(n=>n.props.children?.type===finance.type)?.props.accessibilityElementsHidden,true);
+ press(tree,'在庫を開く');tree=render();assert.deepEqual(selected,['inventory']);assert.ok(nodes(tree).includes(child));
+ props.resetKey++;render();tree=render();assert.ok(nodes(tree).includes(child),'existing child stays mounted');press(tree,'売上を開く');render();assert.deepEqual(selected,['inventory','sales']);ui.dispose();
+});
+test('management revocation or offline unmounts even a hidden private finance report',()=>{
+ for(const revoke of ['offline','port']){
+  const ui=harness();let props:any={offline:false,children:null,resetKey:0,loadFinance:async()=>({version:null,record:null})};
+  let tree=ui.render('ManagementScreen',props);nodes(tree).find(n=>n.props.accessibilityLabel==='会計を開く')!.props.onPress();tree=ui.render('ManagementScreen',props);
+  assert.ok(nodes(tree).some(n=>typeof n.type==='function'&&n.type.name==='FinanceScreen'));
+  props={...props,resetKey:1};ui.render('ManagementScreen',props);ui.render('ManagementScreen',props);
+  props=revoke==='offline'?{...props,offline:true}:{...props,loadFinance:undefined};tree=ui.render('ManagementScreen',props);
+  assert.ok(!nodes(tree).some(n=>typeof n.type==='function'&&n.type.name==='FinanceScreen'));
+  tree=ui.render('ManagementScreen',props);const choice=nodes(tree).find(n=>n.props.accessibilityLabel==='会計を開く');if(revoke==='offline')assert.equal(choice?.props.disabled,true);else assert.equal(choice,undefined);ui.dispose();
+ }
 });

@@ -1,4 +1,4 @@
-import {ManagementChooser} from '@/components/inventory/ManagementChooser';
+import {ManagementShell} from '@/components/inventory/ManagementShell';
 import Link from "next/link";
 import {PendingPaymentPanel} from '@/components/inventory/PendingPaymentPanel';
 import {notFound} from 'next/navigation';
@@ -43,34 +43,34 @@ export default async function SalesPage(props: SalesPageProps) {
   const canManage = role === "ADMIN";
   if (searchParams.view === 'turnover') {
     if (!canManage) notFound();
-    return <div className="flex h-full flex-col">
-      <InventoryHeader role={role} center={<ManagementChooser admin={canManage} active="sales"/>}/>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+    return <div className="flex h-full min-h-0 flex-col">
+      <InventoryHeader role={role} center={<h1 className="font-bold">経営分析</h1>}/>
+      <ManagementShell admin={canManage} active="sales">
         <SalesAnalysisTabs today={today} canManage={canManage}/>
         <TurnoverPanel/>
-      </div>
+      </ManagementShell>
     </div>;
   }
   if (searchParams.view === 'breakdown') {
-    return <div className="flex h-full flex-col">
-      <InventoryHeader role={role} center={<ManagementChooser admin={canManage} active="sales"/>}/>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+    return <div className="flex h-full min-h-0 flex-col">
+      <InventoryHeader role={role} center={<h1 className="font-bold">経営分析</h1>}/>
+      <ManagementShell admin={canManage} active="sales">
         <SalesAnalysisTabs today={today} canManage={canManage}/>
         <ProductionSalesAnalysis today={today} canManage={canManage}/>
-      </div>
+      </ManagementShell>
     </div>;
   }
   if (searchParams.view === 'inventory') {
     const inventory = await loadInventoryValue(searchParams.month || undefined);
-    return <div className="flex h-full flex-col">
-      <InventoryHeader role={role} center={<ManagementChooser admin={canManage} active="sales"/>}/>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+    return <div className="flex h-full min-h-0 flex-col">
+      <InventoryHeader role={role} center={<h1 className="font-bold">経営分析</h1>}/>
+      <ManagementShell admin={canManage} active="inventory">
         <SalesAnalysisTabs today={today} canManage={canManage}/>
         <div className="space-y-5">
           <InventoryValuePicker key={searchParams.month} month={searchParams.month} query={searchParams}/>
           <ProductionSalesAnalysis today={today} canManage={canManage} inventory={inventory}/>
         </div>
-      </div>
+      </ManagementShell>
     </div>;
   }
 
@@ -139,9 +139,9 @@ export default async function SalesPage(props: SalesPageProps) {
   const yen = (n: number) => `¥${n.toLocaleString("ja-JP")}`;
 
   return (
-    <div className="flex h-full flex-col">
-      <InventoryHeader role={role} center={<ManagementChooser admin={canManage} active="sales"/>} />
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+    <div className="flex h-full min-h-0 flex-col">
+      <InventoryHeader role={role} center={<h1 className="font-bold">経営分析</h1>} />
+      <ManagementShell admin={canManage} active="sales">
         <SalesAnalysisTabs today={today} canManage={canManage}/>
         {/* 集計をいつ作り直したか、そもそも集計が無い/読めないのかを
             隠さずに出す —— §8「初期未集計と実0件を区別」の要件その
@@ -241,7 +241,7 @@ export default async function SalesPage(props: SalesPageProps) {
         <DailyPurchaseCosts month={`${year}-${String(month).padStart(2,'0')}`} load={readInventoryAnalysis}/>
         <MonthlySalesGoals month={`${year}-${String(month).padStart(2,'0')}`} canManage={canManage}/>
         <SalesItemsSection key={`${year}-${month}`} year={year} month={month} />
-      </div>
+      </ManagementShell>
     </div>
   );
 }
