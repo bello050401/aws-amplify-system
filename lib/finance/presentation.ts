@@ -1,4 +1,4 @@
-import type {FinanceSnapshot,LedgerMonth,ManagementKpiMonth} from './model';
+import type {ConfirmedFiscalStatement,FinanceSnapshot,LedgerMonth,ManagementKpiMonth} from './model';
 
 export function previousMonth(month:string):string {
  const [year,value]=month.split('-').map(Number);
@@ -112,6 +112,8 @@ export function fiscalYears(snapshot:FinanceSnapshot):string[]{
 }
 
 export function annualStatements(snapshot:FinanceSnapshot,year:string){
+ const exact=snapshot.fiscalStatements?.find(period=>period.start===year+'-10-01'&&period.end===(Number(year)+1)+'-09-30');
+ if(exact)return confirmedAnnualStatement(exact);
  if(!/^\d{4}$/.test(year))throw Error('INVALID_FINANCE_YEAR');
  const startMonth=year+'-10',endMonth=(Number(year)+1)+'-09';
  validMonth(startMonth);
@@ -130,7 +132,55 @@ export function annualStatements(snapshot:FinanceSnapshot,year:string){
  const balanceSheet=snapshot.ledger?.balanceSheets.filter(value=>value.month>=startMonth&&value.month<=cutoff.slice(0,7)&&cutoff>=start).sort((a,b)=>a.month.localeCompare(b.month)).at(-1);
  const balancePeriod=balanceSheet?statementPeriod(balanceSheet.month,asOf):undefined;
  const referenceMonths=snapshot.managementKpis?.months.filter(value=>value.month>=startMonth&&value.month<=endMonth)??[];
- return {year,start,end,cutoff,finished,missingMonths,total,balanceSheet,balancePeriod,referenceMonths,
+ return {year,start,end,cutoff,finished,missingMonths,total,balanceSheet,balancePeriod,referenceMonths,confirmed:undefined as ConfirmedFiscalStatement|undefined,
   label:start+'〜'+end,periodLabel:cutoff<start?'未開始':start+'〜'+cutoff+(finished?'（年度）':'（期中累計・年度未完了）'),
   status:finished?'年度終了':'年度未完了'};
 }
+
+function confirmedAnnualStatement(period:ConfirmedFiscalStatement){
+ const total:LedgerMonth={month:period.end.slice(0,7),revenue:period.profitAndLoss.revenue,costOfSales:period.profitAndLoss.costOfSales,operatingExpenses:period.profitAndLoss.operatingExpenses,netIncome:period.profitAndLoss.netIncome};
+ const balancePeriod:StatementPeriod={start:period.end,end:period.end,partial:false,label:period.end+' 時点（確定決算）',balanceLabel:period.end+' 時点（確定決算）'};
+ return {year:fiscalYearStart(period.end.slice(0,7)).slice(0,4),start:period.start,end:period.end,cutoff:period.end,finished:true,missingMonths:[] as string[],total,balanceSheet:{month:period.end.slice(0,7),...period.balanceSheet},balancePeriod,referenceMonths:[] as ManagementKpiMonth[],confirmed:period,label:period.start+'〜'+period.end,periodLabel:period.start+'〜'+period.end+'（確定決算）',status:'確定決算'};
+}
+export function annualOptions(snapshot:FinanceSnapshot){
+ const options=fiscalYears(snapshot).map(year=>({id:year,label:year+'年10月〜'+(Number(year)+1)+'年9月（月次集計）'}));
+ for(const period of snapshot.fiscalStatements??[]){
+  const exact=options.find(option=>period.start===option.id+'-10-01'&&period.end===(Number(option.id)+1)+'-09-30');
+  if(exact)exact.label=period.label+'・確定決算（'+period.start+'〜'+period.end+'）';
+  else options.push({id:'statement:'+period.id,label:period.label+'・確定決算（'+period.start+'〜'+period.end+'）'});
+ }
+ return options;
+}
+export function annualStatementView(snapshot:FinanceSnapshot,selection:string){
+ if(!selection.startsWith('statement:'))return annualStatements(snapshot,selection);
+ const period=snapshot.fiscalStatements?.find(period=>period.id===selection.slice('statement:'.length));
+ if(!period)throw Error('UNKNOWN_FISCAL_STATEMENT');
+ return confirmedAnnualStatement(period);
+}
+export function confirmedPlRows(period:ConfirmedFiscalStatement){
+ const p=period.profitAndLoss;
+ return [{label:'売上',value:p.revenue},{label:'原価',value:p.costOfSales},{label:'粗利',value:p.grossProfit},{label:'販管費',value:p.operatingExpenses},{label:'営業利益',value:p.operatingIncome},{label:'営業外損益（純額）',value:p.nonOperatingNet},{label:'経常利益',value:p.ordinaryIncome},{label:'特別損益（純額）',value:p.extraordinaryNet},{label:'税引前当期純利益',value:p.incomeBeforeTax},{label:'法人税等',value:p.incomeTax},{label:'当期純利益',value:p.netIncome}];
+}
+export type EquityPoint={date:string;equity:number|null;basis:'inferred'|'confirmed'|'observed'|'missing';source:string;note?:string};
+export function equityTrend(snapshot:FinanceSnapshot):EquityPoint[]{
+ const opening=snapshot.equityOpening,periods=snapshot.fiscalStatements??[];
+ const start=opening?.date??periods.map(period=>period.start).sort()[0];
+ if(!start)return [];
+ const cutoff=[start,...(snapshot.ledger?[snapshot.ledger.asOf]:[]),...periods.map(period=>period.end)].filter(date=>date<=snapshot.asOf).sort().at(-1)??start;
+ const points:EquityPoint[]=[];
+ if(opening)points.push({date:opening.date,equity:opening.equity,basis:opening.basis,source:opening.source.label,note:opening.note});
+ for(const period of periods)points.push({date:period.end,equity:period.balanceSheet.equity,basis:'confirmed',source:period.source.label,note:period.label+'・確定決算'});
+ for(const bs of snapshot.ledger?.balanceSheets??[]){
+  const date=statementPeriod(bs.month,snapshot.ledger!.asOf).end;
+  if(date<start)continue;
+  const confirmed=points.find(point=>point.date===date&&point.basis==='confirmed');
+  if(confirmed){if(confirmed.equity!==bs.equity)throw Error('FISCAL_STATEMENT_BALANCE_CONFLICT');continue;}
+  points.push({date,equity:bs.equity,basis:'observed',source:snapshot.ledger!.source});
+ }
+ for(const month of monthsBetween(start.slice(0,7),cutoff.slice(0,7))){
+  const date=statementPeriod(month,cutoff).end;
+  if(!points.some(point=>point.date===date&&point.basis!=='inferred'))points.push({date,equity:null,basis:'missing',source:'資料未取得'});
+ }
+ return points.sort((a,b)=>a.date.localeCompare(b.date));
+}
+export const equityBasisLabel={inferred:'推定（開始残高未確認）',confirmed:'確定資料',observed:'取得済み（月次BS）',missing:'未取得'};
