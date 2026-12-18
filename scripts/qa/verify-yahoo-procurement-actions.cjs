@@ -27,7 +27,7 @@ async function bundle(file, external = false) {
     })
   ).outputFiles[0].text;
 }
-function load(code, mods) {
+function load(code, mods, globals = {}) {
   const module = { exports: {} };
   vm.runInNewContext(code, {
     module,
@@ -40,10 +40,24 @@ function load(code, mods) {
     Set,
     console,
     setTimeout,
+    ...globals,
   });
   return module.exports;
 }
 (async () => {
+  const budgetReader = load(await bundle('lib/saleCandidates/mailReader.ts',true),{
+    '@aws-sdk/client-secrets-manager':{SecretsManagerClient:class{async send(){return {SecretString:JSON.stringify({configured:true,refreshToken:'synthetic'})};}},GetSecretValueCommand:class{}},
+    './mailAuthentication':{yahooSenderAuthenticated:()=>false,mercariSenderAuthenticated:()=>false,baseSenderAuthenticated:()=>false},
+  },{process:{env:{}},AbortSignal,URLSearchParams,fetch:async(url,options)=>{
+    if(url.includes('oauth2'))return {ok:true,json:async()=>({access_token:'synthetic'})};
+    return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(Error('budget expired')),{once:true}));
+  }});
+  await assert.rejects(()=>budgetReader.purchaseGmailReader({deadline:Date.now()-1}),/GMAIL_READ_BUDGET/);
+  const budget=await budgetReader.purchaseGmailReader({deadline:Date.now()+80});
+  const clock=Date.now();
+  // Keep a live timer: AbortSignal.timeout is unref'ed in Node.
+  const keeper=setTimeout(()=>{},500);try{await assert.rejects(()=>budget.read('synthetic'),/GMAIL_READ_BUDGET/);}finally{clearTimeout(keeper);}
+  assert(Date.now()-clock<500,'reader respects the importer overall budget');
   const domain = load(await bundle("lib/procurement/yahoo.ts"), {});
   const ledger = load(await bundle("lib/procurement/ledgerDetails.ts"), {});
   const ranges = load(await bundle("lib/procurement/yahooRange.ts"), {});
@@ -112,6 +126,7 @@ function load(code, mods) {
     },
   };
   const mods = {
+    "@/lib/systemErrors/procurement": {reportProcurementError: async()=>{}},
     "node:crypto": require("node:crypto"),
     "next/headers": { cookies: () => {} },
     "aws-amplify/storage/server": {
@@ -398,6 +413,41 @@ function load(code, mods) {
   assert(started.ok);
   assert.equal(started.from, "2026-10-15");
   assert(!(await action.startYahooProcurementAction("2026-10-15")).ok);
+  // One authenticated reader handles a bounded batch; transient failure checkpoints
+  // completed notifications and retries the failing ID without skipping it.
+  reset();
+  let reads = [], readerCount = 0, failMail = 'mail-3';
+  const originalReader = mods['@/lib/saleCandidates/mailReader'].purchaseGmailReader;
+  mods['@/lib/saleCandidates/mailReader'].purchaseGmailReader = async()=>{
+    readerCount++;
+    return {read:async(mailId)=>{
+      reads.push(mailId);
+      if(mailId===failMail)throw Error('GMAIL_RATE_LIMIT');
+      return Number(mailId.split('-')[1])%2===0
+        ? {gmailId:mailId,from:'auction-master@mail.yahoo.co.jp',subject:'Yahoo!オークション - 落札者：synthetic(a1234567890)',receivedAt:'2026-10-15T01:00:00Z',text:'商品「synthetic」を落札しました。\n商品：synthetic\nオークションID：a1234567890\n落札数量：1\n落札合計：7 円'}
+        : {gmailId:mailId,from:'auction-master@mail.yahoo.co.jp',subject:'【Yahoo!オークション】ご購入の確認',receivedAt:'2026-10-15T01:00:00Z',text:''};
+    }};
+  };
+  records.get(key('YAHOO_RUN#'+runId,'STATE')).ids=Array.from({length:12},(_,i)=>'mail-'+i);
+  mods['@/lib/systemErrors/procurement'].reportProcurementError=async()=>{throw Error('telemetry unavailable');};
+  let batch=await action.readYahooProcurementAction(runId);
+  mods['@/lib/systemErrors/procurement'].reportProcurementError=async()=>{};
+  assert.equal(batch.ok,false);
+  assert.equal(records.get(key('YAHOO_RUN#'+runId,'STATE')).index,3);
+  assert.equal(records.get(key('YAHOO_RUN#'+runId,'STATE')).leaseOwner,undefined);
+  failMail='';reads=[];
+  batch=await action.readYahooProcurementAction(runId);
+  assert.equal(batch.ok,true);assert.equal(batch.checked,11);assert.equal(batch.done,false);
+  assert.deepEqual(reads,Array.from({length:8},(_,i)=>'mail-'+(i+3)));
+  batch=await action.readYahooProcurementAction(runId);
+  assert.equal(batch.done,true);assert.equal(batch.checked,12);assert.equal(readerCount,3);
+  assert.equal(records.get(key('YAHOO_RUN#'+runId,'STATE')).unrecognized,6);
+  assert.equal(records.get(key('YAHOO_RUN#'+runId,'STATE')).events.length,7,'six parsed notices plus existing event; completed prefix not duplicated');
+  assert.equal(created.length,0,'reading never registers business records');
+  mods['@/lib/saleCandidates/mailReader'].purchaseGmailReader=async()=>({list:async()=>({messages:Array.from({length:201},(_,i)=>({id:'overflow-'+i}))})});
+  const overflow=await action.startYahooProcurementAction();
+  assert.equal(overflow.ok,false);assert.match(overflow.error,/多すぎ/);
+  mods['@/lib/saleCandidates/mailReader'].purchaseGmailReader=originalReader;
   // Merely previewing a purchase does not hide it on another retrieval.
   reset();
   preview = await action.previewYahooProcurementAction(runId);

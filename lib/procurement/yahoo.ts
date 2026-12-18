@@ -187,22 +187,26 @@ export function parseYahooPurchaseMail(
       lots,
     };
   }
+  const modernBuyerNotice = mail.authenticatedYahooSender === true &&
+    /(?:^|\n)おめでとうございます[!！]\s*(?:\n|$)/.test(t) &&
+    /(?:^|\n)商品を落札しました。\s*(?:\n|$)/.test(t);
   if (
     !/^Yahoo!オークション\s*-\s*(?:落札者|終了)\s*:/.test(s) ||
-    !/商品「[^\n]+」を落札しました。/.test(t)
+    !(/商品「[^\n]+」を落札しました。/.test(t) || modernBuyerNotice)
   )
     return null;
   const id = field(t, "オークションID"),
     name = field(t, "商品"),
-    q = Number(field(t, "落札数量")),
+    q = Number(field(t, "落札数量") || (modernBuyerNotice ? field(t, "落札個数") : "")),
     total =
-      amount(field(t, "落札合計\\(税込\\)")) ?? amount(field(t, "落札合計"));
+      amount(field(t, "落札合計\\(税込\\)")) ?? amount(field(t, "落札合計")) ?? (modernBuyerNotice ? amount(field(t, "合計落札価格")) : null);
   if (
     !auctionIdValid(id) ||
     !name ||
     !Number.isSafeInteger(q) ||
     q < 1 ||
-    total === null
+    total === null ||
+    (modernBuyerNotice && (amount(field(t, "落札単価")) === null || amount(field(t, "落札単価"))! * q !== total))
   )
     return null;
   const subjectId = s.match(/\(([a-z]?\d{6,15})\)/)?.[1];

@@ -34,3 +34,12 @@ test('unexpected registration failures preserve source and stage', async () => {
   for(const provider of ['yahoo','trefac','restage'] as const)assert.equal(await report(new Error('Unexpected transaction failure'),provider,'register'),true);
   assert.deepEqual(sent.map(s=>[s.code,s.component,s.operation]),['yahoo','trefac','restage'].map(p=>['PROCUREMENT_REGISTER_FAILED','procurement-'+p,'register']));
 });
+
+test('bounded Gmail read yields remain resumable without launching a repair',async()=>{
+ const {sent,report}=fixture();
+ assert.equal(await report(new Error('GMAIL_READ_BUDGET'),'yahoo','fetch'),false);
+ assert.equal(sent.length,0);
+ assert.equal(await report(new Error('GMAIL_UNAVAILABLE'),'yahoo','fetch'),true);
+ assert.equal(sent.length,1);
+ assert.equal(sent[0].code,'PROCUREMENT_FETCH_FAILED');
+});

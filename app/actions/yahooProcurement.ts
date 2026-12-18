@@ -57,7 +57,9 @@ async function actor() {
 }
 function message(e: unknown) {
   const m = e instanceof Error ? e.message : "";
-  return m === "GMAIL_RATE_LIMIT"
+  return m === "GMAIL_READ_BUDGET"
+    ? "取得の時間上限に達しました。「取得を続ける」で残りの通知を確認できます。"
+    : m === "GMAIL_RATE_LIMIT"
     ? "Gmailの一時的な取得制限です。少し待って「取得を続ける」を押してください。"
     : m === "GMAIL_AUTH_REQUIRED"
       ? "Gmailの再接続が必要です。売却管理の「Gmail再接続」から接続してください。"
@@ -116,17 +118,23 @@ export async function readYahooProcurementAction(id: string) {
   const pk = "YAHOO_RUN#" + id,
     owner = await claimImport(pk, "STATE", 120);
   if (!owner) return { ok: false as const, error: "別の画面で取得中です。" };
+  let progress: {events: YahooPurchaseEvent[]; index: number; unrecognized: number} | undefined;
   try {
     const r = await run(id);
-    const reader = await purchaseGmailReader(),
+    const reader = await purchaseGmailReader({deadline: Date.now() + 25000}),
       events = [...r.events] as YahooPurchaseEvent[];
     let index = Number(r.index),
       unrecognized = Number(r.unrecognized || 0);
-    for (let n = 0; n < 2 && index < r.ids.length; n++, index++) {
+    progress = {events, index, unrecognized};
+    // Reuse one authenticated reader, while bounding each action below its lease.
+    const deadline = Date.now() + 10000;
+    for (let n = 0; n < 8 && index < r.ids.length && Date.now() < deadline; n++) {
       const mail = await reader.read(r.ids[index]),
         event = parseYahooPurchaseMail(mail);
       if (event) events.push(event);
       else if (isYahooPurchaseNotice(mail.subject)) unrecognized++;
+      index++;
+      progress = {events, index, unrecognized};
     }
     await releaseImport(pk, "STATE", owner, { events, index, unrecognized });
     return {
@@ -136,8 +144,9 @@ export async function readYahooProcurementAction(id: string) {
       total: r.ids.length,
     };
   } catch (e) {
-    await reportProcurementError(e,'yahoo','fetch');
-    await releaseImport(pk, "STATE", owner);
+    // Persist before reporting: telemetry failure must never strand the lease.
+    await releaseImport(pk, "STATE", owner, progress ?? {});
+    try { await reportProcurementError(e,'yahoo','fetch'); } catch { /* Keep the retry path available. */ }
     return { ok: false as const, error: message(e) };
   }
 }

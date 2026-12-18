@@ -205,3 +205,18 @@ test("seller shipping separate from item price; later mail fills gaps without du
   assert.equal(r.id, c.id);
   assert.equal(parseYahooPurchaseMail(m), null);
 });
+
+test('authenticated modern buyer notifications use awarded quantity and exact auction total',()=>{
+ const modern={...won,authenticatedYahooSender:true,text:'おめでとうございます！\n商品を落札しました。\n商品：Synthetic chair\nオークションID：a1234567890\n終了日時：10月 15日 10時 00分\n希望個数：9\n落札個数：3\n落札単価：120 円\nかんたん決済支払期限：10月20日\n合計落札価格：360 円'};
+ for(const subject of ['Yahoo!オークション - 落札者：Synthetic chair(a1234567890)','Yahoo!オークション - 終了：Synthetic chair(a1234567890)']){
+  const event=parseYahooPurchaseMail({...modern,subject});assert(event);
+  assert.equal(event.lots[0].quantity,3);assert.equal(event.lots[0].itemTotal,360);assert.equal(event.lots[0].date,'2026-10-15');
+  assert.equal(parseYahooPurchaseMail({...modern,subject,authenticatedYahooSender:false}),null);
+ }
+ for(const text of [modern.text.replace('360 円','359 円'),modern.text.replace('落札個数：3','落札個数：0'),modern.text.replace('落札単価：120 円',''),modern.text.replace('落札個数：3',''),modern.text.replace('商品を落札しました。','商品を発送してください。')])assert.equal(parseYahooPurchaseMail({...modern,text}),null);
+ assert.equal(parseYahooPurchaseMail({...modern,subject:'Yahoo!オークション - 終了（落札者あり）：Synthetic chair(a1234567890)'}),null);
+ assert.equal(parseYahooPurchaseMail({...modern,subject:'Yahoo!オークション - 落札者：Synthetic chair(b1234567890)'}),null);
+ assert.equal(parseYahooPurchaseMail({...modern,from:'evil@example.test'}),null);
+ const first=parseYahooPurchaseMail(modern)!;
+ assert.equal(consolidateYahooPurchases([first,first],'2026-10-15','2026-10-16').length,1);
+});
