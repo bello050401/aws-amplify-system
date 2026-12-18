@@ -170,7 +170,9 @@ function NativeComparison({current,prior,currentRequest,priorRequest,metric,deta
     {inventoryScopeNotice(current.inventoryValue,prior.inventoryValue) && <Text style={s.note}>{inventoryScopeNotice(current.inventoryValue,prior.inventoryValue)}</Text>}
     {prior.metadata.inventoryHistory && <View style={s.section}>{button('過去は復元データ',()=>setShowHistory(value=>!value))}{showHistory && <Text style={s.note}>当時の記録から在庫を復元しています。{inventoryHistorySummary(prior.metadata.inventoryHistory)} {prior.metadata.inventoryHistory.limitations.join(' ')}</Text>}</View>}
     {chartContent('inventory',metric,detailed).map(({title,dimension})=>{
-      const rows=comparisonRows(current.summary.dimensions[dimension]??[],prior.summary.dimensions[dimension]??[],dimension,metric);
+      const rows=comparisonRows(current.summary.dimensions[dimension]??[],prior.summary.dimensions[dimension]??[],dimension,metric,{currentKnown:current.metadata.inventorySkuVersion===1,priorKnown:prior.metadata.inventorySkuVersion===1});
+      const categoryCounts=metric==='amount'&&dimension==='category';
+      const countText=(quantity:number,skus:number|null|undefined)=>formatMetric(quantity,'quantity')+'・'+(skus==null?'—':formatMetric(skus,'skus'));
       const open=(period:'prior'|'current',key:string,label:string)=>select({dimension,key,label,request:{...(period==='prior'?priorRequest:currentRequest),generation:(period==='prior'?prior:current).metadata.generation}});
       const known=(capture:ComparisonCapture)=>metric!=='amount'||capture.summary.records===0||unknownAmount(capture.summary,'inventory')<capture.summary.records;
       const delta=known(current)&&known(prior)?chartBasis(current.summary,metric).total-chartBasis(prior.summary,metric).total:null;
@@ -185,7 +187,7 @@ function NativeComparison({current,prior,currentRequest,priorRequest,metric,deta
               {graphSegments(rows.map(row=>row[period])).map(segment=><Path key={segment.key} d={arcPath(segment.percent,segment.offset,88)} stroke={segment.color} fill="none" strokeWidth={24} onPress={()=>open(period,segment.key,segment.label)}/>)}
               <SvgText x={110} y={103} textAnchor="middle" fill="#526359" fontSize={14}>{metric==='skus'?'SKU数':'在庫金額'}</SvgText>
               <SvgText x={110} y={127} textAnchor="middle" fill="#214d41" fontSize={19} fontWeight="700">{known(capture)?formatMetric(chartBasis(capture.summary,metric).total,metric):'—'}</SvgText>
-            </Svg></View>
+            </Svg></View>{categoryCounts && <Text style={s.pairedDate}>{countText(capture.summary.quantity,capture.summary.skus)}</Text>}
           </View>;
         })}</View>
         <Text style={s.pairedTitle}>合計の増減 {signedChange(delta,value=>formatMetric(value,metric))}</Text>
@@ -193,11 +195,12 @@ function NativeComparison({current,prior,currentRequest,priorRequest,metric,deta
         {rows.map(row=><View key={row.key} style={s.pairedRow}>
           <View style={s.pairedLabel}><View style={[s.dot,{backgroundColor:row.color}]}/><Text style={s.label}>{row.label}</Text></View>
           <View style={s.pairedNumbers}>{(['prior','current'] as const).map(period=><Pressable key={period} accessibilityRole="button" accessibilityLabel={(period==='prior'?'過去':'現在')+'の'+row.label+' '+(row[period].unknownValue?'金額未確認':formatMetric(row[period].value,metric))+'の内訳を開く'} style={[s.pairedCell,s.pairedButton]} onPress={()=>open(period,row.key,row.label)}>
-            <Text style={s.pairedValue}>{row[period].unknownValue?'—':formatMetric(row[period].value,metric)}</Text><Text style={s.pairedDate}>{row[period].unknownValue?'未確認':row[period].percent.toFixed(1)+'%'}</Text>
-          </Pressable>)}<View style={s.pairedCell}><Text style={[s.pairedValue,row.change!==null&&row.change<0&&s.decrease]}>{signedChange(row.change,value=>formatMetric(value,metric))}</Text><Text style={s.pairedDate}>{formatPercentagePointDelta(row.points)}</Text></View></View>
+            <Text style={s.pairedValue}>{row[period].unknownValue?'—':formatMetric(row[period].value,metric)}</Text>{categoryCounts && <Text style={s.pairedDate}>{countText(row[period].quantity,row[period].skuCount)}</Text>}<Text style={s.pairedDate}>{row[period].unknownValue?'未確認':row[period].percent.toFixed(1)+'%'}</Text>
+          </Pressable>)}<View style={s.pairedCell}><Text style={[s.pairedValue,row.change!==null&&row.change<0&&s.decrease]}>{signedChange(row.change,value=>formatMetric(value,metric))}</Text>{categoryCounts && <Text style={s.pairedDate}>{signedChange(row.quantityChange,value=>formatMetric(value,'quantity'))}・{signedChange(row.skuChange,value=>formatMetric(value,'skus'))}</Text>}<Text style={s.pairedDate}>{formatPercentagePointDelta(row.points)}</Text></View></View>
         </View>)}
         {(current.summary.unknown.cost>0 || prior.summary.unknown.cost>0) && metric==='amount' && <Text style={s.note}>確認できた原価で比較しています。原価未登録：過去 {prior.summary.unknown.cost}件・現在 {current.summary.unknown.cost}件。</Text>}
         {metric==='skus' && ((current.summary.unknownSkuRecords??0)>0 || (prior.summary.unknownSkuRecords??0)>0) && <Text style={s.note}>管理SKU未登録のため対象外：過去 {prior.summary.unknownSkuRecords??0}件・現在 {current.summary.unknownSkuRecords??0}件。</Text>}
+        {categoryCounts && <Text style={s.note}>SKU数はSKU内訳と同じ分類です。分類が異なる同一SKUは未分類に含むため、各行の合計は全体と一致しない場合があります。</Text>}
         <Text style={s.note}>{dimension==='skuHoldingCount'?skuHoldingNote:metric==='amount'?inventoryCompositionNote(metric):'管理SKUごとに1 SKUとして集計します。'} 増減は現在−過去、ptは構成比の差です。</Text>
       </View>;
     })}

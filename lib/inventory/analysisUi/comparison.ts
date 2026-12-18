@@ -16,14 +16,22 @@ export function comparisonBuckets(buckets:Bucket[],other:Bucket[],dimension:Dime
 }
 
 /** Both captures are aligned; unknown costs never become zero-valued changes. */
-export function comparisonRows(current:Bucket[],prior:Bucket[],dimension:Dimension,metric:Metric) {
+export function comparisonRows(current:Bucket[],prior:Bucket[],dimension:Dimension,metric:Metric,skuCapture?:{currentKnown:boolean;priorKnown:boolean}) {
   const currentRows=displayRows(comparisonBuckets(current,prior,dimension,current),metric,false,true,false,'inventory',dimension).rows;
   const priorRows=displayRows(comparisonBuckets(prior,current,dimension,current),metric,false,true,false,'inventory',dimension).rows;
   const previous=new Map(priorRows.map(row=>[row.key,row]));
   return currentRows.map(row=>{
     const before=previous.get(row.key)!;
+    const cell=(display:typeof row,buckets:Bucket[],skuKnown:boolean)=>{
+      const source=buckets.find(bucket=>bucket.key===display.key);
+      return {...display,quantity:source?.quantity??0,skuCount:skuKnown?(source?.skus??0):null};
+    };
+    const now=cell(row,current,skuCapture?.currentKnown??current.some(bucket=>bucket.skus!==undefined));
+    const old=cell(before,prior,skuCapture?.priorKnown??prior.some(bucket=>bucket.skus!==undefined));
     const known=!row.unknownValue && !before.unknownValue;
-    return {key:row.key,label:row.label,color:row.color,current:row,prior:before,
+    return {key:row.key,label:row.label,color:row.color,current:now,prior:old,
+      quantityChange:now.quantity-old.quantity,
+      skuChange:now.skuCount!==null&&old.skuCount!==null?now.skuCount-old.skuCount:null,
       change:known ? row.value-before.value : null,
       points:known && currentRows.some(item=>item.value>0) && priorRows.some(item=>item.value>0) ? row.percent-before.percent : null};
   });

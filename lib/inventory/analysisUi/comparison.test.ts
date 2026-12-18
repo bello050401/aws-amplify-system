@@ -62,3 +62,14 @@ test('percentage point signs follow the rounded visible difference',()=>{
  assert.equal(formatPercentagePointDelta(-0.051),'−0.1pt');
  assert.equal(formatPercentagePointDelta(null),'—');
 });
+
+test('category paired counts distinguish known empty category from legacy SKU absence',()=>{
+ const current=bucket('a',6);current.quantity=6;current.skus=2;
+ const prior=bucket('a',4);prior.quantity=4;prior.skus=3;
+ let row=comparisonRows([current],[prior],'category','amount',{currentKnown:true,priorKnown:true})[0];
+ assert.equal(row.current.quantity,6);assert.equal(row.current.skuCount,2);assert.equal(row.quantityChange,2);assert.equal(row.skuChange,-1);
+ row=comparisonRows([current],[],'category','amount',{currentKnown:true,priorKnown:true})[0];
+ assert.equal(row.prior.skuCount,0);assert.equal(row.skuChange,2);
+ row=comparisonRows([current],[],'category','amount',{currentKnown:true,priorKnown:false})[0];
+ assert.equal(row.prior.skuCount,null);assert.equal(row.skuChange,null);
+});

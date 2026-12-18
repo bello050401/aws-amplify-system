@@ -138,6 +138,10 @@ function summarize(build: AnalysisBuild, target: Target, facts: readonly Fact[])
     result.skus = groups.length;
     result.unknownSkuRecords = unknownSkuRecords;
     result.dimensions.skuCategory = skuBuckets(build, groups, 'skuCategory');
+    // Product category is assigned per distinct SKU, including conflicting-category UNKNOWN.
+    // Never count records in category buckets as SKU totals.
+    const categorySkus = new Map(result.dimensions.skuCategory.map(bucket=>[bucket.key,bucket.skus]));
+    for(const bucket of result.dimensions.category ?? []) bucket.skus=categorySkus.get(bucket.key) ?? 0;
     result.dimensions.skuHoldingCount = skuBuckets(build, groups, 'skuHoldingCount');
   }
   return result;
@@ -216,10 +220,19 @@ export function queryAnalysis(build: AnalysisBuild, request: AnalysisRequest, on
     if (request.target === 'inventory') build = withInventoryDisplayCategories(build);
     const selected = select(build, request);
     if (selected.status !== 'ok') return selected;
+    // Recover global identity only from this capture's full facts, never workflow membership.
+    let inventoryValue=build.inventoryValue;
+    if(inventoryValue.version===3 && build.metadata.inventorySkuVersion===1 &&
+      (inventoryValue.skuCount===undefined || inventoryValue.unknownSkuRecords===undefined)) {
+      const captured=currentSkus(build.inventory);
+      inventoryValue={...inventoryValue,
+        skuCount:inventoryValue.skuCount??captured.groups.length,
+        unknownSkuRecords:inventoryValue.unknownSkuRecords??captured.unknownSkuRecords};
+    }
     return {
       status: 'ok', target: request.target, metadata: build.metadata, period: selected.period,
       summary: summarize(build, request.target, selected.facts),
-      inventoryValue: build.inventoryValue, referenceExclusions: build.referenceExclusions,
+      inventoryValue, referenceExclusions: build.referenceExclusions,
       ...(request.target === 'acquisitions' && build.metadata.acquisitionDailyVersion === 1 && selected.period
         ? {acquisitionDaily:summarizeAcquisitionDays(selected.facts,build.metadata.unlocatedAcquisitionRecords)} : {}),
       ...(request.target === 'sales' ? {cumulativeSales:cumulativeSales(build,referenceInstant)} : {}),

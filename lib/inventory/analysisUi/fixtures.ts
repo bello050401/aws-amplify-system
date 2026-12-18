@@ -1,6 +1,6 @@
 import {CATEGORY_COLORS,TITLE_CATEGORIES} from '../analysis/categoryFromTitle';
 import {drilldownAnalysis,queryAnalysis} from '../analysis/query';
-import {isSkuDimension} from '../analysis/skus';
+import {currentSkus,isSkuDimension} from '../analysis/skus';
 import {withCurrentHoldingCounts} from '../analysis/holdings';
 import {VALUE_GROUPS,type InventoryValue} from '../inventoryValue';
 import type {AnalysisBuild,AnalysisResponse,SkuDimension,Summary,Totals} from '../analysis/types';
@@ -172,12 +172,14 @@ function summarize(rows:ProductFact[],target:Target):Summary {
 
 export function stockView(rows:ProductFact[]=stock, month?:string):InventoryValue {
   const summary = totals(rows);
+  const skuSummary = currentSkus(rows);
   const groups = VALUE_GROUPS.map(group=>{
     const items = rows.filter(row=>group.key==='selling' ? row.id!=='bench-b' : group.key==='photo' && row.id==='bench-b');
     const subtotal = totals(items);
-    return {...group,amount:subtotal.amount,quantity:subtotal.quantity,count:subtotal.records};
+    const skuSummary = currentSkus(items);
+    return {...group,amount:subtotal.amount,quantity:subtotal.quantity,count:subtotal.records,skuCount:skuSummary.groups.length,unknownSkuRecords:skuSummary.unknownSkuRecords};
   });
-  return {version:3,asOf,total:summary.amount,quantity:summary.quantity,count:summary.records,groups,other:[],issues:[],issueCount:0,
+  return {skuCount:skuSummary.groups.length,unknownSkuRecords:skuSummary.unknownSkuRecords,version:3,asOf,total:summary.amount,quantity:summary.quantity,count:summary.records,groups,other:[],issues:[],issueCount:0,
     excluded:[],unpricedCount:summary.unknown.cost,month};
 }
 function periodFor(target:Target,request:AnalysisRequest):AnalysisResponse['period'] {
@@ -212,6 +214,12 @@ export function createFixtures(mode:string|null = null):{ports:AnalysisPorts} {
     inventorySkuVersion:mode==='comparison-legacy'?undefined:1,
     ...(mode==='comparison-reconstructed' ? {accuracy:'reference-reconstructed' as const,inventoryHistory:{basis:'archived-source' as const,sourceSystem:'ZAICO' as const,sourceCapturedAt:historicDay+'T02:17:00.000Z',reconstructedAt:'2026-11-14T03:00:00.000Z',sourceKeyDigest:'synthetic',sourceRecordCount:4,unmatchedSourceRecords:0,skuBasis:'historical-baseline-and-immutable-link' as const,historicalIdentityRecords:3,currentIdentityRecords:1,unknownQuantityRecords:0,limitations:['SKUは当時の保存記録と、変更のない連携情報を確認して集計しています。']}} : {}),
   }};
+  const stripSkuCounts=(value:InventoryValue)=>{
+    delete value.skuCount; delete value.unknownSkuRecords;
+    for(const group of value.groups){delete group.skuCount;delete group.unknownSkuRecords;}
+  };
+  if(mode==='legacy-sku') stripSkuCounts(build.inventoryValue);
+  if(mode==='comparison-legacy') stripSkuCounts(historicBuild.inventoryValue);
   const ports:AnalysisPorts = {
     async load(request) {
       if (comparisonMode && request.target==='inventory' && request.daily) {

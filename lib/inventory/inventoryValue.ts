@@ -1,3 +1,4 @@
+import { inventorySku } from './analysis/skus';
 import {soldPurchaseCost} from './purchaseCost';
 import { inventoryCategoryIds } from './categories';
 import { buildDisposalSummary, type DisposalSummary } from './disposalSummary';
@@ -23,8 +24,9 @@ export interface ValueSource {
   saleEndDate?: string | null; deletedAt?: string | null;
 }
 export interface ValueIssue { id: string; sku: string; name: string; reason: string }
-export interface ValueGroup { key: string; label: string; color: string; amount: number; quantity: number; count: number }
-export interface InventoryValue {
+export interface SkuCounts { skuCount?: number; unknownSkuRecords?: number }
+export interface ValueGroup extends SkuCounts { key: string; label: string; color: string; amount: number; quantity: number; count: number }
+export interface InventoryValue extends SkuCounts {
   pendingPaymentSummary?: PendingPaymentSummary | null;
   disposalSummary?: DisposalSummary | null;
   excludesOfficeEquipment?: true;
@@ -65,7 +67,10 @@ export function selectInventoryValueRow(row: ValueSource, masters: ReadonlyMap<s
 
 export function buildInventoryValue(rows: readonly ValueSource[], categories: readonly {id:string;name:string}[], asOf: string): InventoryValue {
   const masters = new Map(categories.map(c => [c.id,c.name]));
-  const groups: ValueGroup[] = VALUE_GROUPS.map(g => ({...g, amount:0,quantity:0,count:0}));
+  const groups: ValueGroup[] = VALUE_GROUPS.map(g => ({...g, amount:0,quantity:0,count:0,skuCount:0,unknownSkuRecords:0}));
+  const skus = new Set<string>();
+  const groupSkus = new Map(groups.map(group=>[group.key,new Set<string>()]));
+  let unknownSkuRecords = 0;
   const excluded = new Map<string,{label:string;amount:number;count:number}>();
   const issues: ValueIssue[] = [];
   const seen = new Set<string>(); let unpricedCount = 0, issueCount = 0;
@@ -87,20 +92,25 @@ export function buildInventoryValue(rows: readonly ValueSource[], categories: re
     const group = groups.find(g=>g.key===groupKey)!;
     if (mappedKeys.length>1&&groupKey!=='wholesale') issue(row,`作業カテゴリが複数あります。「${group.label}」に一度だけ計上しています。`);
     if (!validPrice) {unpricedCount++;issue(row,'購入単価が未入力または不正です。数量のみ計上しています。');}
+    const sku=inventorySku(row.sku);
+    if(sku===null){unknownSkuRecords++;group.unknownSkuRecords!++;}
+    else {skus.add(sku);groupSkus.get(group.key)!.add(sku);}
     group.amount+=amount; group.quantity+=quantity; group.count++;
   }
+  for(const group of groups) group.skuCount=groupSkus.get(group.key)!.size;
   const total=groups.reduce((s,g)=>s+g.amount,0);
   if (!Number.isSafeInteger(total)) throw new Error('在庫金額が計算上限を超えています');
-  return {version:INVENTORY_VALUE_VERSION,excludesOfficeEquipment:true,asOf,total,quantity:groups.reduce((s,g)=>s+g.quantity,0),count:groups.reduce((s,g)=>s+g.count,0),groups,other:[],issues,issueCount,excluded:[...excluded.values()],unpricedCount,disposalSummary:buildDisposalSummary(rows,categories),pendingPaymentSummary:buildPendingPaymentSummary(rows,categories)};
+  return {skuCount:skus.size,unknownSkuRecords,version:INVENTORY_VALUE_VERSION,excludesOfficeEquipment:true,asOf,total,quantity:groups.reduce((s,g)=>s+g.quantity,0),count:groups.reduce((s,g)=>s+g.count,0),groups,other:[],issues,issueCount,excluded:[...excluded.values()],unpricedCount,disposalSummary:buildDisposalSummary(rows,categories),pendingPaymentSummary:buildPendingPaymentSummary(rows,categories)};
 }
 
 /** Fail closed for malformed or old snapshots; never turn a failed calculation into ¥0. */
 export function parseInventoryValue(json: string, allowLegacy = false): InventoryValue {
   const v=JSON.parse(json) as InventoryValue;
   const integer=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
+  const validSkuCounts=(item:SkuCounts)=> (item.skuCount===undefined||integer(item.skuCount))&&(item.unknownSkuRecords===undefined||integer(item.unknownSkuRecords));
   const definitions = allowLegacy && v?.version===2 ? VALUE_GROUPS.filter(g=>!['hold','coordination','other'].includes(g.key)) : VALUE_GROUPS;
-  if((v.version!==INVENTORY_VALUE_VERSION&&!(allowLegacy&&v.version===2))||!Number.isFinite(Date.parse(v.asOf))||!integer(v.total)||!integer(v.quantity)||!integer(v.count)||!integer(v.unpricedCount)||!integer(v.issueCount)||
-    !Array.isArray(v.groups)||v.groups.length!==definitions.length||v.groups.some((g,i)=>g.key!==definitions[i].key||!integer(g.amount)||!integer(g.quantity)||!integer(g.count))||
+  if(!validSkuCounts(v)||(v.version!==INVENTORY_VALUE_VERSION&&!(allowLegacy&&v.version===2))||!Number.isFinite(Date.parse(v.asOf))||!integer(v.total)||!integer(v.quantity)||!integer(v.count)||!integer(v.unpricedCount)||!integer(v.issueCount)||
+    !Array.isArray(v.groups)||v.groups.length!==definitions.length||v.groups.some((g,i)=>g.key!==definitions[i].key||!validSkuCounts(g)||!integer(g.amount)||!integer(g.quantity)||!integer(g.count))||
     v.groups.reduce((s,g)=>s+g.amount,0)!==v.total||v.groups.reduce((s,g)=>s+g.quantity,0)!==v.quantity||v.groups.reduce((s,g)=>s+g.count,0)!==v.count||
     !Array.isArray(v.issues)||!Array.isArray(v.other)||!Array.isArray(v.excluded)) throw new Error('在庫集計を確認できません');
   return {...v,groups:v.groups.map((g,i)=>({...g,label:definitions[i].label,color:definitions[i].color}))};
