@@ -9,6 +9,8 @@ import {
   getInventoryRole,
   getCurrentInventoryUserEmail,
 } from "@/lib/amplify/requireInventoryUser";
+import { gmailCooldown } from "@/lib/saleCandidates/gmailRetry";
+import { readYahooBatch, canContinueYahooReadBudget } from "@/lib/procurement/yahooReadBatch";
 import { purchaseGmailReader } from "@/lib/saleCandidates/mailReader";
 import {
   listAllInventory,
@@ -118,25 +120,26 @@ export async function readYahooProcurementAction(id: string) {
   const pk = "YAHOO_RUN#" + id,
     owner = await claimImport(pk, "STATE", 120);
   if (!owner) return { ok: false as const, error: "別の画面で取得中です。" };
+  let total = 0, failures = 0, startIndex = 0;
   let progress: {events: YahooPurchaseEvent[]; index: number; unrecognized: number} | undefined;
   try {
     const r = await run(id);
-    const reader = await purchaseGmailReader({deadline: Date.now() + 25000}),
-      events = [...r.events] as YahooPurchaseEvent[];
-    let index = Number(r.index),
-      unrecognized = Number(r.unrecognized || 0);
-    progress = {events, index, unrecognized};
-    // Reuse one authenticated reader, while bounding each action below its lease.
-    const deadline = Date.now() + 10000;
-    for (let n = 0; n < 8 && index < r.ids.length && Date.now() < deadline; n++) {
-      const mail = await reader.read(r.ids[index]),
-        event = parseYahooPurchaseMail(mail);
-      if (event) events.push(event);
-      else if (isYahooPurchaseNotice(mail.subject)) unrecognized++;
-      index++;
-      progress = {events, index, unrecognized};
+    total = r.ids.length;
+    startIndex = Number(r.index);
+    failures = Number(r.rateLimitFailures || 0);
+    const retryAfterMs = Math.max(0, Number(r.retryAt || 0) - Date.now());
+    if (retryAfterMs) {
+      await releaseImport(pk, "STATE", owner);
+      return {ok: false as const, error: message(Error('GMAIL_RATE_LIMIT')), retryAfterMs, checked: Number(r.index), total};
     }
-    await releaseImport(pk, "STATE", owner, { events, index, unrecognized });
+    progress = {events: [...r.events] as YahooPurchaseEvent[], index: Number(r.index), unrecognized: Number(r.unrecognized || 0)};
+    if (progress.index < total) {
+      const reader = await purchaseGmailReader({deferRateLimit: true, deadline: Date.now() + 20000});
+      await readYahooBatch(r.ids, progress, reader.read, parseYahooPurchaseMail,
+        mail => isYahooPurchaseNotice(mail.subject), Date.now() + 10000);
+    }
+    const {events, index, unrecognized} = progress;
+    await releaseImport(pk, "STATE", owner, { events, index, unrecognized, retryAt: 0, rateLimitFailures: 0 });
     return {
       ok: true as const,
       done: index >= r.ids.length,
@@ -145,9 +148,12 @@ export async function readYahooProcurementAction(id: string) {
     };
   } catch (e) {
     // Persist before reporting: telemetry failure must never strand the lease.
-    await releaseImport(pk, "STATE", owner, progress ?? {});
+    const retryAt = gmailCooldown(e, failures);
+    await releaseImport(pk, "STATE", owner, { ...progress, ...(retryAt ? {retryAt, rateLimitFailures: failures + 1} : {}) });
+    if (progress && canContinueYahooReadBudget(e, startIndex, progress.index))
+      return {ok: true as const, done: progress.index >= total, checked: progress.index, total};
     try { await reportProcurementError(e,'yahoo','fetch'); } catch { /* Keep the retry path available. */ }
-    return { ok: false as const, error: message(e) };
+    return { ok: false as const, error: message(e), retryAfterMs: retryAt ? Math.max(1, retryAt - Date.now()) : undefined, checked: progress?.index, total };
   }
 }
 export type YahooProcurementRow = YahooPurchase & {
