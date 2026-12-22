@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { automaticGmailWait } from "@/lib/saleCandidates/gmailRetry";
 import { defaultYahooPurchaseRange } from "@/lib/procurement/yahooRange";
 import { editYahooAmounts, initialYahooAmounts, yahooAmountError, type YahooAmountFields } from "@/lib/procurement/yahooAmounts";
 import {
@@ -34,13 +35,27 @@ export default function YahooProcurementPanel() {
     if (!confirmationDialog && dialog.current?.open) dialog.current?.close();
   }, [confirmationDialog]);
   const working = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const patch = (id: string, v: Partial<Row>) =>
     setRows((old) => old.map((r) => (r.auctionId === id ? { ...r, ...v } : r)));
   async function read(id: string) {
     setIncomplete(true);
+    let attempts = 0, waited = 0;
     for (;;) {
+      if (!mounted.current) return;
       const r = await readYahooProcurementAction(id);
-      if (!r.ok) throw Error(r.error);
+      if (!mounted.current) return;
+      if (!r.ok) {
+        const delay = r.retryAfterMs || 0;
+        if (automaticGmailWait(delay, attempts, waited)) {
+          attempts++; waited += delay;
+          setNotice(`購入通知を確認中 ${r.checked ?? 0} / ${r.total ?? 0}通。Gmailの制限解除を待って自動で続けます（約${Math.ceil(delay / 1000)}秒）。`);
+          await new Promise(resolve => setTimeout(resolve, delay));
+          continue;
+        }
+        throw Error(r.error);
+      }
       setNotice(`購入通知を確認中 ${r.checked} / ${r.total}通`);
       if (r.done) break;
     }
