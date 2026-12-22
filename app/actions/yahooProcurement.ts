@@ -11,6 +11,7 @@ import {
 } from "@/lib/amplify/requireInventoryUser";
 import { gmailCooldown } from "@/lib/saleCandidates/gmailRetry";
 import { readYahooBatch, canContinueYahooReadBudget } from "@/lib/procurement/yahooReadBatch";
+import { cachedYahooMailReader } from "@/lib/procurement/yahooMailCache";
 import { purchaseGmailReader } from "@/lib/saleCandidates/mailReader";
 import {
   listAllInventory,
@@ -33,8 +34,6 @@ import {importedStockTitle} from '@/lib/inventory/managedStockTitle';
 import { defaultYahooPurchaseRange } from "@/lib/procurement/yahooRange";
 import { yahooPurchaseUnitPrice } from "@/lib/procurement/yahooAmounts";
 import {
-  parseYahooPurchaseMail,
-  isYahooPurchaseNotice,
   consolidateYahooPurchases,
   yahooPurchaseQuery,
   yahooPurchaseId,
@@ -135,8 +134,9 @@ export async function readYahooProcurementAction(id: string) {
     progress = {events: [...r.events] as YahooPurchaseEvent[], index: Number(r.index), unrecognized: Number(r.unrecognized || 0)};
     if (progress.index < total) {
       const reader = await purchaseGmailReader({deferRateLimit: true, deadline: Date.now() + 20000});
-      await readYahooBatch(r.ids, progress, reader.read, parseYahooPurchaseMail,
-        mail => isYahooPurchaseNotice(mail.subject), Date.now() + 10000);
+      const read = cachedYahooMailReader(reader.cacheNamespace, reader.read, getImportRecord, putImportRecord);
+      await readYahooBatch(r.ids, progress, read, result => result.event,
+        result => result.unrecognized, Date.now() + 10000);
     }
     const {events, index, unrecognized} = progress;
     await releaseImport(pk, "STATE", owner, { events, index, unrecognized, retryAt: 0, rateLimitFailures: 0 });
