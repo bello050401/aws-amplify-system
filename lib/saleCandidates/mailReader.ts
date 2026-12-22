@@ -1,4 +1,5 @@
 import { gmailRetryDelay, gmailRateLimitError } from './gmailRetry';
+import {createHash} from 'node:crypto';
 import {SecretsManagerClient,GetSecretValueCommand} from '@aws-sdk/client-secrets-manager';
 import type {PurchaseMail} from './mailParser';
 import {yahooSenderAuthenticated,mercariSenderAuthenticated,baseSenderAuthenticated} from './mailAuthentication';
@@ -14,6 +15,7 @@ export async function purchaseGmailReader(options:{deadline?:number; deferRateLi
  let lastRead=0;
  const get=async(path:string)=>{for(let attempt=0;attempt<3;attempt++){const delay=500-(Date.now()-lastRead);if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay));lastRead=Date.now();const r=await boundedFetch('https://gmail.googleapis.com/gmail/v1/users/me'+path,{redirect:'error',signal:timeout(),headers:{Authorization:'Bearer '+token.access_token}});const body=await r.json();if(r.ok)return body;const code=gmailResponseError(r.status,body);if(code==='GMAIL_RATE_LIMIT'){const retry=gmailRetryDelay(r.headers.get('retry-after'));if(options.deferRateLimit||attempt===2||retry>5000)throw gmailRateLimitError(retry);await new Promise(resolve=>setTimeout(resolve,retry));continue;}throw Error(code);}throw Error('GMAIL_UNAVAILABLE');};
  return {
+  cacheNamespace:createHash('sha256').update(JSON.stringify([c.clientId,c.refreshToken])).digest('hex'),
   watch:async(topicName:string,mailbox:string)=>{
    const profile=await get('/profile');if(profile.emailAddress?.toLowerCase()!==mailbox.toLowerCase())throw Error('GMAIL_MAILBOX_MISMATCH');
    const r=await boundedFetch('https://gmail.googleapis.com/gmail/v1/users/me/watch',{method:'POST',redirect:'error',signal:timeout(),headers:{Authorization:'Bearer '+token.access_token,'Content-Type':'application/json'},body:JSON.stringify({topicName})});
