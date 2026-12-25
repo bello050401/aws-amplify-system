@@ -11,7 +11,7 @@ export function SaleAutomationSummary({value}:{value:AutomationView}){
 const reasons:Record<string,string>={NOT_UNIQUE:'出品IDに対応する商品を確認してください。',NO_ITEM_ID:'通知に商品IDがありません。商品を選択してください。',QUANTITY_UNKNOWN:'売却数量を確認してください。',SET_REVIEW:'セットの点数を確認してください。',ORDER_REVIEW:'注文状態・金額・送料を確認してください。',UNTRUSTED_MAIL:'メールの送信元認証が未確認です。',STOCK_CHANGED:'在庫情報が変更されています。',WAITING_PAYMENT:'入金待ち：在庫数量は変更していません。',CANCELLED:'キャンセルされた注文です。',HISTORICAL:'自動化開始前の通知です。重複を確認して売却登録してください。',EC_RESULT_UNCONFIRMED:'停止結果が未確認です。再送せず結果を照合します。',EC_REVIEW_REQUIRED:'販売先の紐付け・停止結果を確認してください。',SOLD_CHANNEL_PROTECTED:'販売先の商品ページを保護しています。',CHANNEL_UNSUPPORTED:'手動の売却登録をご利用ください。'};
 Object.assign(reasons,{
  CHANNEL_ORDER_ALREADY_RECORDED:'同じ注文の売却記録があるため、在庫・販売先への重複処理を停止しています。',
- MERCARI_ORDER_ALREADY_RECORDED:'同じメルカリ注文の売却記録があるため、在庫・販売先への重複処理を停止しています。',
+ MERCARI_ORDER_ALREADY_RECORDED:'同じメルカリ注文の売却記録があるため、在庫・販売先への重複処理を停止しています。他販路の停止は未確認です。EC出品で残数を確認し、在庫がなければBASEとヤフオクの出品を停止してください。',
  MERCARI_DESKTOP_WAITING:'パソコンで商品名・写真を確認する処理を待っています。',
  MERCARI_IDENTIFICATION_REVIEW:'メルカリの注文と在庫商品の一致を確認してください。',
  MERCARI_ORDER_CONTEXT_REQUIRED:'注文ページを確認する情報が不足しています。',

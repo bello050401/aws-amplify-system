@@ -63,6 +63,15 @@ test('no personal data, raw reason, business identity or instructions are forwar
  assert.equal(saleErrorReceipt('a'.repeat(64),'EC','EC_RESULT_UNCONFIRMED').includes('a'.repeat(64)),false);
  for(const reason of ['WAITING_PAYMENT','QUANTITY_UNKNOWN','UNTRUSTED_MAIL','HISTORICAL','STOCK_CHANGED','MERCARI_ORDER_ALREADY_RECORDED','CHANNEL_ORDER_ALREADY_RECORDED'])assert.equal(saleFailureSignal('WAITING',reason),null);
 });
+test('recorded Mercari review reports missing EC confirmation once per candidate without exposing order data',()=>{
+ const reason='MERCARI_ORDER_ALREADY_RECORDED';
+ assert.deepEqual(saleFailureSignal('REVIEW',reason),{code:'SALE_EC_UNCONFIRMED',surface:'server',operation:'verify',component:'sale-automation',errorClass:'Error'});
+ assert.equal(saleFailureSignal('REVIEW','CHANNEL_ORDER_ALREADY_RECORDED'),null);
+ assert.equal(saleFailureSignal('COMPLETE',reason),null);
+ const key=(id:string)=>saleErrorReceipt(id,'REVIEW',reason);
+ assert.equal(key('a'.repeat(64)),key('a'.repeat(64)));
+ assert.notEqual(key('a'.repeat(64)),key('b'.repeat(64)));
+});
 test('authentication and rate limits stay diagnosable without becoming code-repair requests',async()=>{
  for(const reason of ['YAHOO_SALE_AUTH_REQUIRED','BASE_ORDERS_AUTH_REQUIRED','YAHOO_SALE_ACCESS_DENIED','SESSION_EXPIRED'])assert.equal(saleFailureSignal('IDENTIFY',reason)?.code,'SALE_AUTH_REQUIRED');
  assert.equal(saleFailureSignal('EC','YAHOO_SALE_RATE_LIMITED')?.code,'SALE_RATE_LIMITED');

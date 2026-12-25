@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ScanCommand} from '@aws-sdk/lib-dynamodb';
+import {ScanCommand,TransactWriteCommand} from '@aws-sdk/lib-dynamodb';
 import {createRecordedMercariSaleGuard,hasRecordedMercariSale,recordedMercariOrders,MERCARI_RECORDED_SALE_REASON} from './recordedMercariSale';
 import {createDesktopJobStore} from './desktopJobStore';
 import {desktopJobId,newDesktopJob,type DesktopRequest} from './desktopJobModel';
@@ -29,7 +29,12 @@ test('worker holds obsolete IDENTIFY receipt, leaves candidate/inventory untouch
  let row:Record<string,unknown>=newDesktopJob(request,now);
  const store=createDesktopJobStore({send:async command=>{
   if(command.constructor.name==='GetCommand')return {Item:structuredClone(row)};
-  if(command.constructor.name==='PutCommand'){const put=command as import('@aws-sdk/lib-dynamodb').PutCommand;assert.equal(put.input.ExpressionAttributeValues?.[':v'],row.version);row=structuredClone(put.input.Item!);return {};}
+  if(command instanceof TransactWriteCommand){
+   const writes=command.input.TransactItems!;assert.equal(writes.length,2);
+   const put=writes[0].Put!;assert(put);assert.equal(put.TableName,'jobs');assert.equal(put.ConditionExpression,'#v=:v');assert.deepEqual(put.ExpressionAttributeNames,{'#v':'version'});assert.equal(put.ExpressionAttributeValues?.[':v'],row.version);assert.equal(put.Item?.pk,row.pk);assert.equal(put.Item?.state,'ATTENTION');
+   assert.deepEqual(writes[1],{Update:{TableName:'jobs',Key:{pk:'SALE_DESKTOP_WAKE_INDEX'},UpdateExpression:'DELETE jobIds :ids',ExpressionAttributeValues:{':ids':new Set([row.id])}}});
+   row=structuredClone(put.Item!);return {};
+  }
   throw Error('Unexpected write');
  }},'jobs',()=>now);
  const guard=createRecordedMercariSaleGuard({send:async()=>({Items:[sold]})},'inventory');
