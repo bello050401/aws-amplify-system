@@ -8,7 +8,11 @@ let blankFromSync=false,soldCategory=false,deferred=false,paymentState,plans=new
 const candidate=()=>({id:'c',state:'DONE',yahooPaymentState:paymentState,channel:market,orderId:'order',result:{sourceId:'source',soldId:fullSale||deferred?'source':'sold',soldQuantity:2,...(unlisted?{withoutEconveniListing:true}:{}),...(deferred?{quantityDeferred:true,sourceQuantity:remaining+2}:{}),remainingQuantity:remaining,updatedAt:'v1'}});
 const db={send:async c=>{let x=c.input;if(c.kind==='TransactWriteCommand'){beforeLease?.();beforeLease=undefined;const guard=x.TransactItems.find(w=>w.ConditionCheck)?.ConditionCheck;assert.equal(guard.TableName,'Inventory');assert.equal(guard.Key.id,'source');if(nullDeletion&&!guard.ConditionExpression.includes('isDeleted=:empty'))throw Error('Null undeleted inventory was blocked');if(guard.ExpressionAttributeValues[':v']!==version)throw Error('Stale inventory at EC lease');x=x.TransactItems.find(w=>w.Update).Update;}const k=x.Key?.pk??x.Item?.pk;if(c.kind==='GetCommand')return{Item:plans.has(k)?structuredClone(plans.get(k)):undefined};if(c.kind==='PutCommand'){plans.set(k,structuredClone(x.Item));return{};}const old=plans.get(k);if(old.state!==x.ExpressionAttributeValues[':review']||old.token!==x.ExpressionAttributeValues[':token'])throw Error('Concurrent');old.state='EXECUTING';return{};}};
 const make=k=>class{constructor(input){this.input=input;this.kind=k;}};
+const proofBundle=await build({entryPoints:['lib/saleCandidates/recordedContinuation.ts'],bundle:true,platform:'node',format:'cjs',write:false});
+const proofModule={exports:{}};vm.runInNewContext(proofBundle.outputFiles[0].text,{module:proofModule,exports:proofModule.exports,require});
 const mods={
+ './recordedContinuation':proofModule.exports,
+ './yahooPublicSaleEvidence':{readYahooPublicSaleEvidence:async id=>({auctionId:id,quantity:1,status:'open'})},
  '@/lib/saleCandidates/saleStockServer':{readSaleStock:async(source,remaining)=>undefined},
  '@/lib/listing/econveni/automaticYahooStop':{automaticYahooStop:async request=>{calls.push(['UI_YAHOO',request.externalId,request.reconcileOnly===true]);return {status:uiYahooResult,message:'observed'};}},
  './yahooSettlementContinuationServer':{settledYahooContinuation:async()=>false},'server-only':{},'node:crypto':require('node:crypto'),'@aws-sdk/lib-dynamodb':Object.fromEntries(['GetCommand','PutCommand','ScanCommand','UpdateCommand','TransactWriteCommand'].map(k=>[k,make(k)])),
@@ -155,6 +159,28 @@ reset();remaining=0;market='YAHOO';p=await reviewPostSale('c','owner');Object.as
 mods['@/lib/saleCandidates/store'].candidateStore=()=>({get:async()=>({...candidate(),externalListingId:market==='YAHOO'?'YAHOO-id':market==='MERCARI'?'MERCARI_SHOPS-id':'BASE-id'})});
 const auto={automatic:true,catalog:mods['@/app/actions/ecListingCatalog'].getEcListingCatalogAction,reviewStop:mods['@/app/actions/ecListingOperations'].reviewEcListingAction,executeStop:mods['@/app/actions/ecListingOperations'].executeEcListingAction,desktopMercari:async r=>{calls.push(['DESKTOP',r.externalId,r.targetQuantity]);return {status:'DONE',message:'verified title/photo/quantity'};}};
 const observeAll=()=>({remote:{productId:'bound',title:'chair',channels:Object.fromEntries(['BASE','MERCARI_SHOPS','YAHOO'].map(c=>[c,{listingId:c+'-id',state:'ACTIVE'}]))},reviews:{}});
+// Existing orders enter EC reconciliation without a sale mutation, including peer-only availability.
+{
+ const original=mods['@/lib/inventory/categoryPersistence'].getInventoryRaw;
+ const store=mods['@/lib/saleCandidates/store'],oldStore=store.candidateStore;
+ const ports={...auto,readStock:async()=>({quantity:remaining,fingerprint:'stable',members:[]}),automaticYahooStop:async r=>{calls.push(['Y_STOP',r.externalId]);return {status:'DONE',message:'verified'};}};
+ for(const n of [0,3]){
+  reset();market='MERCARI';fullSale=true;remaining=n;observation=observeAll();
+  store.candidateStore=()=>({get:async()=>({...candidate(),result:{...candidate().result,remainingQuantity:0},saleDate:'2026-12-23',unitPrice:100,quantity:2,completedBy:'BELLO_RECORDED_EC_ONLY',recordedEc:{listing:'MERCARI_SHOPS-id',productId:'bound',soldVersion:'v1'}})});
+  mods['@/lib/inventory/categoryPersistence'].getInventoryRaw=async id=>({...await original(id),saleEndDate:'2026-12-22',salePrice:200,categoryIds:['sold']});
+  const plan=await module.exports.reviewPostSaleCore(ports,'c','owner');
+  assert.equal(plan.availableQuantity,n);assert(!plan.rows.some(r=>r.channel==='MERCARI_SHOPS'));
+  const result=await module.exports.executePostSaleCore(ports,'c','owner',plan.token,true);
+  assert.equal(result.state,'COMPLETE');
+  assert.deepEqual(calls,n?[['STOCK','BASE-id',3]]:[['STOP','BASE'],['Y_STOP','YAHOO-id']]);
+  if(n)assert.equal(stock,3);
+  await module.exports.executePostSaleCore(ports,'c','owner',plan.token,true);
+  assert.equal(calls.length,n?1:2);
+ }
+ reset();observation=observeAll();observation.remote.channels.MERCARI_SHOPS.listingId='different';
+ await assert.rejects(module.exports.reviewPostSaleCore(ports,'c','owner'));assert.equal(calls.length,0);
+ mods['@/lib/inventory/categoryPersistence'].getInventoryRaw=original;store.candidateStore=oldStore;fullSale=false;
+}
 for(const saleChannel of ['BASE','YAHOO','MERCARI'])for(const count of [0,3]){
  reset();market=saleChannel;remaining=count;observation=observeAll();
  mods['@/lib/listing/econveni/saleAdjustment'].reviewSaleAdjustment=async input=>input.channel==='YAHOO'?{...input,quantity:input.remaining,beforeQuantity:5}:null;

@@ -1,3 +1,5 @@
+import {attachRecorded} from './recorded';
+import {recentRecorded,recoverHeld} from '../../../lib/saleCandidates/recordedContinuation';
 import {readSaleStock} from '@/lib/saleCandidates/saleStockServer';
 import {randomUUID} from 'node:crypto';
 import {GetCommand,PutCommand,QueryCommand,UpdateCommand,type QueryCommandInput} from '@aws-sdk/lib-dynamodb';
@@ -133,6 +135,9 @@ export async function handler(event?:{mode?:string}){
      const c=await store.get(row.candidateId);
      if(c?.state==='DONE'&&c.completedAt&&(row.phase==='REVIEW'&&!row.saleAt||row.retryRequested))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0} as AutomationJob);
      else if(c?.state==='DONE'&&row.phase==='EC'&&row.reason==='PostSaleError'&&!row.desktopRecoveryVersion&&await pendingDesktopStockRecovery(c))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,desktopRecoveryVersion:1} as AutomationJob);
+     else if(c&&recoverHeld(c,row as AutomationJob,config.enabledAt,Date.now())){
+      jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,recordedRecoveryVersion:1} as AutomationJob);
+     }
      else if(c&&canReclassifyRecordedSale(c,row as AutomationJob,config.enabledAt)){
       // Only schedule the existing guard's metadata hold; no ID repair or sale retry.
       try{if(await recordedChannelSale(c))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,bindingRecoveryVersion:1} as AutomationJob);}
@@ -154,7 +159,23 @@ export async function handler(event?:{mode?:string}){
    try{
     const manual=await get('EC_JOB:'+job.candidateId);
     if(manual?.state==='SALE_EC_ACTIVE')continue;
-    const previous=await store.get(job.candidateId);
+    let previous=await store.get(job.candidateId);
+    // A previously booked order may enter EC only. Never call sell again on this path.
+    const matched=previous&&recentRecorded(previous,config.enabledAt,Date.now())&&await recordedSale(previous);
+    // A held order must never fall through to normal registration if its sale was edited or removed.
+    if(job.recordedRecoveryVersion&&!previous?.result&&!matched){
+     job.state='SALE_AUTO_ATTENTION';job.phase='REVIEW';job.reason='STOCK_CHANGED';await save(job);attention++;continue;
+    }
+    if(previous&&matched){
+     job.recordedRecoveryVersion=1;
+     const fresh=await freshBase(previous);
+     if(!recentRecorded(fresh,config.enabledAt,Date.now())||!await attachRecorded(fresh,job,table())){
+      job.state='SALE_AUTO_ATTENTION';job.phase='REVIEW';job.reason=previous.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON;
+      await save(job);await reportSaleAutomationFailure(job.candidateId,job.phase,job.reason);attention++;continue;
+     }
+     previous=await store.get(job.candidateId);
+     if(!previous?.recordedEc||!previous.result)throw Error('EC_RESULT_UNCONFIRMED');
+    }
     if(previous?.result){
      if(!await claimAutomationStock(db,table(),previous.result.sourceId,job.candidateId))continue;
      job.inventoryId=previous.result.sourceId;

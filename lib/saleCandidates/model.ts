@@ -5,6 +5,7 @@ export const YAHOO_STATUS_LABELS:Record<YahooSaleStatus,string>={WON:'落札',AD
 export const CHANNELS:Record<SaleChannel,{label:string;market:string}>={BASE:{label:'BASE',market:'ベイス'},MERCARI:{label:'メルカリShops',market:'メルカリSHOP'},YAHOO:{label:'Yahoo!オークション',market:'ヤフオク'},DIRECT:{label:'直接取引',market:'直接取引'}};
 export type SaleCandidate={
  id:string; state:'PENDING'|'DONE'|'DELETED'|'ARCHIVED'; channel:SaleChannel; source:'GMAIL'|'DIRECT'|'INVOICE'|'BASE_API';
+ recordedEc?:{listing:string;productId?:string;soldVersion:string};
  name:string; quantity:number|null; unitPrice:number|null; orderId:string; identifierType:'ORDER'|'AUCTION'|'INVOICE'|'MANUAL';
  saleDate:string; receivedAt:string; createdAt:string; updatedAt:string; suggestedInventoryId?:string;
  shipping:number|null; orderTotal:number|null; payment:string; warnings:string[]; orderLineCount:number;

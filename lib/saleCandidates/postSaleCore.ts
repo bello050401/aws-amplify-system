@@ -1,4 +1,6 @@
 import 'server-only';
+import {recordedActor,recordedPair} from './recordedContinuation';
+import {readYahooPublicSaleEvidence} from './yahooPublicSaleEvidence';
 import {randomUUID} from 'node:crypto';
 import {futureMercariRemoval} from './mercariRemovalPolicy';
 import {GetCommand,PutCommand,ScanCommand,TransactWriteCommand} from '@aws-sdk/lib-dynamodb';
@@ -59,6 +61,13 @@ async function context(candidateId:string){
  const sold = storedSold ?? replacement;
  if(!source||!sold||source.isDeleted||source.deletedAt||sold.isDeleted||sold.deletedAt)throw new PostSaleError('売却した商品の状態を確認できません。');
  const soldChannel:EcChannel|null=c.channel==='MERCARI'?'MERCARI_SHOPS':c.channel==='BASE'?'BASE':c.channel==='YAHOO'?'YAHOO':fromMarket(String(sold.market??''));
+ if(c.recordedEc){
+  const match=recordedPair(c,sold,source,await listCategories());
+  if(c.completedBy!==recordedActor||!match||match.soldId!==c.result.soldId||match.sourceId!==c.result.sourceId||
+   match.remainingQuantity!==c.result.remainingQuantity||match.soldQuantity!==c.result.soldQuantity||
+   source.updatedAt!==c.result.updatedAt||sold.updatedAt!==c.recordedEc.soldVersion)throw new PostSaleError('登録済みの売却と現在の在庫を再確認してください。');
+  return {c,source,soldChannel,soldPack:1};
+ }
  if(c.result.quantityDeferred){
   let marker;try{marker=(typeof source.customFields==='string'?JSON.parse(source.customFields):source.customFields)?.__belloYahooPayment;}catch{}
   if(c.channel!=='YAHOO'||c.yahooPaymentState!=='WAITING'||c.result.soldId!==source.id||source.quantity!==c.result.sourceQuantity||source.quantity!==c.result.remainingQuantity+c.result.soldQuantity||marker?.state!=='WAITING'||!marker.quantityDeferred||marker.candidateId!==c.id||marker.auctionId!==c.orderId||marker.request?.quantity!==c.result.soldQuantity)throw new PostSaleError('入金待ちの商品と数量の対応が変更されています。最新の在庫を確認してください。');
@@ -149,8 +158,15 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
  const remote=observed.remote,catalog=await ports.catalog(source.id);
  if(ports.automatic&&!remote&&!resuming)throw new PostSaleError('eコンビニとの紐付け・最新状態が未確認です。');
  if(catalog.errors.length)throw new PostSaleError('販売先の紐付けを確認できません。再度確認してください。');
+ if(c.recordedEc&&!stock)throw new PostSaleError('他の保管場所の在庫を確認してください。');
+ if(c.recordedEc&&!resuming){
+  if(!remote||!soldChannel||c.recordedEc.productId&&remote.productId!==c.recordedEc.productId||
+     remote.channels[soldChannel].listingId!==c.recordedEc.listing)throw new PostSaleError('売却済みの注文と出品番号の対応を再確認してください。');
+  for(const ch of channels)if(ch!==soldChannel&&remote.channels[ch].state==='ACTIVE'&&(!remote.channels[ch].listingId||remote.channels[ch].listingId!==catalog.channels[ch]?.[source.id]?.externalId))throw new PostSaleError('他販路の出品番号を確認できません。');
+ }
  const rows:Row[]=[];
  for(const channel of channels){
+  if(c.recordedEc&&channel===soldChannel)continue;
   const prior=old?.rows.find(r=>r.channel===channel);
   if(prior?.state==='DONE'){rows.push(prior);continue;}
   if(channel==='YAHOO'&&prior?.operation==='STOP'&&(ports.automatic||prior.automaticYahooNoFee)&&(prior.state==='VERIFY_REQUIRED'||prior.dispatchState==='MAY_HAVE_SENT')){
@@ -162,8 +178,15 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
    }else rows.push(held);
    continue;
   }
-  // The requested remainder policy deliberately keeps an unsold Yahoo page running.
-  if(ports.automatic&&channel==='YAHOO'&&channel!==soldChannel&&available>0)continue;
+  if(ports.automatic&&channel==='YAHOO'&&channel!==soldChannel&&available>0){
+   const id=catalog.channels.YAHOO?.[source.id]?.externalId;
+   if(!id||!c.recordedEc)continue;
+   // The auction adapter publishes one unit per auction. Do not cancel/relist a live auction to change its quantity.
+   const actual=await readYahooPublicSaleEvidence(id).catch(()=>null);
+   const ok=actual?.status==='open'&&actual.quantity===1;
+   rows.push({channel,externalId:id,operation:'STOCK',state:ok?'DONE':'BLOCKED',beforeQuantity:actual?.quantity,targetQuantity:1,message:ok?'ヤフオクの出品数量1点を確認しました。':'オークションの出品数量を確認してください。'});
+   continue;
+  }
   if(ports.automatic&&channel==='MERCARI_SHOPS'){
    // Existing desktop requests keep their original route and receipt, including unknown results.
    if(prior){
@@ -219,7 +242,17 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
   if(fresh&&!fresh.listingId&&linked.externalId&&channel!=='BASE'&&prepared?.status!=='DONE'){
    rows.push({channel,externalId:linked.externalId,operation:available===0?'STOP':'MANUAL',state:'BLOCKED',currentState:'出品番号未確認',message:'eコンビニで出品番号が外れています。出品停止済みとは断定できないため、販売先で確認してください。別の商品への操作は行いません。'});continue;
   }
-  if(!prepared&&channel!=='BASE'&&(fresh?fresh.state!=='ACTIVE':linked.state!=='ACTIVE')&&!prior)continue;
+  if(c.recordedEc&&channel==='YAHOO'&&available===0&&!prior){
+   const actual=await readYahooPublicSaleEvidence(linked.externalId).catch(()=>null);
+   if(actual&&actual.status!=='open'){
+    const safe=actual.status==='cancelled'||actual.highestBidders===0&&actual.bids===0;
+    rows.push({channel,externalId:linked.externalId,operation:'STOP',state:safe?'DONE':'BLOCKED',message:safe?'終了済みのオークションを確認しました。':'終了したオークションの落札状況を確認してください。'});continue;
+   }
+  }
+  if(!prepared&&channel!=='BASE'&&(fresh?fresh.state!=='ACTIVE':linked.state!=='ACTIVE')&&!prior){
+   if(c.recordedEc)rows.push({channel,externalId:linked.externalId,operation:'STOP',state:'BLOCKED',message:'他販路での停止を確認できません。'});
+   continue;
+  }
   if(available===0){
    // eConveni cancellation has no server-side no-fee constraint. A sale grants no fee approval.
    if(ports.automatic&&channel==='YAHOO'){rows.push({channel,externalId:linked.externalId,operation:'STOP',state:ports.automaticYahooStop?'READY':'BLOCKED',automaticYahooNoFee:!!ports.automaticYahooStop,message:ports.automaticYahooStop?'所有者・入札・手数料なし取消の条件を確認してから停止します。':yahooFeeHold,currentState:'無料取消の確認待ち'});continue;}
@@ -271,7 +304,7 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
  const available=p.availableQuantity??p.remaining;
  const previousSourceVersion=p.sourceVersion;
  const paymentRebase=p.quantityDeferred&&p.sourceVersion!==current.source.updatedAt&&await settledYahooContinuation(candidateId,p.sourceId,p.sourceVersion,p.remaining);
- if(p.stockSnapshot){const stock=await ports.readStock?.(current.source,current.c.result!.remainingQuantity,p.stockSnapshot);if(!stock||stock.fingerprint!==p.stockSnapshot.fingerprint)throw new PostSaleError('別の保管場所を含む販売可能数が変更されています。再確認してください。');p.stockSnapshot=stock;}
+ if(p.stockSnapshot){const stock=await ports.readStock?.(current.source,current.c.result!.remainingQuantity,current.c.recordedEc?undefined:p.stockSnapshot);if(!stock||stock.fingerprint!==p.stockSnapshot.fingerprint)throw new PostSaleError('別の保管場所を含む販売可能数が変更されています。再確認してください。');p.stockSnapshot=stock;}
  if(paymentRebase){p.sourceVersion=current.source.updatedAt;p.quantityDeferred=false;}
  if(p.expiresAt<Date.now()||p.sourceVersion!==current.source.updatedAt||p.soldChannel!==current.soldChannel||p.rows.some(r=>r.channel===current.soldChannel&&r.operation!=='RELIST'&&r.operation!=='MANUAL'&&!(r.channel==='MERCARI_SHOPS'&&r.operation==='STOCK'&&available>0)))throw new PostSaleError('確認期限または対象の商品が変わりました。');
  if(ports.automatic&&p.rows.some(r=>r.channel===p.soldChannel&&!(available>0&&(r.channel==='YAHOO'&&r.operation==='RELIST'||r.channel==='MERCARI_SHOPS'&&r.operation==='STOCK'))&&!((p.quantityDeferred||current.c.yahooPaymentState==='WAITING')&&r.operation==='MANUAL')))throw new PostSaleError('販売先への操作を確認してください。');
@@ -331,7 +364,7 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
   row.state='VERIFY_REQUIRED';row.dispatchState='NOT_SENT';row.message='変更結果を確認中です。';await persist(p);
   try{
    const latest=await context(candidateId);
-   if(p.stockSnapshot){const stock=await ports.readStock?.(latest.source,latest.c.result!.remainingQuantity,p.stockSnapshot);if(stock?.fingerprint!==p.stockSnapshot.fingerprint)throw new PostSaleError('保管場所別の在庫が変わりました。');}
+   if(p.stockSnapshot){const stock=await ports.readStock?.(latest.source,latest.c.result!.remainingQuantity,latest.c.recordedEc?undefined:p.stockSnapshot);if(stock?.fingerprint!==p.stockSnapshot.fingerprint)throw new PostSaleError('保管場所別の在庫が変わりました。');}
    if(latest.source.updatedAt!==p.sourceVersion||row.channel===latest.soldChannel&&row.operation!=='RELIST'&&!(ports.automatic&&row.channel==='MERCARI_SHOPS'&&row.operation==='STOCK'&&available>0))throw new PostSaleError('在庫の状態が変わりました。');
    row.dispatchState='MAY_HAVE_SENT';await persist(p);
    if(ports.automatic&&row.channel==='YAHOO'&&row.operation==='STOP'&&row.automaticYahooNoFee&&ports.automaticYahooStop){
