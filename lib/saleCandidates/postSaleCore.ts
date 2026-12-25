@@ -104,6 +104,33 @@ async function context(candidateId:string){
  return {c,source,soldChannel,soldPack};
 }
 const key=(id:string)=>({pk:'SALE_EC#'+id});
+async function yahooStopped(id:string){
+ const actual=await readYahooPublicSaleEvidence(id,{checkCancellation:true}).catch(()=>null);
+ if(!actual||actual.auctionId!==id||actual.status==='open')return undefined;
+ return actual.highestBidders===0&&actual.bidders===0&&actual.bids===0;
+}
+// Only observe the original targets. Never give a held cancellation a second send opportunity.
+export async function verifyRecordedStops(ports:PostSalePorts,candidateId:string,actor:string):Promise<PostSalePlan>{
+ const plan=(await db.send(new GetCommand({TableName:table,Key:key(candidateId),ConsistentRead:true}))).Item as PostSalePlan|undefined;
+ if(!plan||plan.candidateId!==candidateId||plan.actor!==actor||plan.id!==candidateId)throw new PostSaleError('停止受付を確認できません。');
+ if(plan.state==='COMPLETE')return plan;
+ if(plan.state!=='ATTENTION'||!plan.rows.length||plan.rows.some(r=>r.operation!=='STOP'||!['BLOCKED','DONE'].includes(r.state)||!['YAHOO','BASE'].includes(r.channel)))return plan;
+ const {c,source,soldChannel}=await context(candidateId);
+ if(!c.recordedEc||source.id!==plan.sourceId||source.updatedAt!==plan.sourceVersion||soldChannel!==plan.soldChannel)return plan;
+ const stock=await ports.readStock?.(source,c.result!.remainingQuantity);
+ if(!stock||stock.quantity!==0||stock.fingerprint!==plan.stockSnapshot?.fingerprint)return plan;
+ const catalog=await ports.catalog(source.id);
+ if(catalog.errors.length||channels.some(ch=>(catalog.channels[ch]?.[source.id]?.externalId??null)!==(plan.listingIds?.[ch]??null)))return plan;
+ for(const r of plan.rows){
+  if(!r.externalId||r.channel===soldChannel||r.externalId!==plan.listingIds?.[r.channel])return plan;
+  if(r.channel==='BASE'){
+   const checked=await readBackBaseStop(r);if(checked.state!=='DONE')return plan;
+  }else if(!await yahooStopped(r.externalId))return plan;
+ }
+ const done:PostSalePlan={...plan,state:'COMPLETE',rows:plan.rows.map(r=>({...r,state:'DONE',message:'販売先で停止済みを確認しました。再送はしていません。'}))};
+ await db.send(new PutCommand({TableName:table,Item:{...key(candidateId),...done,updatedAt:new Date().toISOString()},ConditionExpression:'#s=:s AND #t=:t',ExpressionAttributeNames:{'#s':'state','#t':'token'},ExpressionAttributeValues:{':s':'ATTENTION',':t':plan.token}}));
+ return done;
+}
 export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,actor:string,packSizes:Partial<Record<EcChannel,number>>={}):Promise<PostSalePlan>{
  const old=(await db.send(new GetCommand({TableName:table,Key:key(candidateId),ConsistentRead:true}))).Item as (PostSalePlan&{pk:string})|undefined;
  // A detail read must never replace an empty completed receipt with a new review.
@@ -243,9 +270,8 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
    rows.push({channel,externalId:linked.externalId,operation:available===0?'STOP':'MANUAL',state:'BLOCKED',currentState:'出品番号未確認',message:'eコンビニで出品番号が外れています。出品停止済みとは断定できないため、販売先で確認してください。別の商品への操作は行いません。'});continue;
   }
   if(c.recordedEc&&channel==='YAHOO'&&available===0&&!prior){
-   const actual=await readYahooPublicSaleEvidence(linked.externalId).catch(()=>null);
-   if(actual&&actual.status!=='open'){
-    const safe=actual.status==='cancelled'||actual.highestBidders===0&&actual.bids===0;
+   const safe=await yahooStopped(linked.externalId);
+   if(safe!==undefined){
     rows.push({channel,externalId:linked.externalId,operation:'STOP',state:safe?'DONE':'BLOCKED',message:safe?'終了済みのオークションを確認しました。':'終了したオークションの落札状況を確認してください。'});continue;
    }
   }
@@ -256,6 +282,10 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
   if(available===0){
    // eConveni cancellation has no server-side no-fee constraint. A sale grants no fee approval.
    if(ports.automatic&&channel==='YAHOO'){rows.push({channel,externalId:linked.externalId,operation:'STOP',state:ports.automaticYahooStop?'READY':'BLOCKED',automaticYahooNoFee:!!ports.automaticYahooStop,message:ports.automaticYahooStop?'所有者・入札・手数料なし取消の条件を確認してから停止します。':yahooFeeHold,currentState:'無料取消の確認待ち'});continue;}
+   if(c.recordedEc&&channel==='BASE'){
+    const read=await readBackBaseStop({channel,operation:'STOP',state:'BLOCKED',externalId:linked.externalId,message:''});
+    if(read.state==='DONE'){rows.push(read);continue;}
+   }
    const review=prepared??await ports.reviewStop(source.id,channel,actor);
    rows.push({channel,externalId:linked.externalId,operation:'STOP',state:review.status==='READY'?'READY':review.status==='DONE'?'DONE':'BLOCKED',message:review.message,review,currentState:review.status==='DONE'?'停止中':fresh?.state==='ACTIVE'?'出品中':'状態確認'});
   }else if(channel==='BASE'){

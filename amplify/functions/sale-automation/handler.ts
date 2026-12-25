@@ -11,7 +11,7 @@ import {automaticSaleDecision} from '../../../lib/saleCandidates/automationPolic
 import {runAutomaticSale,type AutomationJob} from '../../../lib/saleCandidates/automationCore';
 import {exactListingInventoryIds} from '../../../lib/saleCandidates/listingMatch';
 import {getEcListingCatalogCore} from '../../../lib/listing/ecCatalogCore';
-import {reviewPostSaleCore,executePostSaleCore,type PostSalePorts} from '../../../lib/saleCandidates/postSaleCore';
+import {verifyRecordedStops,reviewPostSaleCore,executePostSaleCore,type PostSalePorts} from '../../../lib/saleCandidates/postSaleCore';
 import {stopListing} from '../../../lib/listing/stopService';
 import {automaticMercariRemoval} from '../../../lib/listing/econveni/automaticMercariRemoval';
 import {automaticYahooStop} from '../../../lib/listing/econveni/automaticYahooStop';
@@ -135,6 +135,9 @@ export async function handler(event?:{mode?:string}){
      const c=await store.get(row.candidateId);
      if(c?.state==='DONE'&&c.completedAt&&(row.phase==='REVIEW'&&!row.saleAt||row.retryRequested))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0} as AutomationJob);
      else if(c?.state==='DONE'&&row.phase==='EC'&&row.reason==='PostSaleError'&&!row.desktopRecoveryVersion&&await pendingDesktopStockRecovery(c))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,desktopRecoveryVersion:1} as AutomationJob);
+     else if(c?.state==='DONE'&&c.recordedEc&&row.phase==='REVIEW'&&row.reason==='EC_REVIEW_REQUIRED'&&!row.recordedReadback){
+      jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,recordedReadback:1} as AutomationJob);
+     }
      else if(c&&recoverHeld(c,row as AutomationJob,config.enabledAt,Date.now())){
       jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,recordedRecoveryVersion:1} as AutomationJob);
      }
@@ -179,6 +182,14 @@ export async function handler(event?:{mode?:string}){
     if(previous?.result){
      if(!await claimAutomationStock(db,table(),previous.result.sourceId,job.candidateId))continue;
      job.inventoryId=previous.result.sourceId;
+    }
+    if(job.recordedReadback){
+     if(previous?.recordedEc&&previous.result&&job.inventoryId&&
+       (await verifyRecordedStops(ec,job.candidateId,actor)).state==='COMPLETE'){
+      job.state='SALE_AUTO_COMPLETE';job.phase='COMPLETE';job.completedAt=new Date().toISOString();delete job.reason;
+      await save(job);await releaseAutomationStock(db,table(),job.inventoryId,job.candidateId);complete++;
+     }else{job.state='SALE_AUTO_ATTENTION';job.phase='REVIEW';job.reason='EC_REVIEW_REQUIRED';await save(job);attention++;}
+     continue;
     }
     const result=await runAutomaticSale(job,{now:Date.now,candidate:()=>store.get(job.candidateId),save,decide:async current=>{
      let c=await freshBase(current);

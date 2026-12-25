@@ -3,7 +3,7 @@ const {build}=require('esbuild'),vm=require('node:vm'),assert=require('node:asse
 const inputBundle=await build({entryPoints:['lib/inventory/soldOutInput.ts'],bundle:true,platform:'node',format:'cjs',write:false});
 const inputModule={exports:{}};vm.runInNewContext(inputBundle.outputFiles[0].text,{module:inputModule,exports:inputModule.exports,Date});
 let unlisted=false,unlistedMarker=true,unlistedGuardFailure=false,unlistedChecks=0,baseVisible=true,uiYahooResult='DONE';
-const built=await build({stdin:{contents:"export * from './lib/saleCandidates/postSale';export {reviewPostSaleCore,executePostSaleCore,recoverBaseStopCore} from './lib/saleCandidates/postSaleCore';",resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'cjs',write:false,plugins:[{name:'isolate-ports',setup(b){b.onResolve({filter:/.*/},a=>a.kind==='entry-point'||['./postSaleCore','./mercariRemovalPolicy','./lib/saleCandidates/postSale','./lib/saleCandidates/postSaleCore'].includes(a.path)?undefined:{path:a.path,external:true});}}]});
+const built=await build({stdin:{contents:"export * from './lib/saleCandidates/postSale';export {verifyRecordedStops,reviewPostSaleCore,executePostSaleCore,recoverBaseStopCore} from './lib/saleCandidates/postSaleCore';",resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'cjs',write:false,plugins:[{name:'isolate-ports',setup(b){b.onResolve({filter:/.*/},a=>a.kind==='entry-point'||['./postSaleCore','./mercariRemovalPolicy','./lib/saleCandidates/postSale','./lib/saleCandidates/postSaleCore'].includes(a.path)?undefined:{path:a.path,external:true});}}]});
 let blankFromSync=false,soldCategory=false,deferred=false,paymentState,plans=new Map(),calls=[],stock=5,title='【在庫5】椅子',remaining=3,market='MERCARI',version='v1',remoteFailure=false,sourceCount=null,soldCount=2,saleIdentity=true,fullSale=false,soldOrder='order',soldVersion=null,selling=false,deleted=false,observation={remote:null,reviews:{}},reviewFailure=false,beforeLease,nullDeletion=false;
 const candidate=()=>({id:'c',state:'DONE',yahooPaymentState:paymentState,channel:market,orderId:'order',result:{sourceId:'source',soldId:fullSale||deferred?'source':'sold',soldQuantity:2,...(unlisted?{withoutEconveniListing:true}:{}),...(deferred?{quantityDeferred:true,sourceQuantity:remaining+2}:{}),remainingQuantity:remaining,updatedAt:'v1'}});
 const db={send:async c=>{let x=c.input;if(c.kind==='TransactWriteCommand'){beforeLease?.();beforeLease=undefined;const guard=x.TransactItems.find(w=>w.ConditionCheck)?.ConditionCheck;assert.equal(guard.TableName,'Inventory');assert.equal(guard.Key.id,'source');if(nullDeletion&&!guard.ConditionExpression.includes('isDeleted=:empty'))throw Error('Null undeleted inventory was blocked');if(guard.ExpressionAttributeValues[':v']!==version)throw Error('Stale inventory at EC lease');x=x.TransactItems.find(w=>w.Update).Update;}const k=x.Key?.pk??x.Item?.pk;if(c.kind==='GetCommand')return{Item:plans.has(k)?structuredClone(plans.get(k)):undefined};if(c.kind==='PutCommand'){plans.set(k,structuredClone(x.Item));return{};}const old=plans.get(k);if(old.state!==x.ExpressionAttributeValues[':review']||old.token!==x.ExpressionAttributeValues[':token'])throw Error('Concurrent');old.state='EXECUTING';return{};}};
@@ -176,6 +176,16 @@ const observeAll=()=>({remote:{productId:'bound',title:'chair',channels:Object.f
   if(n)assert.equal(stock,3);
   await module.exports.executePostSaleCore(ports,'c','owner',plan.token,true);
   assert.equal(calls.length,n?1:2);
+  if(n===0){
+   const old=plans.get('SALE_EC#c');old.state='ATTENTION';old.rows.forEach(r=>r.state='BLOCKED');
+   const verify=()=>module.exports.verifyRecordedStops(ports,'c','owner');
+   assert.equal((await verify()).state,'ATTENTION');
+   baseVisible=false;assert.equal((await verify()).state,'ATTENTION');
+   const yahoo=mods['./yahooPublicSaleEvidence'],read=yahoo.readYahooPublicSaleEvidence;
+   yahoo.readYahooPublicSaleEvidence=async auctionId=>({auctionId,status:'cancelled',bids:0,bidders:0,highestBidders:0});
+   assert.equal((await verify()).state,'COMPLETE');assert.equal(calls.length,2);
+   yahoo.readYahooPublicSaleEvidence=read;baseVisible=true;
+  }
  }
  reset();observation=observeAll();observation.remote.channels.MERCARI_SHOPS.listingId='different';
  await assert.rejects(module.exports.reviewPostSaleCore(ports,'c','owner'));assert.equal(calls.length,0);

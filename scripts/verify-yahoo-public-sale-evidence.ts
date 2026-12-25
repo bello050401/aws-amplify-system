@@ -63,3 +63,9 @@ test('reprocessing an authenticated WON enriches legacy provenance and preserves
  const legacy={...candidate,yahooAuthenticatedWonAt:undefined};const repaired=mergeYahooNotification(legacy,candidate);assert.equal(repaired.yahooAuthenticatedWonAt,candidate.yahooAuthenticatedWonAt);assert.equal(repaired.state,'PENDING');assert.equal(repaired.id,legacy.id);
  const receipt={sourceId:'source',soldId:'sold',soldQuantity:1,remainingQuantity:3,updatedAt:at};const completed=mergeYahooNotification({...legacy,state:'DONE',result:receipt},candidate);assert.equal(completed.state,'DONE');assert.equal(completed.result,receipt);assert.equal(completed.yahooAuthenticatedWonAt,candidate.yahooAuthenticatedWonAt);
 });
+test('only an exact cancelled Yahoo page can verify a 404 during stop readback',async()=>{
+ const read=(body:string,checkCancellation=true)=>readYahooPublicSaleEvidence(id,{checkCancellation,fetchImpl:async()=>new Response(body,{status:404,headers:{'content-type':'text/html'}})});
+ const cancelled=html({status:'cancelled',bids:0,biddersNum:0,highestBidders:{totalHighestBidders:0}});
+ assert.equal((await read(cancelled)).status,'cancelled');
+ await assert.rejects(read(cancelled,false));await assert.rejects(read('missing'));await assert.rejects(read(html()));await assert.rejects(read(html({status:'cancelled',auctionId:'m1251432759'})));
+});
