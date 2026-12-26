@@ -24,7 +24,7 @@ export async function handler(event?:{source?:string;historyId?:string}){
  const base=!push||pending?await importBaseOrdersCore(db,table,()=>baseAccessToken(db,process.env.BASE_OAUTH_TOKEN_TABLE_NAME!,async()=>{
   const result=await new SecretsManagerClient({}).send(new GetSecretValueCommand({SecretId:'bello/base-app-credentials'}));
   const p=JSON.parse(result.SecretString??'{}');return p.configured&&p.clientId&&p.clientSecret?{clientId:p.clientId,clientSecret:p.clientSecret}:null;
- }),fetch,{eventDriven:pending,slowRecovery}):undefined;
+ }),fetch,{eventDriven:pending}):undefined;
  if(pending&&base?.ok&&!base.busy&&!base.more&&base.scanEnd&&Date.parse(base.scanEnd.replace(' ','T')+'+09:00')>=Math.floor(Date.parse(wake!.requestedAt)/1000)*1000){
   try{await db.send(new UpdateCommand({TableName:table,Key:{id:'BASE_MAIL_WAKE'},UpdateExpression:'SET handledRevision=:revision',ConditionExpression:'revision=:revision',ExpressionAttributeValues:{':revision':wake!.revision}}));}catch(e){if((e as Error).name!=='ConditionalCheckFailedException')throw e;}
  }else if(pending&&base?.ok&&!base.busy&&!base.more){base.more=true;}

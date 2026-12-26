@@ -12,9 +12,10 @@ export async function importBaseOrdersCore(db:DynamoDBDocumentClient,table:strin
  try{await db.send(new UpdateCommand({TableName:table,Key:{id:'BASE_IMPORT_LOCK'},UpdateExpression:'SET ownerId=:o,expiresAt=:e',ConditionExpression:'attribute_not_exists(expiresAt) OR expiresAt<:n',ExpressionAttributeValues:{':o':owner,':e':now+210000,':n':now}}));}catch(e){if((e as Error).name==='ConditionalCheckFailedException')return {ok:true,busy:true,created:0};throw e;}
  try{
  const previous=(await db.send(new GetCommand({TableName:table,Key:{id:'BASE_IMPORT_STATUS'},ConsistentRead:true}))).Item;
- const completedAge=now-Date.parse(previous?.lastCompletedAt);
- if(options.slowRecovery&&!options.eventDriven&&!previous?.error&&!previous?.start&&completedAge>=0&&completedAge<1800000)return {ok:true,created:0,skipped:true};
- if(!options.eventDriven&&previous?.lastAttemptAt&&now-Date.parse(previous.lastAttemptAt)<240000&&!previous.error)return {ok:true,created:0,skipped:true};
+ // Gmail delivery says nothing about BASE order coverage. Only coalesce
+ // near-simultaneous duplicate polls. A mail wake or unfinished page runs immediately.
+ const age=now-Date.parse(previous?.lastAttemptAt);
+ if(!options.eventDriven&&!previous?.error&&!previous?.start&&age>=0&&age<15000)return {ok:true,created:0,skipped:true};
  const jst=(t:number)=>new Date(t+9*3600000).toISOString().slice(0,19).replace('T',' ');
  let created=0,offset=Number(previous?.offset||0);const start=previous?.start??jst(Math.min(now-7*86400000,previous?.lastCompletedAt?Date.parse(previous.lastCompletedAt)-86400000:now)),end=previous?.end??jst(now);
  try{
