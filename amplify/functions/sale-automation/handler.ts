@@ -1,3 +1,4 @@
+import {baseOrderOwner,refreshBaseOrderLink} from '../../../lib/listing/econveni/saleAdjustment';
 import {attachRecorded} from './recorded';
 import {recentRecorded,recoverHeld} from '../../../lib/saleCandidates/recordedContinuation';
 import {readSaleStock} from '@/lib/saleCandidates/saleStockServer';
@@ -170,7 +171,7 @@ export async function handler(event?:{mode?:string}){
      job.state='SALE_AUTO_ATTENTION';job.phase='REVIEW';job.reason='STOCK_CHANGED';await save(job);attention++;continue;
     }
     if(previous&&matched){
-     job.recordedRecoveryVersion=1;
+     job.recordedRecoveryVersion=previous.channel==='BASE'?2:1;
      const fresh=await freshBase(previous);
      if(!recentRecorded(fresh,config.enabledAt,Date.now())||!await attachRecorded(fresh,job,table())){
       job.state='SALE_AUTO_ATTENTION';job.phase='REVIEW';job.reason=previous.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON;
@@ -195,7 +196,18 @@ export async function handler(event?:{mode?:string}){
      let c=await freshBase(current);
      if(await recordedSale(c))return {kind:'REVIEW',reason:c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON};
      if(c.channel==='YAHOO'&&Date.parse(c.yahooAuthenticatedWonAt??'')>=Date.parse(config.enabledAt))c=await completeYahooSaleFacts(c,db,table());
-     const ids=c.channel!=='DIRECT'?await exactListingInventoryIds(c.channel==='MERCARI'?'MERCARI_SHOPS':c.channel,c.externalListingId??''):[];
+     let ids=c.channel!=='DIRECT'?await exactListingInventoryIds(c.channel==='MERCARI'?'MERCARI_SHOPS':c.channel,c.externalListingId??''):[];
+     if(!ids.length&&c.source==='BASE_API'&&c.channel==='BASE'&&c.baseProductId&&c.externalListingId&&
+        recentRecorded(c,config.enabledAt,Date.now())&&!c.warnings.length&&c.baseDispatchStatus==='ordered'){
+      const owner=await baseOrderOwner(c.baseProductId);
+      const item=owner?await getInventoryRaw(owner):null;
+      // Never auto-sell from a newly resolved page edited after the order.
+      if(owner&&item&&Date.parse(String(item.updatedAt))<Date.parse(c.receivedAt)&&
+         await refreshBaseOrderLink(owner,c.baseProductId,c.externalListingId,c.name)){
+       const resolved=await exactListingInventoryIds('BASE',c.externalListingId);
+       if(resolved.length===1&&resolved[0]===owner)ids=resolved;
+      }
+     }
      if(c.yahooSaleEvidence?.source==='TRUSTED_NOTICE_LINKED_CLOSED_LISTING'){
       const proof=c.yahooSaleEvidence,item=ids.length===1?await getInventoryRaw(ids[0]):null;
       if(ids.length!==1||ids[0]!==proof.inventoryId||!item||item.updatedAt!==proof.inventoryVersion)return {kind:'REVIEW',reason:'STOCK_CHANGED'};

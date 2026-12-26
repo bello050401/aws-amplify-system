@@ -27,3 +27,14 @@ test('held order has one recovery and only in pre-sale review',()=>{
  assert(recoverHeld(c,j,at,now));
  for(const patch of [{saleAt:at},{recordedRecoveryVersion:1},{phase:'EC'},{reason:'CANCELLED'},{state:'SALE_AUTO_COMPLETE'}])assert(!recoverHeld(c,{...j,...patch},at,now));
 });
+
+test('BASE split verifies ordered total, cost and actual stock movement',()=>{
+ const order:SaleCandidate={...c,channel:'BASE',source:'BASE_API',baseProductId:'123',quantity:2,unitPrice:25000,orderTotal:50000,confirmedLineFee:3340};
+ const pair={...sold,market:'ベイス',saleEndDate:c.saleDate,name:'【2脚セット】stool',quantity:undefined,locationId:'a',salePrice:50000,purchasePrice:21560,saleCommission:3340};
+ const root={id:'root',updatedAt:at,quantity:1,locationId:'a',name:'【在庫1】stool',purchasePrice:10780,editHistory:{cursor:1,entries:[{at,changes:[{field:'quantity',before:{value:3},after:{value:1}}]}]}};
+ assert.equal(recordedPair(order,pair,root,cats)?.remainingQuantity,1);
+ for(const change of [{salePrice:500000},{purchasePrice:10780},{saleCommission:0},{name:'stool'},{locationId:'b'}])
+  assert.equal(recordedPair(order,{...pair,...change},root,cats),undefined);
+ for(const change of [{quantity:2},{editHistory:null},{editHistory:{...root.editHistory,cursor:0}}])
+  assert.equal(recordedPair(order,pair,{...root,...change},cats),undefined);
+});

@@ -1,3 +1,4 @@
+import {baseOrderOwner,refreshBaseOrderLink} from '../../../lib/listing/econveni/saleAdjustment';
 import {ScanCommand,TransactWriteCommand,type ScanCommandInput} from '@aws-sdk/lib-dynamodb';
 import {inventoryDdb as db,inventoryTable,getInventoryRaw} from '../../../lib/inventory/categoryPersistence';
 import {listCategories} from '@/lib/inventory/queries';
@@ -28,11 +29,16 @@ export async function attachRecorded(c:SaleCandidate,job:AutomationJob,table:str
  const sold=await getInventoryRaw(String(rows[0].id));
  if(!sold)return false;
  const sale=parseCustomFields(sold.customFields)?.__belloSale as {sourceInventoryId?:string}|undefined;
- const source=sale?.sourceInventoryId&&sale.sourceInventoryId!==sold.id?await getInventoryRaw(sale.sourceInventoryId):sold;
+ const owner=!sale&&c.source==='BASE_API'&&c.baseProductId&&Number(c.quantity)>1&&sold.name!==c.name?await baseOrderOwner(c.baseProductId):undefined;
+ const source=owner?await getInventoryRaw(owner):sale?.sourceInventoryId&&sale.sourceInventoryId!==sold.id?await getInventoryRaw(sale.sourceInventoryId):sold;
  if(!source)return false;
  const result=recordedPair(c,sold,source,await listCategories());
  if(!result)return false;
  const channel=c.channel==='MERCARI'?'MERCARI_SHOPS':c.channel;
+ if(owner&&c.baseProductId&&c.externalListingId){
+  const existing=await exactListingInventoryIds('BASE',c.externalListingId);
+  if(existing.some(i=>i!==owner)||!await refreshBaseOrderLink(owner,c.baseProductId,c.externalListingId,c.name))return false;
+ }
  const manual=await readManualSync(result.sourceId);
  const links=manual.links.filter(l=>l.inventoryId===result.sourceId&&!l.disabled);
  if(links.length>1)return false;
@@ -45,7 +51,7 @@ export async function attachRecorded(c:SaleCandidate,job:AutomationJob,table:str
  if(siblings.length)return false;
  await readSaleStock(source,result.remainingQuantity);
  const now=new Date().toISOString();
- const proof={listing,productId:link?.productId,soldVersion:sold.updatedAt};
+ const proof={...(owner?{baseProductId:c.baseProductId}:{}),listing,productId:link?.productId,soldVersion:sold.updatedAt};
  await db.send(new TransactWriteCommand({TransactItems:[
   ...[...new Set([sold,source])].map(r=>({ConditionCheck:{TableName:inv,Key:{id:r.id},ConditionExpression:'updatedAt=:v',ExpressionAttributeValues:{':v':r.updatedAt}}})),
   {ConditionCheck:{TableName:table,Key:{id:job.id},ConditionExpression:'#v=:v',ExpressionAttributeNames:{'#v':'version'},ExpressionAttributeValues:{':v':job.version}}},

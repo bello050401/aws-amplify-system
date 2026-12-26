@@ -1,3 +1,4 @@
+import {exactListingInventoryIds} from '../../saleCandidates/listingMatch';
 import 'server-only';
 import {randomUUID} from 'node:crypto';
 import {SaleBindingError} from './saleBindingError';
@@ -145,4 +146,44 @@ export async function executeSaleAdjustment(request:SaleAdjustment){
    },
   });
  });}catch(e){return econveniFailure(e);}
+}
+
+/** Resolve only an already-owned product from an authenticated order. Never claim a new owner. */
+export async function baseOrderOwner(productId:string){
+ if(!/^[1-9][0-9]{0,15}$/.test(productId))return;
+ const owner=(await db.send(new GetCommand({TableName:table,Key:{pk:'ECONVENI#MANUAL_OWNER#'+productId},ConsistentRead:true}))).Item;
+ if(typeof owner?.inventoryId==='string')return owner.inventoryId as string;
+}
+export async function refreshBaseOrderLink(id:string,productId:string,listing:string,name:string){
+ const b=await binding(id),link=b?.link;
+ if(!b||!link||link.disabled||link.productId!==productId||b.workflow&&b.workflow.save.productId!==productId||
+   !name||String(b.item.name).replace(/^【在庫[0-9]+】\s*/,'')!==name)return false;
+ const session=new EconveniHttpSession();
+ return withEconveniAccount(econveniStore(id),session,()=>econveniCredentialStore.credentials(),async()=>{
+  const data=await readManualSync();
+  if(data.links.filter(l=>l.inventoryId===id&&!l.disabled).length!==1)return false;
+  const remote=await session.readExternalProduct(productId);
+  if(remote.productId!==productId||remote.title!==name||remote.inventoryMarker&&remote.inventoryMarker!==id||
+    remote.channels.BASE.listingId!==listing)return false;
+  const channels=['BASE','MERCARI_SHOPS','YAHOO'] as const;
+  for(const channel of channels){
+   const next=remote.channels[channel].listingId;
+   if(!next&&link.baseline[channel].listingId)return false;
+   if(next&&next!==link.baseline[channel].listingId&&
+      (await exactListingInventoryIds(channel,next)).some(other=>other!==id))return false;
+   if(next&&data.links.some(l=>!l.disabled&&l.inventoryId!==id&&l.baseline[channel].listingId===next))return false;
+   if(next&&data.snapshot?.products.some(p=>p.productId!==productId&&p.channels[channel].listingId===next))return false;
+  }
+  if(channels.some(k=>remote.channels[k].listingId!==link.baseline[k].listingId)){
+   const pk=manualLinkKey(link);
+   const checks=b.checks.filter(x=>x.ConditionCheck?.Key?.pk!==pk);
+   await db.send(new TransactWriteCommand({TransactItems:[...checks,{Update:{TableName:table,Key:{pk},
+    ConditionExpression:'revision=:r AND productId=:p AND inventoryId=:id AND (attribute_not_exists(disabled) OR disabled=:no)',
+    UpdateExpression:'SET baseline=:new, revision=:next, refreshedAt=:now',
+    ExpressionAttributeValues:{':r':link.revision,':p':productId,':id':id,':no':false,':new':remote.channels,':next':link.revision+1,':now':new Date().toISOString()}
+   }}]}));
+  }
+  await remember(remote);
+  return true;
+ });
 }

@@ -14,7 +14,7 @@ export function recentRecorded(c:SaleCandidate,enabledAt:string,now:number){
  !c.warnings.some(w=>/キャンセル|返品|取消|異なる/.test(w));
 }
 export function recoverHeld(c:SaleCandidate,job:{state?:string;phase?:string;reason?:string;saleAt?:string;recordedRecoveryVersion?:number},enabledAt:string,now:number){
- return job.state==='SALE_AUTO_ATTENTION'&&job.phase==='REVIEW'&&!job.recordedRecoveryVersion&&!job.saleAt&&
+ return job.state==='SALE_AUTO_ATTENTION'&&job.phase==='REVIEW'&&(!job.recordedRecoveryVersion||job.recordedRecoveryVersion===1&&c.source==="BASE_API"&&c.channel==="BASE"&&Number(c.quantity)>1)&&!job.saleAt&&
   job.reason===(c.channel==='MERCARI'?'MERCARI_ORDER_ALREADY_RECORDED':'CHANNEL_ORDER_ALREADY_RECORDED')&&recentRecorded(c,enabledAt,now);
 }
 export function recordedPair(c:SaleCandidate,sold:Row,source:Row,masters:readonly {id:string;name:string}[]){
@@ -30,11 +30,31 @@ export function recordedPair(c:SaleCandidate,sold:Row,source:Row,masters:readonl
  names.some(n=>/販売中|出品中|出品待ち|入金待ち|未入金|返品|キャンセル/.test(n)))return;
  const data=parseCustomFields(sold.customFields);
  const sale=data?.__belloSale as {sourceInventoryId?:string;physicalQuantity?:number;itemsPerUnit?:number;withoutEconveniListing?:boolean}|undefined;
- if(sale?.withoutEconveniListing||data?.__belloYahooPayment&&c.channel!=='YAHOO'||(sale?.sourceInventoryId??sold.id)!==source.id)return;
+ const manual=!sale&&source.id!==sold.id&&manualBaseSplit(c,sold,source);
+ if(!manual&&(sale?.withoutEconveniListing||data?.__belloYahooPayment&&c.channel!=='YAHOO'||(sale?.sourceInventoryId??sold.id)!==source.id))return;
  const pack=sale?.itemsPerUnit??1,physical=q*pack;
  if(!Number.isSafeInteger(pack)||pack<1||pack>10000||!Number.isSafeInteger(physical)||
- (sale?.physicalQuantity??physical)!==physical|| (sold.quantity??1)!==physical)return;
+ (sale?.physicalQuantity??physical)!==physical|| !manual&&(sold.quantity??1)!==physical)return;
  const remaining=source.id===sold.id?0:source.quantity;
  if(typeof remaining!=='number'||!Number.isSafeInteger(remaining)||remaining<0||source.id!==sold.id&&(!remaining||source.saleEndDate))return;
  return {sourceId:String(source.id),soldId:String(sold.id),soldQuantity:physical,remainingQuantity:remaining,updatedAt:String(source.updatedAt)};
+}
+
+function manualBaseSplit(c:SaleCandidate,sold:Row,source:Row){
+ const q=c.quantity,remaining=source.quantity;
+ if(c.channel!=='BASE'||c.source!=='BASE_API'||!q||q<2||c.orderLineCount!==1||c.warnings.length||
+    !(c.baseProductId||c.recordedEc?.baseProductId)||!c.name||typeof remaining!=='number'||remaining<1||
+    sold.quantity!=null&&sold.quantity!==q||sold.locationId!==source.locationId||!sold.locationId||
+    sold.name!=='【'+q+'脚セット】'+c.name||source.name!=='【在庫'+remaining+'】'+c.name||
+    sold.saleEndDate!==c.saleDate||typeof source.purchasePrice!=='number'||source.purchasePrice<=0||
+    sold.purchasePrice!==q*source.purchasePrice||c.confirmedLineFee==null||sold.saleCommission!==c.confirmedLineFee||
+    c.orderTotal!==sold.salePrice||c.shipping!==0)return false;
+ type Entry={at:string;changes:{field:string;before?:{value:number};after?:{value:number}}[]};
+ const history=source.editHistory as {entries?:Entry[];cursor?:number}|undefined;
+ const entries=history?.entries;
+ if(!Array.isArray(entries)||entries.length!==history?.cursor)return false;
+ const changes=entries.filter(e=>e.changes.some(x=>x.field==='quantity'));
+ const last=changes[changes.length-1];
+ const delta=Date.parse(last?.at)-Date.parse(c.receivedAt);
+ return delta>=0&&delta<=30*60000&&last.changes.some(x=>x.field==='quantity'&&x.before?.value===remaining+q&&x.after?.value===remaining);
 }
