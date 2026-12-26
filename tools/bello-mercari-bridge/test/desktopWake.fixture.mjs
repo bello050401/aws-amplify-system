@@ -286,3 +286,32 @@ test('IAM websocket rejects pre-auth data, server errors and malformed events; n
  const e=receiptWake(fresh(),start);await ws.message({type:'data',id:'desktop-wake',payload:{data:{onDesktopWake:e}}});assert.equal(events.length,1);
  await ws.message({type:'data',id:'desktop-wake',payload:{data:{onDesktopWake:{...e,customer:'forbidden'}}}});assert.equal((await connection.closed).status,'DISCONNECTED');assert.equal(events.length,1);
 });
+
+test('abandoned fresh claims recover once in the next eligible window without replay',async t=>{
+ for(const reason of ['timeout','exit','cancel','write']){
+  const h=harness(t,{dispatch:async(_,h)=>{
+   if(h.calls===2){h.job={...h.job,state:'COMPLETE'};return {ok:true};}
+   h.job={...h.job,state:'CLAIMED',lease:'fresh',leaseUntil:start+900000,updatedAt:new Date(start).toISOString(),...(reason==='write'?{preWriteEvidence:{}}:{})};
+   return {ok:reason!=='timeout',reason};
+  }});
+  const event=receiptWake(h.job,start),out=await h.receiver.receive(event);
+  if(reason==='write'){assert.equal(out.status,'QUARANTINED');assert.equal(h.deferred.length,0);continue;}
+  assert.equal(out.status,'DEFERRED');assert.equal(h.deferred.length,1);
+  assert.equal(h.deferred[0].ms,6*hour);
+  h.now=start+6*hour;
+  if(reason==='cancel')h.c={...h.c,deletedAt:new Date(start+hour).toISOString()};
+  const next=receiptWake(h.job,start+6*hour);
+  h.deferred[0].fn();await h.receiver.receive(next);
+  assert.equal(h.calls,reason==='cancel'?1:2);
+  if(reason!=='cancel')assert.equal(h.delivery.get(next).status,'COMPLETE');
+ }
+});
+test('worker instructions distinguish order from listing and skip matching stock writes',async t=>{
+ const event=receiptWake(fresh(),start),inputs=[];
+ const dispatch=desktopWakeWorker({cwd:directory(t),origin:'https://fixture.example/',execute:async c=>{inputs.push(c.input);return {ok:true};}});
+ for(const purpose of ['IDENTIFY_SALE','STOCK'])await dispatch({event,mode:'NORMAL_UI',receipt:{purpose,externalId:'abc123abc123abc123abc1'},shopId:'def123def123def123def1'});
+ assert.ok(inputs[1].includes('https://mercari-shops.com/seller/shops/def123def123def123def1/products/abc123abc123abc123abc1'));
+ assert.ok(!inputs[0].includes('abc123abc123abc123abc1'));
+ assert.match(inputs[0],/商品名検索/);assert.match(inputs[0],/商品ページ/);
+ assert.match(inputs[1],/Do NOT startWrite/);assert.match(inputs[1],/変更後の読取結果を保存/);
+});

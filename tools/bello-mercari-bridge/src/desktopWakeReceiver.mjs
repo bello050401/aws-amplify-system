@@ -46,8 +46,24 @@ export function createDesktopWakeReceiver({readExact,delivery,dispatch,now=Date.
    // Persisted before launching. A process/connection crash can never be blindly
    // replayed, including under a different availability-window wake key.
    try{
-    const result=await dispatch({event,mode:decision.mode,receipt:job});
+    const result=await dispatch({event,mode:decision.mode,receipt:job,shopId:candidate.channel==='MERCARI'?candidate.mercariShopId:undefined});
     const current=await readExact(event);
+    // A worker can exit normally or time out after claiming but before recording
+    // evidence. Only a fresh claim with no write intent can use the NEXT window.
+    const j=current.job;
+    if(!closed&&decision.mode==='NORMAL_UI'&&(result?.ok||result?.reason==='timeout')&&
+       j?.state==='CLAIMED'&&j.id===event.jobId&&j.snapshot===event.snapshot&&j.candidateId===event.candidateId&&
+       !j.lastIssue&&!j.writeStartedAt&&!j.preWriteEvidence&&j.lease&&j.lease!==job.lease&&
+       Date.parse(j.updatedAt)>=dispatchStarted&&Number.isSafeInteger(j.leaseUntil)&&
+       j.leaseUntil<=event.windowEnd&&now()<event.windowEnd){
+     const next=receiptWake(j,event.windowEnd);
+     if(next&&validateDesktopWake(next,j,current.candidate,event.windowEnd).status==='READY'){
+      const timer=defer(()=>{timers.delete(next.wakeKey);receive(next).catch(onError);},Math.max(1,event.windowEnd-now()));
+      timers.set(next.wakeKey,timer);
+      delivery.finish(event,'DEFERRED');
+      return {status:'DEFERRED'};
+     }
+    }
     if(result?.ok&&current.job?.id===event.jobId&&current.job?.candidateId===event.candidateId&&current.job?.snapshot===event.snapshot&&!current.job?.writeStartedAt&&current.job?.state!=='COMPLETE'&&Date.parse(current.job?.lastIssue?.at??'')>=dispatchStarted){
      delivery.finish(event,'DEFERRED');return {status:'DEFERRED'};
     }
