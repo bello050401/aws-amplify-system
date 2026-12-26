@@ -6,8 +6,8 @@ export function createDesktopWakeReceiver({readExact,delivery,dispatch,now=Date.
  const cutoff=typeof enabledAt==='number'?enabledAt:Date.parse(enabledAt);
  if(!Number.isFinite(cutoff)||cutoff<0)throw Error('DESKTOP_WAKE_ACTIVATION_INVALID');
  let tail=Promise.resolve(),closed=false;const timers=new Map();
- async function receive(raw){
-  const event=parseDesktopWake(raw);
+ async function receive(raw,recover=false){
+  let event=parseDesktopWake(raw);
   const run=async()=>{
    if(closed)return {status:'CLOSED'};
    const {job,candidate}=await readExact(event); // adapter MUST use ConsistentRead
@@ -18,10 +18,15 @@ export function createDesktopWakeReceiver({readExact,delivery,dispatch,now=Date.
     if(creation.some(value=>!Number.isFinite(value)))return {status:'STALE'};
     if(Math.min(...creation)<cutoff)return {status:'LEGACY_HOLD'};
    }
+   // Only locally scheduled recovery can renew a stale hint, never a transport caller.
+   if(recover&&job?.id===event.jobId&&job.candidateId===event.candidateId&&job.snapshot===event.snapshot){
+    const refreshed=receiptWake(job,now());
+    if(refreshed)event=refreshed;
+   }
    const decision=validateDesktopWake(event,job,candidate,now());
    if(decision.status==='DEFER'){
     if(!timers.has(event.wakeKey)){
-     const timer=defer(()=>{timers.delete(event.wakeKey);receive(event).catch(onError);},Math.min(60000,Math.max(1,decision.until-now())));
+     const timer=defer(()=>{timers.delete(event.wakeKey);receive(event,recover).catch(onError);},Math.min(60000,Math.max(1,decision.until-now())));
      timers.set(event.wakeKey,timer);
     }
     return decision;
@@ -59,7 +64,7 @@ export function createDesktopWakeReceiver({readExact,delivery,dispatch,now=Date.
      const due=Math.max(j.leaseUntil,now()+60000);
      const next=receiptWake(j,due);
      if(next&&validateDesktopWake(next,j,current.candidate,due).status==='READY'){
-      const timer=defer(()=>{timers.delete(next.wakeKey);receive(next).catch(onError);},60000);
+      const timer=defer(()=>{timers.delete(next.wakeKey);receive(next,true).catch(onError);},60000);
       timers.set(next.wakeKey,timer);
       delivery.finish(event,'DEFERRED');
       return {status:'DEFERRED'};
@@ -78,7 +83,7 @@ export function createDesktopWakeReceiver({readExact,delivery,dispatch,now=Date.
   };
   const next=tail.then(run).then(result=>{onResult({jobId:event.jobId,candidateId:event.candidateId,wakeKey:event.wakeKey,...result});return result;});tail=next.catch(onError);return next;
  }
- return {receive,async close(){closed=true;for(const t of timers.values())clearTimeout(t);timers.clear();await tail;}};
+ return {receive:raw=>receive(raw),async close(){closed=true;for(const t of timers.values())clearTimeout(t);timers.clear();await tail;}};
 }
 
 /** Establish subscription first; replay any event racing the bounded catch-up.
