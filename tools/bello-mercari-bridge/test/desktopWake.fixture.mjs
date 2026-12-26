@@ -301,10 +301,10 @@ test('abandoned fresh claims recover once in the next eligible window without re
   h.now=start+60000;
   h.deferred[0].fn();await h.receiver.receive(event);
   assert.equal(h.calls,1);
-  h.now=start+900000;
+  h.now=start+1120000;
   if(reason==='cancel')h.c={...h.c,deletedAt:new Date(start+hour).toISOString()};
-  const next=receiptWake(h.job,start+900000);
-  h.deferred[1].fn();await h.receiver.receive(next);
+  const next=receiptWake(h.job,start+1120000);
+  h.deferred[1].fn();await h.receiver.receive(event);
   assert.equal(h.calls,reason==='cancel'?1:2);
   if(reason!=='cancel')assert.equal(h.delivery.get(next).status,'COMPLETE');
  }
