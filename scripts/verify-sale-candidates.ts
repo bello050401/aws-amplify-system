@@ -22,3 +22,16 @@ function memory(){const rows=new Map<string,any>();let fail=false;const db={send
 test('import dedupes repeated IDs, multiple copies of same order, and never resurrects deleted candidate',async()=>{const m=memory();const reader=async()=>({list:async()=>({messages:[{id:'a'},{id:'b'}]}),read:async(id:string)=>({...mercari,gmailId:id})});assert.equal((await importPurchases(m.db,'T',reader)).created,1);const c=parsePurchaseMail(mercari)[0],store=createCandidateStore(m.db,'T');await store.remove(c.id,'admin');m.rows.delete('IMPORT_STATUS');m.rows.delete('MAIL:v'+PURCHASE_QUERY_VERSION+':a');m.rows.delete('MAIL:v'+PURCHASE_QUERY_VERSION+':b');assert.equal((await importPurchases(m.db,'T',reader)).created,0);assert.equal(await store.get(c.id),undefined);assert.equal(m.rows.get(c.id).state,'DELETED');assert.ok(!JSON.stringify([...m.rows.values()]).includes('PRIVATE'));});
 test('import failure checkpoints and retry retain successful candidates without duplicate',async()=>{const m=memory();let fail=true;const reader=async()=>({list:async()=>({messages:[{id:'a'},{id:'b'}]}),read:async(id:string)=>{if(id==='b'&&fail)throw Error('GMAIL_UNAVAILABLE');return id==='a'?mercari:{...mercari,text:mercari.text!.replace('order_EXAMPLE','order_SECOND')};}});assert.equal((await importPurchases(m.db,'T',reader)).ok,false);assert.equal([...m.rows.values()].filter(c=>c.state==='PENDING').length,1);m.rows.get('IMPORT_STATUS').lastAttemptAt='2000-01-01';fail=false;assert.equal((await importPurchases(m.db,'T',reader)).ok,true);assert.equal([...m.rows.values()].filter(c=>c.state==='PENDING').length,2);});
 test('concurrent importer runs have one lease and cannot double-read',async()=>{const m=memory();let reads=0;const reader=async()=>({list:async()=>({messages:[{id:'a'}]}),read:async()=>{reads++;return mercari;}});await Promise.all([importPurchases(m.db,'T',reader),importPurchases(m.db,'T',reader)]);assert.equal(reads,1);assert.equal([...m.rows.values()].filter(c=>c.state==='PENDING').length,1);});
+
+test('recent notification poll bypasses recovery throttle, preserves cursor and shares receipts',async()=>{
+ const m=memory(),old={scanQuery:'old query',nextPage:'resume',lastAttemptAt:new Date().toISOString()};
+ m.rows.set('IMPORT_STATUS',old);
+ let reads=0;
+ const reader=async()=>({list:async(q:string)=>{assert.ok(q.includes('after:')&&q.includes('auction-master')&&q.includes('mercari-shops'));return {messages:[{id:'new'}]};},read:async()=>{reads++;return mercari;}});
+ const result=await importPurchases(m.db,'T',reader,{recentOnly:true,slowRecovery:true});
+ assert.deepEqual(result.changedIds,[parsePurchaseMail(mercari)[0].id]);
+ assert.deepEqual(m.rows.get('IMPORT_STATUS'),old);
+ assert.equal(m.rows.get('RECENT_SALE_MAIL_STATUS').created,1);
+ await importPurchases(m.db,'T',reader,{recentOnly:true});
+ assert.equal(reads,1);
+});

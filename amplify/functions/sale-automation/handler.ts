@@ -61,7 +61,7 @@ async function freshBase(c:SaleCandidate):Promise<SaleCandidate>{
  if(!fresh||fresh.externalListingId!==c.externalListingId||fresh.quantity!==c.quantity||fresh.unitPrice!==c.unitPrice||fresh.orderLineId!==c.orderLineId)throw Error('BASE_ORDER_CHANGED');
  return {...fresh,state:c.state,updatedAt:c.updatedAt,createdAt:c.createdAt,receivedAt:c.receivedAt};
 }
-export async function handler(event?:{mode?:string}){
+export async function handler(event?:{mode?:string;ids?:unknown}){
  if(event?.mode==='DESKTOP_WAKE_PROBE')return probeDesktopWake(createDesktopWakePublisher(required('DESKTOP_WAKE_GRAPHQL_URL'),process.env.AWS_REGION||'us-west-2'));
  if(event?.mode==='CATALOG_MAINTENANCE')return runCatalogMaintenance();
  const started=Date.now(),config=await get('AUTOMATION_CONFIG');
@@ -88,6 +88,9 @@ export async function handler(event?:{mode?:string}){
  catch(e){if((e as Error).name==='ConditionalCheckFailedException')return {busy:true};throw e;}
  let processed=0,complete=0,attention=0;
  try{
+  const direct=event?.mode==='NEW_MAIL';
+  let queuedProcessed=0;
+  if(!direct){
   if(event?.mode==='EC_MARKDOWN')return {markdownProcessed:await processMarkdownQueue(started+40000)};
   const nativeProcessed=await processNativeQueue(started+40000);
   const wholesaleQuantityProcessed=await processWholesaleQuantityQueue(started+60000);
@@ -96,7 +99,6 @@ export async function handler(event?:{mode?:string}){
   // Staff-confirmed work is independent of mail auto-sale. The persisted request is the authority.
   const queueCursor=await get('POST_SALE_CURSOR');
   const queued=await db.send(new QueryCommand({TableName:table(),IndexName:'ByState',KeyConditionExpression:'#s=:s',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':s':'SALE_EC_ACTIVE'},Limit:20,ExclusiveStartKey:queueCursor?.cursor as QueryCommandInput['ExclusiveStartKey']}));
-  let queuedProcessed=0;
   for(const indexed of queued.Items??[]){
    if(Date.now()-started>100000)break;
    // GSI may lag. Read the exact durable request before acting.
@@ -114,23 +116,47 @@ export async function handler(event?:{mode?:string}){
   }
   await db.send(new PutCommand({TableName:table(),Item:{id:'POST_SALE_CURSOR',...(queued.LastEvaluatedKey?{cursor:queued.LastEvaluatedKey}:{})}}));
   await db.send(new PutCommand({TableName:table(),Item:{id:'POST_SALE_STATUS',lastRunAt:new Date().toISOString(),processed:queuedProcessed,durationMs:Date.now()-started}}));
+  }
   if(event?.mode==='POST_SALE'||!config?.enabled||!Number.isFinite(Date.parse(config.enabledAt)))return {queuedProcessed,enabled:config?.enabled===true};
   const store=createCandidateStore(db,table()),fees=await store.config();
   const stock=createYahooPaymentStockPorts({db,table:inventoryTable,s3:new S3Client({}),inventoryBucket:required('INVENTORY_BUCKET'),photoTable:required('PHOTO_REGISTRATION_TABLE_NAME'),photoBucket:required('PHOTO_REGISTRATION_BUCKET_NAME'),nextSku:async()=>{
    const r=await new LambdaClient({}).send(new InvokeCommand({FunctionName:required('GENERATE_SKU_FUNCTION_NAME'),Payload:Buffer.from('{}')}));const sku=JSON.parse(Buffer.from(r.Payload??[]).toString());if(r.FunctionError||typeof sku!=='string'||!/^B\d+$/.test(sku))throw Error('SALE_SKU_FAILED');return sku;
   }});
   const jobs=new Map<string,AutomationJob>();
+  const enabledAt=config.enabledAt;
+  async function seed(row:Record<string,any>){
+     if(!shouldSeedAutomation(row as SaleCandidate,enabledAt))return;
+     const id='AUTO:'+row.id,old=await get(id);
+     if(old){
+      if(old.state==='SALE_AUTO_ACTIVE'&&old.candidateId===row.id&&(!old.nextAt||old.nextAt<=Date.now()))jobs.set(id,old as AutomationJob);
+      return;
+     }
+     const now=new Date().toISOString(),job:AutomationJob={id,candidateId:row.id,state:'SALE_AUTO_ACTIVE',phase:'IDENTIFY',createdAt:now,updatedAt:now,receivedAt:row.receivedAt,attempts:0,version:randomUUID()};
+     try{await db.send(new PutCommand({TableName:table(),Item:job,ConditionExpression:'attribute_not_exists(id)'}));jobs.set(job.id,job);}catch(e){if((e as Error).name!=='ConditionalCheckFailedException')throw e;}
+  }
+  // IDs are hints only. Always re-read the durable pending record before seeding.
+  if(direct){
+   const ids=Array.isArray(event?.ids)?event.ids.slice(0,20):[];
+   for(const id of new Set(ids)){
+    if(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))continue;
+    const c=await store.get(id);
+    if(c?.state==='PENDING'&&c.source==='GMAIL'&&c.id===id)await seed(c);
+   }
+  }else{
+   // Recover a dropped wake or busy lock without waiting for the backfill cursor.
+   const latest=await db.send(new QueryCommand({TableName:table(),IndexName:'ByState',
+    KeyConditionExpression:'#s=:s AND receivedAt>=:since',ExpressionAttributeNames:{'#s':'state'},
+    ExpressionAttributeValues:{':s':'PENDING',':since':new Date(started-15*60000).toISOString()},ScanIndexForward:false,Limit:20}));
+   for(const row of latest.Items??[])await seed(row);
+  }
   // Read bounded cursor pages; never starve older notifications behind the first page.
-  for(const state of ['PENDING','DONE','SALE_AUTO_ACTIVE','SALE_AUTO_ATTENTION']){
+  if(!direct)for(const state of ['PENDING','DONE','SALE_AUTO_ACTIVE','SALE_AUTO_ATTENTION']){
    const cursorKey='AUTOMATION_CURSOR:'+state,previous=await get(cursorKey);
    const page=await db.send(new QueryCommand({TableName:table(),IndexName:'ByState',KeyConditionExpression:'#s=:s',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':s':state},Limit:20,ExclusiveStartKey:previous?.cursor as QueryCommandInput['ExclusiveStartKey']}));
    await db.send(new PutCommand({TableName:table(),Item:{id:cursorKey,...(page.LastEvaluatedKey?{cursor:page.LastEvaluatedKey}:{})}}));
    for(const row of page.Items??[]){
     if(state==='PENDING'||state==='DONE'){
-     if(!shouldSeedAutomation(row as SaleCandidate,config.enabledAt))continue;
-     const id='AUTO:'+row.id,old=await get(id);if(old)continue;
-     const now=new Date().toISOString(),job:AutomationJob={id,candidateId:row.id,state:'SALE_AUTO_ACTIVE',phase:'IDENTIFY',createdAt:now,updatedAt:now,receivedAt:row.receivedAt,attempts:0,version:randomUUID()};
-     try{await db.send(new PutCommand({TableName:table(),Item:job,ConditionExpression:'attribute_not_exists(id)'}));jobs.set(job.id,job);}catch(e){if((e as Error).name!=='ConditionalCheckFailedException')throw e;}
+     await seed(row);
     }else if(state==='SALE_AUTO_ACTIVE')jobs.set(row.id,row as AutomationJob);
     else {
      const c=await store.get(row.candidateId);

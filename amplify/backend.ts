@@ -108,6 +108,10 @@ for(const fn of [backend.zaicoSyncWorker,backend.yahooPaymentReconciler]){
 
 const purchaseStack=backend.createStack('PurchaseNotifications');
 // Keep the longer Gmail recovery window separate. BASE_IMPORT_LOCK serializes overlapping polls.
+new Rule(Stack.of(backend.purchaseNotifications.resources.lambda),'RecentSaleMailMinutePoll',{
+ schedule:Schedule.rate(Duration.minutes(1)),
+ targets:[new LambdaFunction(backend.purchaseNotifications.resources.lambda,{retryAttempts:0,event:RuleTargetInput.fromObject({source:'mail-minute'})})]
+});
 new Rule(Stack.of(backend.purchaseNotifications.resources.lambda),'BaseOrdersMinutePoll',{
  schedule:Schedule.rate(Duration.minutes(1)),
  targets:[new LambdaFunction(backend.purchaseNotifications.resources.lambda,{retryAttempts:0,event:RuleTargetInput.fromObject({source:'base-minute'})})]
