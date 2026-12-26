@@ -13,6 +13,23 @@ let passed=0;function test(name:string,fn:()=>void){fn();passed++;console.log('P
 async function main(){
  process.env.CONVERSATION_TABLE_NAME='Conversation-unit-test';
  const product=externalCatalogPage(makePage()).products[0];
+ {
+  const session=new EconveniHttpSession();
+  let queries=0;
+  Object.assign(session,{
+   productPage:async()=>({...makePage(),html:'<form method="post" action="product.php"><input name="products_id" value="123"><input name="products_name" value="F2 CHAIR / COMPLEX（1923～2002）"></form>'}),
+   request:async(url:string)=>{
+    queries++;
+    if(queries%2===1)return makePage(makeRow('456'));
+    assert.equal(new URL(url).searchParams.get('query'),'F2 CHAIR');
+    return makePage(makeRow(queries===2?'123':'456'));
+   }
+  });
+  assert.equal((await session.readExternalProduct('123')).productId,'123');
+  await assert.rejects(session.readExternalProduct('123'),/CONTRACT_CHANGED/);
+  assert.equal(queries,4);
+  console.log('PASS fallback catalog lookup only accepts the requested product ID');
+ }
  test('three channel states and stable IDs',()=>{assert.equal(product.channels.YAHOO.state,'ACTIVE');assert.equal(product.channels.MERCARI_SHOPS.state,'INACTIVE');assert.equal(product.channels.BASE.state,'EXCLUDED');assert.equal(product.channels.YAHOO.listingId,'h1234567890');assert.equal(product.quantity,2);});
  test('duplicate remote product rejected',()=>assert.throws(()=>externalCatalogPage(makePage(makeRow()+makeRow(),2))));
  test('unsafe photo host rejected',()=>assert.throws(()=>externalCatalogPage(makePage(makeRow().replace('https://img.e-conveni.net','https://evil.invalid')))));

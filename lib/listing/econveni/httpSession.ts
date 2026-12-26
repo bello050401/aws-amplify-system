@@ -432,12 +432,21 @@ export class EconveniHttpSession {
     if(forms.length!==1)throw new EconveniHttpError('CONTRACT_CHANGED');
     const fields=Object.fromEntries(formValues(forms[0]));
     if(fields.products_id!==productId||!fields.products_name)throw new EconveniHttpError('CONTRACT_CHANGED');
-    for(let n=1;n<=40;n++){
-      if(n>1)await new Promise(r=>setTimeout(r,1000));
-      const found=externalCatalogPage(await this.request(SMART+'/products.php?'+encodeForm([['scop','products_name'],['query',fields.products_name],['radioquery','and'],['attribute_page',String(n)]])));
-      const matches=found.products.filter(p=>p.productId===productId);
-      if(matches.length===1)return {...matches[0],publicationQuantities:publicationQuantities(fields)};
-      if(matches.length>1||!found.products.length||found.total<=n*found.products.length)break;
+    // Full titles with wave dashes may miss. Search by prefix but only accept the immutable ID.
+    const short=fields.products_name.trim().split(/[／/～〜]/u)[0].trim().slice(0,24);
+    const queries=[fields.products_name];
+    if(short.length>=3&&short!==fields.products_name)queries.push(short);
+    for(const query of queries){
+      let seen=0;
+      for(let n=1;n<=40;n++){
+        if(n>1||query!==fields.products_name)await new Promise(r=>setTimeout(r,1000));
+        const found=externalCatalogPage(await this.request(SMART+'/products.php?'+encodeForm([['scop','products_name'],['query',query],['radioquery','and'],['attribute_page',String(n)]])));
+        const matches=found.products.filter(p=>p.productId===productId);
+        if(matches.length===1)return {...matches[0],publicationQuantities:publicationQuantities(fields)};
+        if(matches.length>1)throw new EconveniHttpError('CONTRACT_CHANGED');
+        seen+=found.products.length;
+        if(!found.products.length||found.total<=seen)break;
+      }
     }
     throw new EconveniHttpError('CONTRACT_CHANGED');
   }
