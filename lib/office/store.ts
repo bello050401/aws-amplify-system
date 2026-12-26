@@ -1,0 +1,48 @@
+import {DynamoDBClient} from '@aws-sdk/client-dynamodb';
+import {DynamoDBDocumentClient,GetCommand,QueryCommand,TransactWriteCommand,type TransactWriteCommandInput} from '@aws-sdk/lib-dynamodb';
+import {SQSClient,SendMessageCommand} from '@aws-sdk/client-sqs';
+import {runtimeConfig} from '@/lib/inquiry/runtime/config';
+import {initial,type Task,type Config,type User,visible,day} from './model';
+const db=DynamoDBDocumentClient.from(new DynamoDBClient({region:'us-west-2'}),{marshallOptions:{removeUndefinedValues:true}});
+const queue=new SQSClient({region:'us-west-2'});
+export type Op=NonNullable<TransactWriteCommandInput['TransactItems']>[number];
+export const key=(sk:string,partition='room')=>({pk:'OFFICE#BELLO#'+partition,sk});
+export const table=()=>runtimeConfig().table;
+export async function get<T>(sk:string,p='room'):Promise<T|undefined>{
+ const r=await db.send(new GetCommand({TableName:table(),Key:key(sk,p),ConsistentRead:true}));
+ return r.Item?.data as T|undefined;
+}
+export const config=async()=>await get<Config>('config')??initial;
+export const task=(id:string)=>get<Task>('task#'+id);
+export function put(sk:string,data:unknown,prev?:string|number,p='room'):Op{
+ return {Put:{TableName:table(),Item:{...key(sk,p),data},ConditionExpression:prev===undefined?'attribute_not_exists(pk)':'#data.#v=:prev',...(prev!==undefined?{ExpressionAttributeNames:{'#data':'data','#v':typeof prev==='number'?'version':'updatedAt'},ExpressionAttributeValues:{':prev':prev}}:{})}};
+}
+export const tx=(ops:Op[])=>db.send(new TransactWriteCommand({TransactItems:ops}));
+export function changes(t:Task,prev?:Task):Op[]{
+ const ops=[put('task#'+t.id,t,prev?.updatedAt)];
+ const index={id:t.id,agent:t.agent,role:t.role,parentId:t.parentId,actor:t.actor,status:t.status,at:t.at,due:t.status==='running'?t.expires:t.due};
+ const entry=(p:string,sk:string):Op=>({Put:{TableName:table(),Item:{...key(sk,p),data:index}}});
+ ops.push(entry('recent',t.at+'#'+t.id));
+ if(['queued','running','waiting_dependency'].includes(t.status))ops.push(entry('pending',t.id));
+ else ops.push({Delete:{TableName:table(),Key:key(t.id,'pending')}});
+ return ops;
+}
+export async function list<T>(partition:string,limit:number){
+ const r=await db.send(new QueryCommand({TableName:table(),KeyConditionExpression:'pk=:pk',ExpressionAttributeValues:{':pk':key('',partition).pk},Limit:limit,ScanIndexForward:false,ConsistentRead:true}));
+ return (r.Items??[]).map(x=>x.data as T);
+}
+export async function snapshot(u:User){
+ const [cfg,messages,entries,active,usage]=await Promise.all([config(),list('chat',60),list<Task>('recent',40),list<Task>('pending',100),get<number>(day(),'usage')]);
+ const filtered=[...new Map([...entries,...active].filter(t=>visible(u,t)).map(x=>[x.id,x])).values()];
+ const tasks=(await Promise.all(filtered.map(t=>task(t.id)))).filter((t):t is Task=>!!t&&visible(u,t)).map(({lease,expires,modelPending,...rest})=>rest);
+ return {...cfg,...u,messages:messages.reverse(),tasks,usedToday:u.role==='ADMIN'?usage??0:undefined,agents:cfg.agents.map(a=>u.role==='ADMIN'?a:{...a,knowledge:'',manager:''})};
+}
+export async function notify(id:string){
+ try{await queue.send(new SendMessageCommand({QueueUrl:runtimeConfig().queueUrl,MessageBody:JSON.stringify({action:'OFFICE',id})}))}catch{console.warn('OFFICE_OUTBOX_PENDING')}
+}
+export function limit(sk:string,max:number,p='limits'):Op{
+ return {Update:{TableName:table(),Key:key(sk,p),UpdateExpression:'ADD #data :one',ConditionExpression:'attribute_not_exists(#data) OR #data < :cap',ExpressionAttributeNames:{'#data':'data'},ExpressionAttributeValues:{':one':1,':cap':max}}};
+}
+export function guardConfig(cfg:Config):Op{
+ return {ConditionCheck:{TableName:table(),Key:key('config'),ConditionExpression:cfg.version?'#data.#v=:v':'attribute_not_exists(pk)',...(cfg.version?{ExpressionAttributeNames:{'#data':'data','#v':'version'},ExpressionAttributeValues:{':v':cfg.version}}:{})}};
+}

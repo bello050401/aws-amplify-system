@@ -1,3 +1,4 @@
+import {runOffice} from '../../../lib/office/worker';
 import { SQSClient, ChangeMessageVisibilityCommand } from "@aws-sdk/client-sqs";
 import type { SQSEvent, SQSBatchResponse } from "aws-lambda";
 import { runInquiry } from "../../../lib/inquiry/runtime/worker";
@@ -7,8 +8,9 @@ import {runCustomerDelivery} from '../../../lib/inquiry/runtime/deliveryJobs';
 const sqs = new SQSClient({});
 // Processing runs in this private Lambda, independent of the website request timeout.
 export async function handler(
-  event: SQSEvent | { action: "POLL" },
+  event: SQSEvent | { action: "POLL"|"OFFICE_RECOVER" },
 ): Promise<SQSBatchResponse> {
+  if ("action" in event && event.action==="OFFICE_RECOVER"){await runOffice();return {batchItemFailures:[]};}
   if ("action" in event && event.action === "POLL") {
     try { await pollInquiryMail(); }
     catch (error) {
@@ -23,6 +25,7 @@ export async function handler(
   for (const record of event.Records) {
     try {
       const parsed = JSON.parse(record.body);
+      if(parsed.action==='OFFICE'){if(typeof parsed.id!=='string'||!/^[a-f0-9]{64}$/.test(parsed.id))throw Error('INVALID_OFFICE_JOB');await runOffice(parsed.id);continue;}
       if(parsed.action==='SEND'){await runCustomerDelivery(parsed.pk);continue;}
       if (parsed.action === "RESUME") {
         await resumePending(parsed.cursor);

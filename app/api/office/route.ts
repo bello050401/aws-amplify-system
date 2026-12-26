@@ -1,0 +1,70 @@
+import {inventoryVerifiedReadSession} from '@/lib/inventory/mutationSession';
+import {check,create,hash,ids,step,transition,OfficeError,visible,type Agent,type User} from '@/lib/office/model';
+import {changes,config,get,limit,notify,put,snapshot,task,tx,type Op} from '@/lib/office/store';
+export const dynamic='force-dynamic';
+const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
+const login=async()=>await inventoryVerifiedReadSession() as User|null;
+export async function GET(){
+ const u=await login();if(!u)return reply({error:'再ログインしてください。'},401);
+ try{return reply({...await snapshot(u),modelEnabled:process.env.OFFICE_AI_ENABLED==='true'})}
+ catch{return reply({error:'オフィスに接続できません。'},503)}
+}
+export async function POST(req:Request){
+ const u=await login();if(!u)return reply({error:'再ログインしてください。'},401);
+ try{
+  check(u.role==='ADMIN'||u.role==='EDITOR','閲覧専用です。');
+  const origin=new URL(req.headers.get('origin')||'https://invalid.invalid');
+  check(origin.host===req.headers.get('host')&&req.headers.get('content-type')?.startsWith('application/json'));
+  const raw=await req.text();check(raw.length<16000);const b=JSON.parse(raw);
+  const {action,agent,id,inventoryId,requestId}=b;
+  check(typeof requestId==='string'&&/^[a-z0-9-]{12,80}$/i.test(requestId));
+  check(!inventoryId||typeof inventoryId==='string');
+  const text=typeof b.text==='string'?b.text.trim():'';
+  const uid=hash(u.owner+':'+requestId),fingerprint=hash(raw),at=new Date().toISOString();
+  const prior=await get<string>(uid,'requests');
+  if(prior){check(prior===fingerprint);return reply({ok:true,id:uid})}
+  const ops:Op[]=[put(uid,fingerprint,undefined,'requests'),limit(u.owner+at.slice(0,16),25)];
+  let wake='';
+  if(action==='message'){
+   check(text&&text.length<=2500,'1〜2500文字で入力してください。');
+   ops.push(put(at+'#'+uid,{id:uid,at,text,actor:u.owner},undefined,'chat'));
+  }else if(action==='pause'||action==='settings'){
+   check(u.role==='ADMIN');const cfg=await config(),v=cfg.version;
+   if(action==='pause'){check(typeof b.paused==='boolean');cfg.paused=b.paused}
+   else{
+    const a=cfg.agents.find(x=>x.id===agent);check(a);
+    for(const k of ['name','avatar','manager','knowledge'] as const)if(b[k]!==undefined){
+     check(typeof b[k]==='string'&&b[k].length<=(k==='knowledge'?3000:64));
+     a[k]=b[k].trim();
+    }
+    check(a.name&&a.avatar&&(!a.manager||/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(a.manager)),'管理者は正確なCognitoユーザーIDで指定してください。');
+    check(new Set(cfg.agents.map(x=>x.name)).size===3);
+    if(b.dailyCalls!==undefined){check(Number.isInteger(b.dailyCalls)&&b.dailyCalls>=0&&b.dailyCalls<=50);cfg.dailyCalls=b.dailyCalls}
+   }
+   cfg.version++;ops.push(put('config',cfg,v||undefined),put(at+uid,{actor:u.owner,action,version:cfg.version},undefined,'audit'));
+  }else if(action==='task'){
+   check(ids.includes(agent));const cfg=await config();check(!cfg.paused,'新規起動を停止中です。');
+   check(cfg.agents.filter(a=>text.includes('@'+a.name)).length<=1,'主担当を1人選んでください。');
+   const t=create(u,uid,agent,text,inventoryId||undefined);
+   ops.push(...changes(t));wake=uid;
+  }else{
+   check(typeof id==='string'&&/^[a-f0-9]{64}$/.test(id));
+   const t=await task(id);check(t&&visible(u,t)&&b.updatedAt===t.updatedAt,'権限または最新状態を確認してください。');
+   if(action==='handoff'){
+    check(t.status==='completed'&&!t.parentId&&t.actor===u.owner&&!t.approved&&ids.includes(agent));
+    const child=create(u,uid,agent as Agent,text||t.text,inventoryId||t.inventoryId,t);
+    ops.push(...changes(child),...changes(step(t,'waiting_dependency','子タスクの回答待ち',{due:0}),t),put(t.id,uid,undefined,'child'));
+    wake=uid;
+   }else if(action==='review'){
+    check(t.status==='completed'&&t.result&&!t.approved);
+    ops.push(...changes(step(t,'waiting_approval','内部成果の承認待ち（外部操作なし）'),t));
+   }else{
+    const next=transition(t,u,action,text,b.updatedAt,inventoryId);
+    ops.push(...changes(next,t),put(at+uid,{actor:u.owner,action,id,version:t.updatedAt,approved:next.approved},undefined,'audit'));
+    if(next.status==='queued')wake=t.id;
+   }
+  }
+  await tx(ops);if(wake)await notify(wake);
+  return reply({ok:true,id:uid});
+ }catch(e){return reply({error:e instanceof OfficeError?e.message:'保存結果を取得できません。最新の状態をご確認ください。'},409)}
+}

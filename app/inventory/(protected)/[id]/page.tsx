@@ -288,6 +288,7 @@ export default async function InventoryDetailPage(
           {salesBack ? "← 分析の内訳へ戻る" : "← 在庫一覧へ戻る"}
         </Link>
 
+        {role!=='VIEWER'&&!mergedInto&&<Link className="ml-4 text-sm font-semibold text-teal-800" href={'/inventory/messages?inventoryId='+encodeURIComponent(item.id)}>AIに依頼する</Link>}
         {mergedInto && <p className="my-3 rounded-lg bg-blue-50 p-3">この在庫は出庫先の商品に合算済みです。<Link prefetch={false} className="ml-2 text-blue-700 underline" href={`/inventory/${mergedInto}`}>現在の商品ページを開く</Link>（以下は元の商品情報・履歴です）</p>}
         <div className="mt-3 flex flex-col gap-4">
           <div>

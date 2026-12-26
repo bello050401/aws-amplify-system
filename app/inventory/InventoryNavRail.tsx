@@ -48,7 +48,7 @@ export const NAV_ITEMS = [
   // BELLO統合業務OS指示書(2026-08-30) §38: 「メッセージ」をEC出品の
   // 直下へ追加。
   { key: "documents", label: "請求書発行", href: "/inventory/documents", enabled: true },
-  { key: "messages", label: "メッセージ", href: "/inventory/messages", enabled: true },
+  { key: "messages", label: "AIオフィス", href: "/inventory/messages", enabled: true },
   { key: "settings", label: "設定", href: "/inventory/settings", enabled: true },
 ] as const;
 
