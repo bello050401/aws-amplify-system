@@ -411,7 +411,7 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
     if(!ports.desktopMercari)throw new PostSaleError('パソコンへの依頼先が未設定です。');
     const result=await ports.desktopMercari({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:row.externalId,title:String(latest.source.name),targetQuantity:row.targetQuantity??0,stockSnapshot:p.stockSnapshot});
     row.state=result.status==='DONE'?'DONE':result.status==='WAIT'?'READY':result.status==='VERIFY_REQUIRED'?'VERIFY_REQUIRED':'BLOCKED';row.message=result.message;
-    if(result.status==='WAIT'){p.nextAt=result.nextAt??Date.now()+6*3600000;p.state='REVIEW';await persist(p);return p;}
+    if(result.status==='WAIT'){p.nextAt=result.nextAt??Date.now()+60_000;p.state='REVIEW';await persist(p);return p;}
    }else if(row.adjustment){
     const result=await executeSaleAdjustment(row.adjustment);
     row.state=result.status==='DONE'?'DONE':result.status==='WAIT'?'READY':'VERIFY_REQUIRED';row.message=result.message;

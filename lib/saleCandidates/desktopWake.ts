@@ -1,11 +1,11 @@
 import {createHash} from 'node:crypto';
-import {desktopJobId,desktopSnapshot,type DesktopJob} from './desktopJobModel';
+import {DESKTOP_RETRY_MS,DESKTOP_MAX_ATTEMPTS,desktopJobId,desktopSnapshot,type DesktopJob} from './desktopJobModel';
 import {MANUAL_EXCLUDED_ORDERS,desktopPreflight} from './desktopPreflight.mjs';
 import type {SaleCandidate} from './model';
 
 /** Transport hints only. No title, mail, URL, customer fields or mutation authority. */
 export type DesktopWake={jobId:string;candidateId:string;snapshot:string;windowStart:number;windowEnd:number;wakeKey:string};
-const SIX_HOURS=6*3600000;
+
 const hex=(s:unknown)=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const keys=['candidateId','jobId','snapshot','wakeKey','windowEnd','windowStart'];
 export function parseDesktopWake(value:unknown):DesktopWake {
@@ -21,12 +21,12 @@ export function receiptWake(j:DesktopJob,now:number):DesktopWake|null {
  if(!Number.isFinite(created)||created>now||!Number.isSafeInteger(j.attempts)||j.attempts<1)return null;
  const reconcile=!!j.writeStartedAt||j.state==='WRITE_STARTED';
  if(reconcile&&!Number.isFinite(write))return null;
- if(!reconcile&&(now-created>=4*SIX_HOURS||j.attempts>4))return null;
- const windowStart=reconcile?write:created+Math.floor((now-created)/SIX_HOURS)*SIX_HOURS;
- const windowEnd=reconcile?Number.MAX_SAFE_INTEGER:windowStart+SIX_HOURS;
+ if(!reconcile&&(now-created>=DESKTOP_MAX_ATTEMPTS*DESKTOP_RETRY_MS||j.attempts>DESKTOP_MAX_ATTEMPTS))return null;
+ const windowStart=reconcile?write:created+Math.floor((now-created)/DESKTOP_RETRY_MS)*DESKTOP_RETRY_MS;
+ const windowEnd=reconcile?Number.MAX_SAFE_INTEGER:windowStart+DESKTOP_RETRY_MS;
  if(!reconcile&&(j.lastIssue||j.state==='CLAIMED'||j.reason==='DESKTOP_CLAIM_EXPIRED')){
   const last=Date.parse(j.lastIssue?.at??j.updatedAt);
-  if(!Number.isFinite(last)||last>=windowStart||now<created+SIX_HOURS)return null;
+  if(!Number.isFinite(last)||last>=windowStart||now<created+DESKTOP_RETRY_MS)return null;
  }
  const wakeKey=createHash('sha256').update(JSON.stringify(['BELLO_DESKTOP_WAKE_V1',j.id,j.candidateId,j.snapshot,windowStart,windowEnd,j.writeStartedAt??null,j.lastIssue??null])).digest('hex');
  return {jobId:j.id,candidateId:j.candidateId,snapshot:j.snapshot,windowStart,windowEnd,wakeKey};

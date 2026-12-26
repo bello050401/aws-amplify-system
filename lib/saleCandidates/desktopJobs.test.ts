@@ -50,13 +50,13 @@ test('changed inventory version ages an expired claim without extending its avai
  const claimed=await store.claim(job.id,'admin');clock=claimed.leaseUntil!+1;
  const next={...request,inventoryVersion:'v2'},aged=await store.ensure(next);
  assert.equal(aged.matches,false);assert.equal(aged.job.state,'WAITING');assert.equal(aged.job.lease,undefined);
- assert.equal(aged.job.createdAt,job.createdAt);assert.equal(aged.job.attempts,job.attempts);assert.equal(aged.job.nextAt,job.nextAt);
+ assert.equal(aged.job.createdAt,job.createdAt);assert.equal(aged.job.attempts,16);assert.equal(aged.job.nextAt,now+16*60000);
  db.rows.set('inventory:inventory-1',{updatedAt:'v2'});
  const rebased=await store.rebase(aged.job,next,{table:'inventory',id:'inventory-1',version:'v2'});
- assert.equal(rebased.id,job.id);assert.equal(rebased.nextAt,job.nextAt);assert.equal(rebased.createdAt,job.createdAt);
- clock=now+4*DESKTOP_RETRY_MS;
+ assert.equal(rebased.id,job.id);assert.equal(rebased.nextAt,aged.job.nextAt);assert.equal(rebased.createdAt,job.createdAt);
+ clock=now+1440*DESKTOP_RETRY_MS;
  const exhausted=await store.ensure({...next,inventoryVersion:'v3'});
- assert.equal(exhausted.matches,false);assert.equal(exhausted.job.state,'ATTENTION');assert.equal(exhausted.job.attempts,4);
+ assert.equal(exhausted.matches,false);assert.equal(exhausted.job.state,'ATTENTION');assert.equal(exhausted.job.attempts,1440);
  await assert.rejects(()=>store.rebase(exhausted.job,{...next,inventoryVersion:'v3'}),/REBASE_FORBIDDEN/);
 });
 
@@ -86,11 +86,11 @@ test('changed inventory version never resets an active claim or an uncertain ext
  assert.deepEqual(await store.age(started),started);
  assert.equal(db.rows.get('jobs:SALE_DESKTOP_REMOTE#mercari-1')?.state,'ACTIVE');
 });
-test('PC availability retries exactly every six hours, four windows, then attention',()=>{
- let j=newDesktopJob(request,now);assert.equal(j.attempts,1);assert.equal(ageDesktopJob(j,now+DESKTOP_RETRY_MS-1),j);
- for(let attempt=2;attempt<=4;attempt++){j=ageDesktopJob(j,now+(attempt-1)*DESKTOP_RETRY_MS);assert.equal(j.attempts,attempt);assert.equal(j.state,'WAITING');assert.equal(j.id,desktopJobId(request));}
- j=ageDesktopJob(j,now+4*DESKTOP_RETRY_MS);assert.equal(j.state,'ATTENTION');assert.equal(j.attempts,4);
- assert.equal(ageDesktopJob(j,now+99*DESKTOP_RETRY_MS),j);
+test('PC availability retries exactly every minute for 24 hours, then attention',()=>{
+ assert.equal(DESKTOP_RETRY_MS,60000);let j=newDesktopJob(request,now);assert.equal(j.attempts,1);assert.equal(ageDesktopJob(j,now+DESKTOP_RETRY_MS-1),j);
+ for(let attempt=2;attempt<=1440;attempt++){j=ageDesktopJob(j,now+(attempt-1)*DESKTOP_RETRY_MS);assert.equal(j.attempts,attempt);assert.equal(j.state,'WAITING');assert.equal(j.id,desktopJobId(request));}
+ j=ageDesktopJob(j,now+1440*DESKTOP_RETRY_MS);assert.equal(j.state,'ATTENTION');assert.equal(j.attempts,1440);
+ assert.equal(ageDesktopJob(j,now+1500*DESKTOP_RETRY_MS),j);
 });
 test('same actor claim replay stable; other actor and stale lease blocked',()=>{
  const j=claimDesktopJob(newDesktopJob(request,now),'admin-a',now);
@@ -101,21 +101,21 @@ test('same actor claim replay stable; other actor and stale lease blocked',()=>{
  const aged=ageDesktopJob(j,now+16*60000);assert.equal(aged.state,'WAITING');assert.equal(aged.lease,undefined);
 });
 
-test('expired PC claims cannot extend the original four availability windows',()=>{
+test('expired PC claims cannot extend the original 24h deadline',()=>{
  let j=newDesktopJob(request,now);
- for(let window=0;window<4;window++){
+ for(let window=0;window<1440;window+=18){
   const at=now+window*DESKTOP_RETRY_MS;
   j=ageDesktopJob(j,at);assert.equal(j.attempts,window+1);
   j=claimDesktopJob(j,'admin-a',at);
   j=ageDesktopJob(j,at+16*60000);
-  assert.equal(j.state,'WAITING');assert.equal(j.nextAt,now+(window+1)*DESKTOP_RETRY_MS);
+  assert.equal(j.state,'WAITING');assert.equal(j.nextAt,now+(window+17)*DESKTOP_RETRY_MS);
  }
- j=ageDesktopJob(j,now+4*DESKTOP_RETRY_MS);assert.equal(j.state,'ATTENTION');assert.equal(j.attempts,4);
+ j=ageDesktopJob(j,now+1440*DESKTOP_RETRY_MS);assert.equal(j.state,'ATTENTION');assert.equal(j.attempts,1440);
  const legacyShifted={...newDesktopJob(request,now),nextAt:now+8*DESKTOP_RETRY_MS};
- assert.equal(ageDesktopJob(legacyShifted,now+4*DESKTOP_RETRY_MS).state,'ATTENTION');
- const active=claimDesktopJob(newDesktopJob(request,now),'admin-a',now+4*DESKTOP_RETRY_MS-60000);
- assert.equal(ageDesktopJob(active,now+4*DESKTOP_RETRY_MS),active);
- assert.equal(ageDesktopJob(active,now+4*DESKTOP_RETRY_MS+16*60000).state,'ATTENTION');
+ assert.equal(ageDesktopJob(legacyShifted,now+1440*DESKTOP_RETRY_MS).state,'ATTENTION');
+ const active=claimDesktopJob(newDesktopJob(request,now),'admin-a',now+1440*DESKTOP_RETRY_MS-60000);
+ assert.equal(ageDesktopJob(active,now+1440*DESKTOP_RETRY_MS),active);
+ assert.equal(ageDesktopJob(active,now+1440*DESKTOP_RETRY_MS+16*60000).state,'ATTENTION');
 });
 test('title and image identity required before write reservation',()=>{
  const j=claimDesktopJob(newDesktopJob(request,now),'admin-a',now);

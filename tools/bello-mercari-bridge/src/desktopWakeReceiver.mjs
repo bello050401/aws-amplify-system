@@ -21,7 +21,7 @@ export function createDesktopWakeReceiver({readExact,delivery,dispatch,now=Date.
    const decision=validateDesktopWake(event,job,candidate,now());
    if(decision.status==='DEFER'){
     if(!timers.has(event.wakeKey)){
-     const timer=defer(()=>{timers.delete(event.wakeKey);receive(event).catch(onError);},Math.max(1,decision.until-now()));
+     const timer=defer(()=>{timers.delete(event.wakeKey);receive(event).catch(onError);},Math.min(60000,Math.max(1,decision.until-now())));
      timers.set(event.wakeKey,timer);
     }
     return decision;
@@ -55,10 +55,11 @@ export function createDesktopWakeReceiver({readExact,delivery,dispatch,now=Date.
        j?.state==='CLAIMED'&&j.id===event.jobId&&j.snapshot===event.snapshot&&j.candidateId===event.candidateId&&
        !j.lastIssue&&!j.writeStartedAt&&!j.preWriteEvidence&&j.lease&&j.lease!==job.lease&&
        Date.parse(j.updatedAt)>=dispatchStarted&&Number.isSafeInteger(j.leaseUntil)&&
-       j.leaseUntil<=event.windowEnd&&now()<event.windowEnd){
-     const next=receiptWake(j,event.windowEnd);
-     if(next&&validateDesktopWake(next,j,current.candidate,event.windowEnd).status==='READY'){
-      const timer=defer(()=>{timers.delete(next.wakeKey);receive(next).catch(onError);},Math.max(1,event.windowEnd-now()));
+       j.leaseUntil>dispatchStarted){
+     const due=Math.max(j.leaseUntil,now()+60000);
+     const next=receiptWake(j,due);
+     if(next&&validateDesktopWake(next,j,current.candidate,due).status==='READY'){
+      const timer=defer(()=>{timers.delete(next.wakeKey);receive(next).catch(onError);},60000);
       timers.set(next.wakeKey,timer);
       delivery.finish(event,'DEFERRED');
       return {status:'DEFERRED'};

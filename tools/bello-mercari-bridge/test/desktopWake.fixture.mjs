@@ -40,7 +40,7 @@ function harness(t,{job=fresh(),c=structuredClone(candidate),dispatch,receiverOp
 
 test('new receipt immediately eligible; event has only IDs, snapshot, window and wake key',()=>{
  const j=fresh(),before=structuredClone(j),e=receiptWake(j,start);
- assert.equal(e.windowStart,start);assert.equal(e.windowEnd,start+6*hour);
+ assert.equal(e.windowStart,start);assert.equal(e.windowEnd,start+60000);
  assert.deepEqual(Object.keys(e).sort(),['candidateId','jobId','snapshot','wakeKey','windowEnd','windowStart']);
  assert.deepEqual(j,before);assert.deepEqual(validateDesktopWake(e,j,candidate,start),{status:'READY',mode:'NORMAL_UI'});
  // GraphQL may reorder selected fields.
@@ -62,12 +62,12 @@ test('manual, cancelled, removed, completed and attention work is excluded',asyn
  for(const orderId of MANUAL_EXCLUDED_ORDERS){h.c={...candidate,orderId};h.job={...j,orderId};assert.notEqual((await h.receiver.receive(e)).status,'READY');}
  h.c={...candidate,source:'DIRECT'};h.job=j;assert.equal((await h.receiver.receive(e)).status,'EXCLUDED');assert.equal(h.calls,0);
 });
-test('six-hour retry windows, lastIssue dedup and 24-hour deadline stay unchanged',()=>{
- const j={...fresh(),lastIssue:{code:'AUTH_REQUIRED',actor:'fixture',at:new Date(start+hour).toISOString()}};
- assert.equal(receiptWake(j,start+5*hour),null);
- const due=receiptWake(j,start+6*hour);assert(due);assert.deepEqual(due,receiptWake(j,start+7*hour));
- assert.notEqual(due.wakeKey,receiptWake({...j,lastIssue:{...j.lastIssue,code:'IMAGE_CHANGED'}},start+7*hour).wakeKey);
- assert.equal(receiptWake(j,start+24*hour),null);assert.equal(j.attempts,1);assert.equal(j.nextAt,start+6*hour);
+test('one-minute retry windows, lastIssue dedup and 24-hour deadline stay unchanged',()=>{
+ const j={...fresh(),lastIssue:{code:'AUTH_REQUIRED',actor:'fixture',at:new Date(start+1000).toISOString()}};
+ assert.equal(receiptWake(j,start+59999),null);
+ const due=receiptWake(j,start+60000);assert(due);assert.deepEqual(due,receiptWake(j,start+119999));
+ assert.notEqual(due.wakeKey,receiptWake({...j,lastIssue:{...j.lastIssue,code:'IMAGE_CHANGED'}},start+119999).wakeKey);
+ assert.equal(receiptWake(j,start+24*hour),null);assert.equal(j.attempts,1);assert.equal(j.nextAt,start+60000);
 });
 test('duplicate wake executes once; exact COMPLETE reread is required',async t=>{
  const h=harness(t,{dispatch:async(scope,h)=>{assert.equal(scope.event.jobId,h.job.id);h.job={...h.job,state:'COMPLETE'};return {ok:true};}}),e=receiptWake(h.job,start);
@@ -79,7 +79,7 @@ test('failed, thrown, unconfirmed and mismatched dispatches never mark success o
   await t.test(kind,async t=>{
    const h=harness(t,{dispatch:async(_,h)=>{if(kind==='throw')throw Error('fixture');if(kind==='failed')h.job={...h.job,state:'COMPLETE'};if(kind==='different-snapshot')h.job={...h.job,state:'COMPLETE',snapshot:'b'.repeat(64)};return {ok:kind!=='failed'};}}),e=receiptWake(h.job,start);
    assert.equal((await h.receiver.receive(e)).status,'QUARANTINED');assert.equal(h.delivery.get(e).status,'QUARANTINED');
-   h.job=fresh();await h.receiver.receive(e);h.now=start+6*hour;await h.receiver.receive(receiptWake(h.job,start+6*hour));assert.equal(h.calls,1);
+   h.job=fresh();await h.receiver.receive(e);h.now=start+60000;await h.receiver.receive(receiptWake(h.job,start+60000));assert.equal(h.calls,1);
   });
  }
 });
@@ -87,11 +87,11 @@ test('persisted finite issue allows only a later original availability window',a
  const h=harness(t,{dispatch:async(_,h)=>{h.job={...h.job,lastIssue:{code:'AUTH_REQUIRED',actor:'fixture',at:new Date(start).toISOString()}};return {ok:true};}}),e=receiptWake(h.job,start);
  assert.equal((await h.receiver.receive(e)).status,'DEFERRED');assert.equal(h.delivery.get(e).status,'DEFERRED');
  await h.receiver.receive(e);assert.equal(h.calls,1);
- h.now=start+6*hour;await h.receiver.receive(receiptWake(h.job,start+6*hour));assert.equal(h.calls,2);
+ h.now=start+60000;await h.receiver.receive(receiptWake(h.job,start+60000));assert.equal(h.calls,2);
 });
 test('live claim defers one exact reread and never clears the durable lease',async t=>{
  const j=fresh(),h=harness(t,{job:{...j,state:'CLAIMED',lease:'lease',leaseUntil:start+hour}}),e=receiptWake(j,start);
- await h.receiver.receive(e);await h.receiver.receive(e);assert.equal(h.calls,0);assert.equal(h.deferred.length,1);assert.equal(h.deferred[0].ms,hour);
+ await h.receiver.receive(e);await h.receiver.receive(e);assert.equal(h.calls,0);assert.equal(h.deferred.length,1);assert.equal(h.deferred[0].ms,60000);
  assert.equal(h.job.lease,'lease');h.now=start+hour;h.deferred[0].fn();await h.receiver.receive(e);assert.equal(h.calls,0);assert.equal(h.job.lease,'lease');
 });
 test('WRITE_STARTED survives 24h only as readback; normal STOCK exact result enforced',async t=>{
@@ -297,11 +297,14 @@ test('abandoned fresh claims recover once in the next eligible window without re
   const event=receiptWake(h.job,start),out=await h.receiver.receive(event);
   if(reason==='write'){assert.equal(out.status,'QUARANTINED');assert.equal(h.deferred.length,0);continue;}
   assert.equal(out.status,'DEFERRED');assert.equal(h.deferred.length,1);
-  assert.equal(h.deferred[0].ms,6*hour);
-  h.now=start+6*hour;
+  assert.equal(h.deferred[0].ms,60000);
+  h.now=start+60000;
+  h.deferred[0].fn();await h.receiver.receive(event);
+  assert.equal(h.calls,1);
+  h.now=start+900000;
   if(reason==='cancel')h.c={...h.c,deletedAt:new Date(start+hour).toISOString()};
-  const next=receiptWake(h.job,start+6*hour);
-  h.deferred[0].fn();await h.receiver.receive(next);
+  const next=receiptWake(h.job,start+900000);
+  h.deferred[1].fn();await h.receiver.receive(next);
   assert.equal(h.calls,reason==='cancel'?1:2);
   if(reason!=='cancel')assert.equal(h.delivery.get(next).status,'COMPLETE');
  }

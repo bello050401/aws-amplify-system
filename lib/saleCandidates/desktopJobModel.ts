@@ -1,8 +1,8 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {titleWithoutNotes} from '../listing/econveni/manualSyncModel';
 
-export const DESKTOP_RETRY_MS = 6 * 60 * 60 * 1000;
-export const DESKTOP_MAX_ATTEMPTS = 4;
+export const DESKTOP_RETRY_MS = 60_000;
+export const DESKTOP_MAX_ATTEMPTS = 24 * 60;
 const LEASE_MS = 15 * 60 * 1000;
 export type DesktopRequest = {
  purpose:'IDENTIFY_SALE'|'VERIFY_SALE'|'STOCK';candidateId:string;inventoryId:string;inventoryVersion:string;
@@ -43,7 +43,7 @@ export function ageDesktopJob(job:DesktopJob,now:number):DesktopJob {
   if((job.leaseUntil??0)>now)return job;
   job={...job,state:'WAITING',actor:undefined,lease:undefined,leaseUntil:undefined,updatedAt:new Date(now).toISOString(),version:randomUUID(),reason:job.lastIssue?desktopIssueDiagnostic(job.lastIssue.code):'DESKTOP_CLAIM_EXPIRED'};
  }
- // A restarted PC/expired claim must not move the four availability windows.
+ // A restarted PC/expired claim must not move the 24-hour deadline.
  // Also normalize older receipts whose previous claim already shifted nextAt.
  const createdAt=Date.parse(job.createdAt),nextAt=createdAt+job.attempts*DESKTOP_RETRY_MS;
  if(!Number.isFinite(nextAt))return {...job,state:'ATTENTION',reason:'DESKTOP_TIME_UNKNOWN',updatedAt:new Date(now).toISOString(),version:randomUUID()};

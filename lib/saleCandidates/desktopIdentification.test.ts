@@ -33,8 +33,8 @@ test('immutable order/shop/line/quantity/price/sender remain exact and completed
 test('known save faults remain precise after lease expiry and bounded retry exhaustion',()=>{
  const failed=recordDesktopIssue(job,'admin',job.lease!,'TITLE_MISMATCH',now);
  const expired=ageDesktopJob(failed,now+16*60000);assert.equal(expired.state,'WAITING');assert.equal(expired.reason,'DESKTOP_TITLE_MISMATCH');
- const exhausted=ageDesktopJob(expired,now+4*DESKTOP_RETRY_MS);assert.equal(exhausted.state,'ATTENTION');assert.equal(exhausted.attempts,4);assert.equal(exhausted.reason,'DESKTOP_TITLE_MISMATCH');assert.equal(exhausted.lastIssue?.code,'TITLE_MISMATCH');
- assert.equal(ageDesktopJob(exhausted,now+99*DESKTOP_RETRY_MS),exhausted);
+ const exhausted=ageDesktopJob(expired,now+1440*DESKTOP_RETRY_MS);assert.equal(exhausted.state,'ATTENTION');assert.equal(exhausted.attempts,1440);assert.equal(exhausted.reason,'DESKTOP_TITLE_MISMATCH');assert.equal(exhausted.lastIssue?.code,'TITLE_MISMATCH');
+ assert.equal(ageDesktopJob(exhausted,now+1500*DESKTOP_RETRY_MS),exhausted);
  assert.equal(ageDesktopJob({...exhausted,reason:'DESKTOP_UNAVAILABLE'},now).reason,'DESKTOP_TITLE_MISMATCH');
  assert.equal(desktopSaveFailureIssue(Error('DESKTOP_STALE_INVENTORY')),'INVENTORY_CHANGED');assert.equal(desktopSaveFailureIssue(Error('DESKTOP_IMAGE_CHANGED')),'IMAGE_CHANGED');
  assert.equal(desktopSaveFailureIssue(Object.assign(Error('private'),{name:'TransactionCanceledException'})),'SAVE_CONFLICT');

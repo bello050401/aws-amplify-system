@@ -26,7 +26,7 @@ export async function runAutomaticSale(job:AutomationJob,p:AutomationPorts):Prom
   if(d.kind==='REVIEW'&&d.reason==='NO_ITEM_ID'&&c.channel==='MERCARI'&&p.identify){
    const identified=await p.identify(c);
    if(identified.status==='REVIEW')return attention(identified.reason??'MERCARI_IDENTIFICATION_REQUIRED');
-   if(identified.status==='WAIT'){job.phase='WAITING';job.reason='MERCARI_DESKTOP_IDENTIFICATION';job.nextAt=identified.nextAt??p.now()+6*3600000;await save();return job;}
+   if(identified.status==='WAIT'){job.phase='WAITING';job.reason='MERCARI_DESKTOP_IDENTIFICATION';job.nextAt=identified.nextAt??p.now()+60_000;await save();return job;}
    const refreshed=await p.candidate();if(!refreshed||refreshed.state!=='PENDING')return attention('STOCK_CHANGED');
    c=refreshed;d=await p.decide(c);
   }
