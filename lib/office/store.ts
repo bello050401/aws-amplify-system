@@ -1,5 +1,5 @@
 import {DynamoDBClient} from '@aws-sdk/client-dynamodb';
-import {DynamoDBDocumentClient,GetCommand,QueryCommand,TransactWriteCommand,type TransactWriteCommandInput} from '@aws-sdk/lib-dynamodb';
+import {DynamoDBDocumentClient,GetCommand,PutCommand,QueryCommand,TransactWriteCommand,type TransactWriteCommandInput} from '@aws-sdk/lib-dynamodb';
 import {SQSClient,SendMessageCommand} from '@aws-sdk/client-sqs';
 import {runtimeConfig} from '@/lib/inquiry/runtime/config';
 import {initial,type Task,type Config,type User,visible,day} from './model';
@@ -12,7 +12,7 @@ export async function get<T>(sk:string,p='room'):Promise<T|undefined>{
  const r=await db.send(new GetCommand({TableName:table(),Key:key(sk,p),ConsistentRead:true}));
  return r.Item?.data as T|undefined;
 }
-export const config=async()=>await get<Config>('config')??initial;
+export const config=async()=>await get<Config>('config')??structuredClone(initial);
 export const task=(id:string)=>get<Task>('task#'+id);
 export function put(sk:string,data:unknown,prev?:string|number,p='room'):Op{
  return {Put:{TableName:table(),Item:{...key(sk,p),data},ConditionExpression:prev===undefined?'attribute_not_exists(pk)':'#data.#v=:prev',...(prev!==undefined?{ExpressionAttributeNames:{'#data':'data','#v':typeof prev==='number'?'version':'updatedAt'},ExpressionAttributeValues:{':prev':prev}}:{})}};
@@ -31,10 +31,17 @@ export async function list<T>(partition:string,limit:number){
  const r=await db.send(new QueryCommand({TableName:table(),KeyConditionExpression:'pk=:pk',ExpressionAttributeValues:{':pk':key('',partition).pk},Limit:limit,ScanIndexForward:false,ConsistentRead:true}));
  return (r.Items??[]).map(x=>x.data as T);
 }
+// Rotate the recovery window even if a full page is awaiting dependencies.
+export async function recoveryPage(){
+ const cursor=await get<string>('recoveryCursor');
+ const page=await db.send(new QueryCommand({TableName:table(),KeyConditionExpression:'pk=:pk',ExpressionAttributeValues:{':pk':key('','pending').pk},Limit:100,ConsistentRead:true,ExclusiveStartKey:cursor?key(cursor,'pending'):undefined}));
+ if(cursor||page.LastEvaluatedKey)await db.send(new PutCommand({TableName:table(),Item:{...key('recoveryCursor'),data:page.LastEvaluatedKey?.sk??''}}));
+ return (page.Items??[]).map(row=>row.data as Pick<Task,'id'|'due'>);
+}
 export async function snapshot(u:User){
  const [cfg,messages,entries,active,usage]=await Promise.all([config(),list('chat',60),list<Task>('recent',40),list<Task>('pending',100),get<number>(day(),'usage')]);
  const filtered=[...new Map([...entries,...active].filter(t=>visible(u,t)).map(x=>[x.id,x])).values()];
- const tasks=(await Promise.all(filtered.map(t=>task(t.id)))).filter((t):t is Task=>!!t&&visible(u,t)).map(({lease,expires,modelPending,...rest})=>rest);
+ const tasks=(await Promise.all(filtered.map(t=>task(t.id)))).filter((t):t is Task=>!!t&&visible(u,t)).map(t=>{const rest={...t};delete rest.lease;delete rest.expires;delete rest.modelPending;return rest});
  return {...cfg,...u,messages:messages.reverse(),tasks,usedToday:u.role==='ADMIN'?usage??0:undefined,agents:cfg.agents.map(a=>u.role==='ADMIN'?a:{...a,knowledge:'',manager:''})};
 }
 export async function notify(id:string){

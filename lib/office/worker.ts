@@ -1,6 +1,6 @@
 import {AdminGetUserCommand,AdminListGroupsForUserCommand,CognitoIdentityProviderClient} from '@aws-sdk/client-cognito-identity-provider';
 import {randomUUID} from 'node:crypto';
-import {task,tx,changes,list,table,key,config,limit,guardConfig,get,type Op} from './store';
+import {task,tx,changes,recoveryPage,table,key,config,limit,guardConfig,get,type Op} from './store';
 import {allowed,day,step,OfficeError,check,type Task,type Role} from './model';
 import {business} from './business';
 import {development} from './development';
@@ -31,7 +31,13 @@ async function run(id:string){
  if(old.status==='waiting_dependency'){
   const child=await task(await get<string>(id,'child')??'');
   if(!child||child.parentId!==id||child.actor!==old.actor)return;
-  if(child.status==='completed'){await authorize(old);await authorize(child);await tx(changes(step(old,'completed','子タスクの成果を受領',{result:[old.result,'協力担当の成果',child.result].join('\n').slice(0,32000)}),old));}
+  if(child.status==='completed'){
+   if(child.role!==old.role){await tx(changes(step(old,'failed','引き継ぎ時の権限が一致しません。'),old));return}
+   try{await authorize(old);await authorize(child)}catch(e){
+    if(!(e instanceof OfficeError))throw e;
+    await tx(changes(step(old,'failed','引き継ぎ権限を確認してください。',{error:e.message}),old));return;
+   }
+   await tx(changes(step(old,'completed','子タスクの成果を受領',{result:[old.result,'協力担当の成果',child.result].join('\n').slice(0,32000)}),old));}
   else if(['failed','cancelled'].includes(child.status))await tx(changes(step(old,'failed','引き継ぎ先が停止しました',{error:'子タスクの状態をご確認ください。'}),old));
   return;
  }
@@ -80,7 +86,7 @@ async function run(id:string){
  }
 }
 export async function runOffice(id?:string){
- const pending=id?[{id}]:await list<Task>('pending',100);
+ const pending=id?[{id}]:(await recoveryPage()).filter(p=>!(p.due>Date.now()));
  for(const p of pending){
   try{await run(p.id)}catch(e){if(!(e instanceof Error&&e.name==='TransactionCanceledException'))console.warn('OFFICE_RECHECK_REQUIRED')}
  }

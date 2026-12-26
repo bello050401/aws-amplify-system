@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {OfficeRoom} from './OfficeRoom';
-import {statusLabel,representativeTask,type AgentId,type OfficeData,type OfficeTask} from './model';
+import {statusLabel,representativeTask,type AgentId,type OfficeData} from './model';
 import './office.css';
 const time=(at:string)=>new Date(at).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
 export function Office(){

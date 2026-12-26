@@ -51,7 +51,7 @@ export async function POST(req:Request){
    check(typeof id==='string'&&/^[a-f0-9]{64}$/.test(id));
    const t=await task(id);check(t&&visible(u,t)&&b.updatedAt===t.updatedAt,'権限または最新状態を確認してください。');
    if(action==='handoff'){
-    check(t.status==='completed'&&!t.parentId&&t.actor===u.owner&&!t.approved&&ids.includes(agent));
+    check(t.status==='completed'&&!t.parentId&&t.actor===u.owner&&t.role===u.role&&!t.approved&&ids.includes(agent));
     const child=create(u,uid,agent as Agent,text||t.text,inventoryId||t.inventoryId,t);
     ops.push(...changes(child),...changes(step(t,'waiting_dependency','子タスクの回答待ち',{due:0}),t),put(t.id,uid,undefined,'child'));
     wake=uid;
