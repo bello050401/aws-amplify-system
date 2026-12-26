@@ -261,6 +261,7 @@ test('bounded worker uses clean localEnvironment and exact UI guards without lau
  const original=process.env.CODEX_TEST_IPC;process.env.CODEX_TEST_IPC='must-not-inherit';
  try{await desktopWakeWorker({cwd,origin:'https://fixture.example/',execute:async c=>{call=c;return {ok:false,stdout:'private-customer-text',stderr:'private-session-material'};}})({event:e,mode:'RECONCILE_ONLY'});}finally{if(original===undefined)delete process.env.CODEX_TEST_IPC;else process.env.CODEX_TEST_IPC=original;}
  assert.equal(call.file,DESKTOP_CODEX);assert.equal(call.timeoutMs,600000);assert(call.args.includes('--ephemeral'));assert(call.args.includes('gpt-6.1-terra'));assert(call.args.includes('model_reasoning_effort="low"'));assert(call.args.includes('forced_login_method="chatgpt"'));assert(!Object.keys(call.env).some(k=>k.startsWith('CODEX_')||k==='OPENAI_API_KEY'));
+ assert(call.input.includes('https://fixture.example/inventory/sale-candidates/desktop?id='+e.jobId+'&candidate='+e.candidateId+'&snapshot='+e.snapshot));
  assert(call.input.includes(e.jobId));assert(call.input.includes(e.candidateId));assert(call.input.includes('read back only'));assert(call.input.includes('one-time lease'));assert(call.input.includes('PAUSED'));
  const evidence=fs.readFileSync(path.join(cwd,'runs',e.wakeKey,'execution.json'),'utf8');assert(!evidence.includes('private-'));assert.equal(JSON.parse(evidence).model,'gpt-6.1-terra');
 });

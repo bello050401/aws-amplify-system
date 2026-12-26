@@ -16,7 +16,21 @@ export function DesktopSaleJobs(){
  const [observedTitle,setTitle]=useState(''),[evidenceRef,setEvidence]=useState(''),[imageKey,setImage]=useState(''),[titleMatch,setTitleMatch]=useState(false),[imageMatch,setImageMatch]=useState(false),[quantity,setQuantity]=useState(''),[remoteState,setRemoteState]=useState<'ACTIVE'|'STOPPED'>('ACTIVE');
  const [inventoryInput,setInventoryInput]=useState(''),[inventory,setInventory]=useState<Inventory|null>(null),[listingInput,setListingInput]=useState('');
  const [issueCode,setIssueCode]=useState<DesktopIssueCode>('DESKTOP_OPERATION_FAILED');
- async function load(more=false){setBusy(true);setError('');setErrorLink(null);try{const r=await fetch('/api/sale-candidates/desktop-jobs'+(more&&cursor?'?cursor='+encodeURIComponent(cursor):''),{cache:'no-store'}),d=await r.json();if(!r.ok)throw failure(d);setJobs(v=>more?[...v,...d.jobs]:d.jobs);setCursor(d.cursor);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+ async function load(more=false){setBusy(true);setError('');setErrorLink(null);try{
+  const params=new URLSearchParams(window.location.search);
+  if(params.has('id')){
+   const id=params.get('id')??'';
+   if(!/^[a-f0-9]{64}$/.test(id))throw Error('受付番号を確認してください。');
+   const response=await fetch('/api/sale-candidates/desktop-jobs?id='+id,{cache:'no-store'});
+   const data=await response.json();
+   if(!response.ok)throw failure(data);
+   const job:Job=data.job;
+   if(job.id!==id||params.has('candidate')&&params.get('candidate')!==job.candidateId||
+      params.has('snapshot')&&params.get('snapshot')!==job.snapshot)throw Error('受付内容が変更されています。');
+   setJobs([job]);setCursor(null);choose(job);
+   return;
+  }
+  const r=await fetch('/api/sale-candidates/desktop-jobs'+(more&&cursor?'?cursor='+encodeURIComponent(cursor):''),{cache:'no-store'}),d=await r.json();if(!r.ok)throw failure(d);setJobs(v=>more?[...v,...d.jobs]:d.jobs);setCursor(d.cursor);}catch(e){if(new URLSearchParams(window.location.search).has('id')){setSelected(null);setJobs([]);}setError((e as Error).message);}finally{setBusy(false);}}
  useEffect(()=>{void load();},[]);
  function choose(j:Job){setSelected(j);setTitle('');setEvidence('');setImage('');setTitleMatch(false);setImageMatch(false);setQuantity('');setInventory(null);setListingInput('');setError('');setErrorLink(null);}
  async function inspectInventory(){setInventory(null);setImage('');setTitleMatch(false);setImageMatch(false);setEvidence('');setBusy(true);setError('');setErrorLink(null);try{let id=inventoryInput.trim();try{const u=new URL(id);id=u.pathname.match(/\/inventory\/([^/]+)/)?.[1]??id;}catch{}const r=await fetch('/api/sale-candidates/desktop-jobs?inventoryId='+encodeURIComponent(id),{cache:'no-store'}),d=await r.json();if(!r.ok)throw failure(d);setInventory(d.inventory);setImage('');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
@@ -37,7 +51,10 @@ export function DesktopSaleJobs(){
   {jobs.map(j=><button key={j.id} onClick={()=>choose(j)} className={'block w-full rounded border p-3 text-left '+(selected?.id===j.id?'border-blue-600 bg-blue-50':'')}><b className="block">{j.title}</b><span className="text-sm">{j.purpose==='IDENTIFY_SALE'?'注文の商品特定':j.purpose==='VERIFY_SALE'?'売却前の照合':j.targetQuantity===0?'出品停止':'数量 '+j.targetQuantity+' へ変更'} / {manualSaleHeld(j)?'売却登録済み／重複停止':labels[j.state]}</span><small className="block">{j.state==='COMPLETE'?'完了 '+(j.completedAt?new Date(j.completedAt).toLocaleString('ja-JP'):'記録済み'):j.state==='ATTENTION'?<>{knownIssue(j)}{knownIssue(j)&&'・'}再試行停止</>:<>{knownIssue(j)&&<>{knownIssue(j)}・</>}確認待ち {j.attempts}/4・{knownIssue(j)?'次回確認':'接続できない場合の次回確認'} {new Date(j.nextAt).toLocaleString('ja-JP')}{j.state==='WAITING'&&<>・今すぐPCで確認できます</>}</>}</small></button>)}
   {!jobs.length&&<p>このページに受付はありません。</p>}{cursor&&<button disabled={busy} onClick={()=>void load(true)} className="rounded border px-3 py-2">続きを表示</button>}</section>
   <section className="space-y-4 rounded border p-4">{!selected?<p>確認する受付を選んでください。</p>:<>
-   <h2 className="font-semibold">{selected.title}</h2><p>注文: {selected.orderId} / {manualSaleHeld(selected)?'売却登録済み／重複停止':labels[selected.state]}</p>
+   <h2 className="font-semibold">{selected.title}</h2>
+   <details className="break-all text-xs text-gray-600"><summary>受付番号・照合情報</summary>
+    <p>受付番号 {selected.id}</p><p>売却候補 {selected.candidateId}</p><p>照合時点 {selected.snapshot}</p>
+   </details><p>注文: {selected.orderId} / {manualSaleHeld(selected)?'売却登録済み／重複停止':labels[selected.state]}</p>
    {selected.state!=='COMPLETE'&&knownIssue(selected)&&<p role="status" className="rounded bg-amber-50 p-3">確認済みの問題: {knownIssue(selected)}。{selected.lastIssue&&<>記録: {new Date(selected.lastIssue.at).toLocaleString('ja-JP')}</>}</p>}
    {selected.orderUrl&&<a href={selected.orderUrl} target="_blank" rel="noreferrer" className="text-blue-700 underline">メルカリShopsの注文画面を開く</a>}
    {selected.inventoryId!=='UNRESOLVED'&&<Link href={'/inventory/'+selected.inventoryId} target="_blank" className="block text-blue-700 underline">BELLOの在庫ページを開く</Link>}
