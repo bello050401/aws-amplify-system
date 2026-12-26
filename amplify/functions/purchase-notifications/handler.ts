@@ -11,14 +11,15 @@ import {gmailPushAlreadyCovered,recordGmailPushSuccess} from '../../../lib/saleC
 const db=DynamoDBDocumentClient.from(new DynamoDBClient({}),{marshallOptions:{removeUndefinedValues:true}});
 export async function handler(event?:{source?:string;historyId?:string}){
  const table=process.env.SALE_CANDIDATES_TABLE!;
+ const baseOnly=event?.source==='base-minute';
  const push=event?.source==='gmail-push';
  if(push&&event?.historyId&&await gmailPushAlreadyCovered(db,table,event.historyId))return {ok:true,complete:true,duplicate:true};
- if(!push)try{await renewGmailWatch(db,table,process.env.GMAIL_WATCH_TOPIC,process.env.GMAIL_PUSH_MAILBOX);}catch{console.warn('GMAIL_WATCH_RENEW_FAILED');}
+ if(!push&&!baseOnly)try{await renewGmailWatch(db,table,process.env.GMAIL_WATCH_TOPIC,process.env.GMAIL_PUSH_MAILBOX);}catch{console.warn('GMAIL_WATCH_RENEW_FAILED');}
  const status=!push&&event?.source==='aws.events'&&process.env.GMAIL_WATCH_TOPIC
   ?(await db.send(new GetCommand({TableName:table,Key:{id:'GMAIL_PUSH_STATUS'},ConsistentRead:true}))).Item:undefined;
  const deliveryAge=Date.now()-Date.parse(status?.lastSuccessfulPushAt);
  const slowRecovery=deliveryAge>=0&&deliveryAge<86400000;
- const mail=await importPurchases(db,table,undefined,{eventDriven:push,historyId:event?.historyId,slowRecovery});
+ const mail=baseOnly?{ok:true,skipped:true,created:0,updated:0}:await importPurchases(db,table,undefined,{eventDriven:push,historyId:event?.historyId,slowRecovery});
  const wake=(await db.send(new GetCommand({TableName:table,Key:{id:'BASE_MAIL_WAKE'},ConsistentRead:true}))).Item;
  const pending=!!wake?.revision&&wake.revision!==wake.handledRevision;
  const base=!push||pending?await importBaseOrdersCore(db,table,()=>baseAccessToken(db,process.env.BASE_OAUTH_TOKEN_TABLE_NAME!,async()=>{

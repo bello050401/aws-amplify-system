@@ -7,7 +7,7 @@ const ports={
  '../../../lib/saleCandidates/gmailPushStatus':{gmailPushAlreadyCovered:async()=>covered,recordGmailPushSuccess:async()=>{recorded++;}},
  '../../../lib/saleCandidates/gmailWatch':{renewGmailWatch:async()=>{calls.push('watch');}},
  '../../../lib/saleCandidates/importer':{importPurchases:async(_db,_table,_reader,options)=>{calls.push('mail');saved=true;assert.equal(options.eventDriven,baseEvent);assert.equal(options.slowRecovery,slow);return mailResult;}},
- '../../../lib/saleCandidates/baseImportCore':{importBaseOrdersCore:async(_db,_table,_token,_fetch,options)=>{calls.push('base');assert.equal(options.eventDriven,!!wake&&wake.revision!==wake.handledRevision);return baseResult;}},
+ '../../../lib/saleCandidates/baseImportCore':{importBaseOrdersCore:async(_db,_table,_token,_fetch,options)=>{calls.push('base');saved=true;assert.equal(options.eventDriven,!!wake&&wake.revision!==wake.handledRevision);return baseResult;}},
  '../../../lib/base/tokenStore':{baseAccessToken:async()=> 'unused'},
  '@aws-sdk/client-secrets-manager':{SecretsManagerClient:make(),GetSecretValueCommand:make()},
  '@aws-sdk/client-lambda':{InvokeCommand:command,LambdaClient:class{async send(c){assert.equal(saved,true,'wake after durable import');assert.equal(c.input.InvocationType,'Event');calls.push(c.input.FunctionName);if(c.input.FunctionName==='payment'&&paymentFail||c.input.FunctionName==='sale'&&saleFail)throw Error('fixture-unavailable');}}}
@@ -16,6 +16,8 @@ const result=await build({entryPoints:['amplify/functions/purchase-notifications
 const module={exports:{}},logs=[],env={YAHOO_PAYMENT_FUNCTION:'payment',SALE_AUTOMATION_FUNCTION:'sale'};
 vm.runInNewContext(result.outputFiles[0].text,{module,exports:module.exports,require:k=>{if(!(k in ports))throw Error(k);return ports[k];},process:{env},AbortSignal,Date,fetch,console:{warn:x=>logs.push(x)}});
 function reset(){calls=[];saved=false;paymentFail=false;saleFail=false;wake=undefined;mailResult={ok:true,created:1,complete:true};baseResult={ok:true,created:0,more:false,scanEnd:'2026-12-02 12:00:00'};baseEvent=false;handled=false;covered=false;recorded=0;pushStatus=undefined;slow=false;delete env.GMAIL_WATCH_TOPIC;}
+reset();await module.exports.handler({source:'base-minute'});assert.deepEqual(calls,['base']);
+reset();baseResult.created=1;await module.exports.handler({source:'base-minute'});assert.deepEqual(calls,['base','payment','sale']);
 for(const scenario of ['ok','payment failure','sale failure']){reset();paymentFail=scenario==='payment failure';saleFail=scenario==='sale failure';const r=await module.exports.handler();assert.equal(r.created,1);assert.deepEqual(calls,['watch','mail','base','payment','sale']);}
 assert(logs.includes('YAHOO_PAYMENT_SCHEDULED_FALLBACK'));assert(logs.includes('SALE_AUTOMATION_SCHEDULED_FALLBACK'));
 reset();baseEvent=true;mailResult={ok:true,created:0,updated:0,complete:true};await module.exports.handler({source:'gmail-push',historyId:'123'});assert.deepEqual(calls,['mail'],'unrelated mail skips BASE and both consumers');

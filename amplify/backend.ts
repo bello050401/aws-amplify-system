@@ -107,6 +107,11 @@ for(const fn of [backend.zaicoSyncWorker,backend.yahooPaymentReconciler]){
 }
 
 const purchaseStack=backend.createStack('PurchaseNotifications');
+// Keep the longer Gmail recovery window separate. BASE_IMPORT_LOCK serializes overlapping polls.
+new Rule(Stack.of(backend.purchaseNotifications.resources.lambda),'BaseOrdersMinutePoll',{
+ schedule:Schedule.rate(Duration.minutes(1)),
+ targets:[new LambdaFunction(backend.purchaseNotifications.resources.lambda,{retryAttempts:0,event:RuleTargetInput.fromObject({source:'base-minute'})})]
+});
 const purchaseTable=new Table(purchaseStack,'Candidates',{partitionKey:{name:'id',type:AttributeType.STRING},billingMode:BillingMode.PAY_PER_REQUEST,encryption:TableEncryption.AWS_MANAGED,timeToLiveAttribute:'ttl',removalPolicy:RemovalPolicy.RETAIN,pointInTimeRecoverySpecification:{pointInTimeRecoveryEnabled:true}});
 purchaseTable.addGlobalSecondaryIndex({indexName:'ByState',partitionKey:{name:'state',type:AttributeType.STRING},sortKey:{name:'receivedAt',type:AttributeType.STRING}});
 // The mail reader cannot edit inventory. Payment reconciliation has no mail/EC credentials.
