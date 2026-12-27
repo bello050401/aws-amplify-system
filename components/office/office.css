@@ -103,3 +103,22 @@
 .team-form label{display:block;margin:.55rem 0}
 .office-app .office-detail h2{max-height:35dvh;overflow:auto;font-weight:bold}
 .office-task-section strong{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+
+.office-room.floor{height:auto;container-type:inline-size}
+.floor .office-desks{position:relative;inset:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:22px;align-items:stretch}
+.floor .desk-zone{background:#fffaf185;border:1px solid #fffdf4;border-radius:22px;padding:14px 8px;text-align:center}
+.floor .desk-zone.wide{grid-column:1/-1;background:#f8eddaaa}
+.floor .desk-zone h3{display:inline-block;color:#24584c;font-size:15px;letter-spacing:.08em;margin:0 0 12px;padding:5px 16px;background:#fffdf6;border-radius:12px;box-shadow:0 2px #bda67a66}
+.floor .desk-zone>div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 6px}
+.floor .desk-zone:not(.wide)>div{grid-template-columns:1fr}
+.floor .desk-zone .office-seat{position:relative;inset:auto;width:100%;max-width:210px;margin:auto;min-width:0}
+.floor .desk-zone .office-seat svg{max-height:170px;width:100%}
+.floor .office-seat strong{white-space:normal;overflow-wrap:anywhere}
+@container (max-width:740px){
+ .floor .office-desks{gap:6px;padding:8px}
+ .floor .desk-zone{padding:10px 3px;border-radius:14px}
+ .floor .desk-zone>div{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .floor .desk-zone h3{font-size:13px;padding:4px 8px}
+ .floor .desk-zone .office-seat svg{max-height:128px}
+}
+.floor .office-seat strong .device-tag{display:block;margin:2px 0 0}
