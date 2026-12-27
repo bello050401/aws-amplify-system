@@ -30,3 +30,16 @@ for(const mode of ['done','blocked','cancel'])test('desktop '+mode,async t=>{
  }
  assert.throws(()=>operate(path,'check',id))
 })
+test('parallel admin operations are leased separately and require a result',async t=>{
+ const path=mkdtempSync(join(tmpdir(),'office-v2-'))
+ t.after(()=>rmSync(path,{recursive:true,force:true}))
+ const c=new AbortController()
+ const run=agent=>desktop({agent,desktopTask:true,roleName:agent,text:'確認'},c.signal,async()=>{},path)
+ const pending=[run('analysis'),run('listing')]
+ const a=operate(path,'take'),b=operate(path,'take')
+ assert.notEqual(a.id,b.id)
+ assert.equal(operate(path,'take'),null)
+ operate(path,'blocked',a.id,'未取得')
+ operate(path,'done',b.id,'再確認済み')
+ assert.equal((await Promise.all(pending)).filter(r=>r.success).length,1)
+})

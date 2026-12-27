@@ -81,6 +81,7 @@ export async function POST(req:Request){
    check(cfg.agents.filter(a=>text.includes('@'+a.name)).length<=1,'主担当を1人選んでください。');
    check(text.length<=24000,'最新版で指示書を分割送信してください。');
    const t=create(u,uid,agent,text,inventoryId||undefined);
+   if(enabled()&&u.role==='ADMIN'&&agent!=='dev')t.kind='admin_desktop';
    if(b.document){check(enabled()&&agent==='dev'&&u.role==='ADMIN');t.document=await documentFor(uid,b.document,text)}
    if(enabled()&&(agent!=='listing'||cfg.routes?.listing||b.codex))await route(t,cfg,ops);else if(b.codex===true){
     check(u.role==='ADMIN'&&(agent==='dev'||agent==='analysis'));

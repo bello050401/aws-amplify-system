@@ -230,8 +230,15 @@ export async function poll(raw:string,sig:string){
   if(t.parentId&&(await task(t.parentId))?.status!=='waiting_dependency')continue;
   await authorize(t);await authorize({...t,actor:d.owner,role:d.role});
   const a=c.agents.find(x=>x.id===t.agent)!;
+  // Only fresh direct admin instructions on the pinned device. Never promote a verification or a handoff.
+  const desktopTask=b.desktopV2===true&&adminAccess(d,t)&&!t.parentId&&!t.reply&&t.kind==='admin_desktop'&&!t.sourceEvent&&!t.document&&!t.mailState&&t.agent!=='dev'&&t.tries===0;
+  if(t.kind==='admin_desktop'&&!desktopTask){
+   if(b.desktopV2!==true)continue;
+   await save(changes(step(t,'failed','指定PCの実行条件を確認できません。再操作前に結果を照合してください。'),t));return {wait:true}
+  }
   let facts='';
-  if(t.agent==='listing'&&t.readOnly&&!t.inventoryId){
+  if(desktopTask){facts=t.inventoryId?'対象在庫ID '+t.inventoryId:'在庫未指定。対象を一意に特定できなければ変更禁止。'}
+  else if(t.agent==='listing'&&t.readOnly&&!t.inventoryId){
    facts='在庫未指定。依頼文の情報だけで原稿・改善案・価格案を作成。不足する事実は明記。公開・価格変更禁止。'
   }else if(t.agent!=='dev'&&!specialist(t.agent)){
    try{facts=(await business({...t,agent:t.agent})).facts}
@@ -250,7 +257,7 @@ export async function poll(raw:string,sig:string){
    guards=changes(step(parent,'waiting_dependency',a.name+'が担当移管を受諾・対応中',{responsible:t.agent}),parent)
   }else guards=await parentGuard(t)
   await save([...guards,...changes(next,t),countCall(t.root),{Update:{TableName:table(),Key:key(usageKey,'deviceUsage'),UpdateExpression:'ADD #data :one',ExpressionAttributeNames:{'#data':'data'},ExpressionAttributeValues:{':one':1}}}]);
-  return {job:{options:await candidates(c,t),cooperation:c.cooperation,reply:t.reply,readOnly:specialist(t.agent)||t.readOnly,document:t.document,directOwner:t.agent==='dev'&&!t.readOnly&&!t.parentId&&!t.reply&&t.actor===d.owner&&devOwner(d)&&t.role==='ADMIN',id:t.id,agent:specialist(t.agent)?'analysis':t.agent,roleName:a.name,attempt,text:t.text,manual:next.manualSnapshot,knowledge:a.knowledge,facts}};
+  return {job:{desktopTask,scope:desktopTask?a.profile:undefined,options:await candidates(c,t),cooperation:c.cooperation,reply:t.reply,readOnly:specialist(t.agent)||t.readOnly,document:t.document,adminDesktop:t.agent==='dev'&&!t.parentId&&!t.reply&&!t.readOnly&&!t.sourceEvent&&!t.kind&&adminAccess(d,t),directOwner:t.agent==='dev'&&!t.readOnly&&!t.parentId&&!t.reply&&t.actor===d.owner&&devOwner(d)&&t.role==='ADMIN',id:t.id,agent:specialist(t.agent)?'analysis':t.agent,roleName:a.name,attempt,text:t.text,manual:next.manualSnapshot,knowledge:a.knowledge,facts}};
  }
  await save();return {wait:true};
 }
