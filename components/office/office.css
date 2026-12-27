@@ -43,3 +43,12 @@
 @keyframes studio-cheer{50%{transform:translateY(-7px) rotate(7deg)}}
 }
 .office-seat:not([data-motion=working]) .screen-code{opacity:.25}
+
+.office-room .office-seat[aria-pressed=true] strong{background:#236450;color:white;box-shadow:0 3px #174537}
+.office-room .office-seat[aria-pressed=true] .office-bubble{border-color:#236450}
+.office-composer.addressed{order:0;position:static;border:2px solid #357960;scroll-margin-block:90px}
+.office-main .office-composer:not(.addressed){order:5}
+.office-to{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.office-to h2{font-size:clamp(15px,2vw,19px);font-weight:700;margin:0;color:#215a49}
+.office-to button{font-size:12px;white-space:nowrap}
+@media(max-width:700px){.office-composer.addressed .office-composer-bottom{align-items:stretch;flex-direction:column;gap:6px}}
