@@ -3,7 +3,7 @@ import {inventoryReview,type SaleOfficeRecord} from '../saleCandidates/officeWor
 
 export const SALE_AGENT:Agent='specialist-3cb362a16ac96f76';
 export const INVENTORY_AGENT:Agent='specialist-205131199df8154c';
-export type SaleOfficeState={updatedAt:string;candidateId:string;status:'OPEN'|'VERIFIED';inventoryTask?:string;inventoryHash?:string;diagnosticTask?:string;diagnosticHash?:string;round:number};
+export type SaleOfficeState={updatedAt:string;candidateId:string;status:'OPEN'|'VERIFIED';saleRetry?:string;inventoryTask?:string;inventoryHash?:string;diagnosticTask?:string;diagnosticHash?:string;round:number};
 export type SaleOfficePorts={owner:string;read:(id:string)=>Promise<Task|undefined>;state:()=>Promise<SaleOfficeState|undefined>;save:(state:SaleOfficeState,previous:SaleOfficeState|undefined,tasks:Task[])=>Promise<void>;close:(proof:Task[])=>Promise<boolean>};
 const id=(candidate:string,phase:string)=>hash('sale-office-v1:'+candidate+':'+phase);
 const taskText=(kind:'sale'|'inventory'|'diagnostic',row:SaleOfficeRecord)=>[
@@ -20,13 +20,17 @@ const taskText=(kind:'sale'|'inventory'|'diagnostic',row:SaleOfficeRecord)=>[
 export async function advanceSaleOffice(row:SaleOfficeRecord,c:Config,p:SaleOfficePorts){
  if(c.paused||!p.owner||![SALE_AGENT,INVENTORY_AGENT,'dev'].every(id=>c.agents.some(a=>a.id===id)))return;
  const previous=await p.state(),s:SaleOfficeState={...previous,updatedAt:new Date().toISOString(),candidateId:row.candidateId,status:'OPEN',round:previous?.round??0};
- const root=id(row.candidateId,'sale'),sale=await p.read(root);
+ const root=id(row.candidateId,'sale'),sale=await p.read(s.saleRetry??root);
  const make=(taskId:string,agent:Agent,kind:'sale'|'inventory'|'diagnostic')=>{
   const t=create({owner:p.owner,role:'ADMIN'},taskId,agent,taskText(kind,row),row.facts.sourceId);
   t.root=root;t.sourceEvent=row.id;t.kind='automatic_sale_'+kind;t.readOnly=true;t.responsible=agent;
   return t;
  };
- if(!sale){await p.save(s,previous,[make(root,SALE_AGENT,'sale')]);return;}
+ if(!sale){await p.save(s,previous,[make(s.saleRetry??root,SALE_AGENT,'sale')]);return;}
+ if(!s.saleRetry&&sale.status==='failed'&&sale.readOnly&&sale.kind==='automatic_sale_sale'&&sale.sourceEvent===row.id){
+  s.saleRetry=id(row.candidateId,'sale:retry');
+  await p.save(s,previous,[make(s.saleRetry,SALE_AGENT,'sale')]);return;
+ }
  const inv=s.inventoryTask?await p.read(s.inventoryTask):undefined;
  const diagnostic=s.diagnosticTask?await p.read(s.diagnosticTask):undefined;
  const ai=inv?.status==='completed'?inventoryReview(inv.result):'UNCONFIRMED';

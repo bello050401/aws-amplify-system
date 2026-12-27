@@ -1,3 +1,5 @@
+import {inventoryCategoryIds} from '../inventory/categories';
+import {equal} from '../zaico/transition/protocol';
 import {GetCommand,PutCommand,QueryCommand,type DynamoDBDocumentClient,type QueryCommandInput} from '@aws-sdk/lib-dynamodb';
 import {randomUUID} from 'node:crypto';
 import {SALE_OFFICE_ACTIVE,saleOfficeKey,fingerprint,verifySaleOffice,type SaleOfficeRecord} from './officeWorkflow';
@@ -31,6 +33,16 @@ export function createSaleOfficeOutbox(db:DynamoDBDocumentClient,table:string,in
     const check=verifySaleZaicoConsistency({source,sold,states:states.filter((s):s is NonNullable<typeof s>=>!!s)});
     for(const state of states)if(state)guards.push({table:'zaico',id:state.id,field:'version',version:String(state.version)});
     facts.zaicoState=check.status;
+    facts.zaicoComparison=[];
+    for(const item of [source,sold]){
+     if(!item||facts.zaicoComparison.some(x=>x.inventoryId===item.id))continue;
+     const state=states.find(x=>x?.inventoryId===item.id);
+     if(!state||state.status!=='OK'||state.sourceId!==String(item.sourceInventoryId)||!state.remoteBase)continue;
+     const remote=state.remoteBase as Record<string,unknown>;
+     const nameMatches=typeof item.name==='string'&&!!item.name.trim()&&item.name===remote.name;
+     facts.zaicoComparison.push({inventoryId:String(item.id),localQuantity:typeof item.quantity==='number'?item.quantity:null,zaicoQuantity:typeof remote.quantity==='number'?remote.quantity:null,nameMatches,categoryMatches:equal(inventoryCategoryIds(item),remote.categoryIds),quantityMatches:equal(item.quantity,remote.quantity)});
+     if(!nameMatches&&!facts.issues.includes('ZAICO_NAME_UNCONFIRMED'))facts.issues.push('ZAICO_NAME_UNCONFIRMED');
+    }
     if(check.status==='REVIEW')facts.issues.push('ZAICO_SALE_REVIEW_REQUIRED');
     if(check.status==='PENDING')facts.pending.push('ZAICO_SYNC_PENDING');
    }
