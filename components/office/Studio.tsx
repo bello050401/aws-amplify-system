@@ -5,8 +5,8 @@ export function Studio(){
    <rect y="46" width="100" height="2" fill="#ddbe98"/>
  </svg>
 }
-export function Friend({i}:{i:number}){
- const coat=['#c57546','#765c50','#e7ad66'][i],shirt=['#3a8f84','#df8052','#6888af'][i];
+export function Friend({i,variant=0}:{i:number;variant?:number}){
+ const coat=variant?['#996249','#aa7545','#b493ab'][i]:['#c57546','#765c50','#e7ad66'][i],shirt=variant?['#5976aa','#419281','#bb6259'][i]:['#3a8f84','#df8052','#6888af'][i];
  return <svg viewBox="0 0 170 164" role="img" aria-label={['リス','くま','うさぎ'][i]}>
  <ellipse cx="85" cy="149" rx="77" ry="12" fill="#573e28" opacity=".2"/>
  <rect x="42" y="68" width="86" height="70" rx="20" fill="#8a5034"/>
@@ -16,8 +16,8 @@ export function Friend({i}:{i:number}){
  {[63,107].map(x=><g key={x}><ellipse cx={x} cy="56" rx="5" ry="7" fill="#352d29"/><circle cx={x+1} cy="53" r="1.8" fill="white"/><ellipse cx={x} cy="70" rx="7" ry="4" fill="#f1987b"/></g>)}
  <ellipse cx="85" cy="66" rx="6" ry="4" fill="#4a302a"/><path d="M77 74Q85 82 93 74" stroke="#593d2d" fill="none" strokeWidth="2.5" strokeLinecap="round"/>
  {i===1&&<g stroke="#343638" strokeWidth="3" fill="none"><circle cx="63" cy="56" r="14"/><circle cx="107" cy="56" r="14"/><path d="M77 55H93"/></g>}
- {i===0&&<path fill="#497c62" d="M49 34Q77-9 120 26L131 32Q92 27 49 34"/>}
- {i===2&&<path fill="#dc6348" d="M107 23Q81-1 88 30L106 26Q134 44 126 13Z"/>}</g>
+ {i===0&&<path fill={variant?"#536c9d":"#497c62"} d="M49 34Q77-9 120 26L131 32Q92 27 49 34"/>}
+ {i===2&&<path fill={variant?"#5f588e":"#dc6348"} d="M107 23Q81-1 88 30L106 26Q134 44 126 13Z"/>}</g>
  <path stroke="#884329" strokeWidth="10" d="M27 116V151M143 116V151"/>
  <rect x="9" y="108" width="152" height="23" rx="7" fill="#995236"/><rect x="7" y="103" width="156" height="17" rx="7" fill="#ffbc73"/>
  <rect x="39" y="103" width="80" height="14" rx="4" fill="#47605c"/>

@@ -38,7 +38,7 @@ export function OfficeRoom({agents,tasks,paused,select,selected}:{selected?:Offi
   const finished=!paused&&!running&&done.includes(agent.id);
   return <button aria-pressed={selected===agent.id} data-motion={paused?'paused':running?'working':finished?'done':task?.status==='queued'?'ready':task&&['waiting_input','waiting_approval','waiting_dependency','failed'].includes(task.status)?'waiting':'idle'} key={agent.id} className={'office-seat office-seat-'+index} onClick={()=>select(agent.id)} aria-label={agent.name+'に依頼する'}>
    <span className="office-bubble">{paused?'一時停止中':finished?'できました！':task&&!['completed','cancelled'].includes(task.status)?statusLabel[task.status]:'いつでもどうぞ'}</span>
-   <Friend i={index}/>
+   <Friend i={index} variant={agents.indexOf(agent)>=3?1:0}/>
    <strong>{agent.avatar && <span aria-hidden="true">{agent.avatar.slice(0,8)} </span>}<Name a={agent}/></strong><span className="office-duty">{brief(agent)}</span><span className="office-seat-work">{task&&!['completed','cancelled'].includes(task.status)?task.text:'新しい仕事を待っています'}</span>
   </button>;})}</div></section>)}</div>
  </div>;
