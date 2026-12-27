@@ -1,6 +1,6 @@
 import {AdminGetUserCommand,AdminListGroupsForUserCommand,CognitoIdentityProviderClient} from '@aws-sdk/client-cognito-identity-provider';
 import {randomUUID} from 'node:crypto';
-import {task,tx,changes,recoveryPage,table,key,config,limit,guardConfig,get,type Op} from './store';
+import {list,task,tx,changes,recoveryPage,table,key,config,limit,guardConfig,get,type Op} from './store';
 import {allowed,day,step,OfficeError,check,type Task,type Role} from './model';
 import {business} from './business';
 import {development} from './development';
@@ -27,7 +27,7 @@ function describe(agent:string,facts:string){
 }
 export async function run(id:string,infer?:(prompt:string)=>Promise<string>){
  const old=await task(id),cfg=await config(),now=Date.now();
- if(!old||(old.status!=='waiting_dependency'&&!!old.codex!==!!infer)||cfg.paused||old.due>now)return;
+ if(!old||old.delivery&&old.status!=='waiting_dependency'||(old.status!=='waiting_dependency'&&!!old.codex!==!!infer)||cfg.paused||old.due>now)return;
  if(old.status==='waiting_dependency'){
   const child=await task(await get<string>(id,'child')??'');
   if(!child||child.parentId!==id||child.actor!==old.actor)return;
@@ -108,6 +108,16 @@ export async function run(id:string,infer?:(prompt:string)=>Promise<string>){
  }
 }
 export async function runOffice(id?:string){
+ if(!id&&process.env.OFFICE_DEVICES==='1'){
+  for(const row of await list<Task>('deviceLeases',200)){
+   if(row.due>Date.now())continue;
+   const t=await task(row.id);
+   if(t?.delivery&&t.status==='running'&&(t.expires??0)<=Date.now()){
+    try{await tx(changes(step(t,'failed','端末応答期限切れ。差分確認まで再実行停止'),t))}
+    catch(e){if(!(e instanceof Error&&e.name==='TransactionCanceledException'))throw e}
+   }
+  }
+ }
  const pending=id?[{id}]:(await recoveryPage()).filter(p=>!(p.due>Date.now()));
  for(const p of pending){
   try{await run(p.id)}catch(e){if(!(e instanceof Error&&e.name==='TransactionCanceledException'))console.warn('OFFICE_RECHECK_REQUIRED')}

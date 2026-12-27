@@ -77,3 +77,8 @@
 .office-mail pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;border:1px solid #ddd;padding:12px;margin:14px 0;font:inherit}
 .office-mail footer{flex-wrap:wrap}
 @media(max-width:760px){.agent-card{flex:1}.agent-card .office-agent-link{width:100%!important}.agent-card strong{overflow-wrap:anywhere}}
+
+.office-devices{padding:10px 0;overflow-wrap:anywhere;font-size:13px}.office-devices summary{cursor:pointer;font-weight:700}.office-devices button,.office-devices select{margin:4px;padding:8px;border:1px solid #b6cdbb;border-radius:10px;background:white}.office-devices form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.office-app .device-tag{display:inline-block;white-space:nowrap;font-size:max(10px,.78em);color:#a32e23;background:#fff9ed;border-radius:12px;vertical-align:middle}.device-tag:is([data-state="未設定"],[data-state="オフライン"]){color:#555}.device-tag[data-state="接続中"]{color:#136442;background:#eef9eb}.device-tag[data-state="確認中"]{color:#855600}
+.office-app .office-seat strong:has(.device-tag){white-space:normal;max-width:100%;height:auto;overflow:visible}.office-agent-link strong{white-space:normal}
+@media(max-width:500px){.office-app .office-seat strong:has(.device-tag){padding:4px 0}.office-app .office-seat .device-tag{font-size:9px}.office-seat:has(.device-tag) strong>span[aria-hidden]{display:none}.office-app .office-room:has(.device-tag){min-height:310px}}

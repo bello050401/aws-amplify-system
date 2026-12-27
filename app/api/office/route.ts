@@ -1,3 +1,4 @@
+import {enabled,present,manage,route,manualResult} from '@/lib/office/devices';
 import {inventoryVerifiedReadSession} from '@/lib/inventory/mutationSession';
 import {check,create,hash,ids,step,transition,OfficeError,visible,type Agent,type User} from '@/lib/office/model';
 import {letter,signature} from '@/lib/office/mail';
@@ -7,7 +8,7 @@ const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cach
 const login=async()=>await inventoryVerifiedReadSession() as User|null;
 export async function GET(){
  const u=await login();if(!u)return reply({error:'再ログインしてください。'},401);
- try{return reply({...await snapshot(u),modelEnabled:process.env.OFFICE_AI_ENABLED==='true'})}
+ try{const data=await snapshot(u);return reply({...enabled()?await present(data,u):data,modelEnabled:process.env.OFFICE_AI_ENABLED==='true'})}
  catch{return reply({error:'オフィスに接続できません。'},503)}
 }
 export async function POST(req:Request){
@@ -26,7 +27,10 @@ export async function POST(req:Request){
   if(prior){check(prior===fingerprint);return reply({ok:true,id:uid})}
   const ops:Op[]=[put(uid,fingerprint,undefined,'requests'),limit(u.owner+at.slice(0,16),25)];
   let wake='';
-  if(action==='mailPreview'||action==='mailSend'){
+  if(enabled()&&['pair','revoke','assign'].includes(action))await manage(u,b,ops);
+  else if(enabled()&&action==='manualResult'){
+   check(typeof id==='string');const t=await task(id);check(t&&t.updatedAt===b.updatedAt);await manualResult(u,t,text,ops);
+  }else if(action==='mailPreview'||action==='mailSend'){
    check(u.role==='ADMIN'&&typeof id==='string'&&/^[a-f0-9]{64}$/.test(id));
    const t=await task(id),cfg=await config(),health=await get<{at:number;mail:boolean}>('localHealth');
    check(t&&t.status==='completed'&&t.result&&!t.mailState&&t.updatedAt===b.updatedAt&&!cfg.paused);
@@ -68,7 +72,7 @@ export async function POST(req:Request){
    check(ids.includes(agent));const cfg=await config();check(!cfg.paused,'新規起動を停止中です。');
    check(cfg.agents.filter(a=>text.includes('@'+a.name)).length<=1,'主担当を1人選んでください。');
    const t=create(u,uid,agent,text,inventoryId||undefined);
-   if(b.codex===true){
+   if(enabled())await route(t,cfg,ops);else if(b.codex===true){
     check(u.role==='ADMIN'&&(agent==='dev'||agent==='analysis'));
     t.codex=true;t.progress='ChatGPT 接続PCでの処理待ち';
    }
@@ -79,15 +83,19 @@ export async function POST(req:Request){
    if(action==='handoff'){
     check(t.status==='completed'&&!t.parentId&&t.actor===u.owner&&t.role===u.role&&(!t.approved||!!t.manualSnapshot)&&ids.includes(agent));
     const child=create(u,uid,agent as Agent,text||t.text,inventoryId||t.inventoryId,t);
-    ops.push(...changes(child),...changes(step(t,'waiting_dependency','子タスクの回答待ち',{due:0,approved:undefined}),t),put(t.id,uid,undefined,'child'));
-    wake=uid;
+    if(enabled())await route(child,await config(),ops);ops.push(...changes(child),...changes(step(t,'waiting_dependency','子タスクの回答待ち',{due:0,approved:undefined}),t),put(t.id,uid,undefined,'child'));
+    if(!child.delivery)wake=uid;
+   }else if(enabled()&&action==='reroute'){
+    check(u.role==='ADMIN'&&t.delivery&&t.status==='queued'&&b.confirm===true);
+    const next=step(t,'queued','再割り当て');await route(next,await config(),ops);
+    check(next.delivery?.id===b.connection);ops.push(...changes(next,t));
    }else if(action==='review'){
     check(t.status==='completed'&&t.result&&!t.approved);
     ops.push(...changes(step(t,'waiting_approval','内部成果の承認待ち（外部操作なし）'),t));
    }else{
     const next=transition(t,u,action,text,b.updatedAt,inventoryId);
     ops.push(...changes(next,t),put(at+uid,{actor:u.owner,action,id,version:t.updatedAt,approved:next.approved},undefined,'audit'));
-    if(next.status==='queued')wake=t.id;
+    if(next.status==='queued'&&!next.delivery)wake=t.id;
    }
   }
   await tx(ops);if(wake)await notify(wake);

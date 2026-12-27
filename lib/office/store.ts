@@ -23,7 +23,16 @@ export function changes(t:Task,prev?:Task):Op[]{
  const index={codex:t.codex,id:t.id,agent:t.agent,role:t.role,parentId:t.parentId,actor:t.actor,status:t.status,at:t.at,due:t.status==='running'?t.expires:t.due};
  const entry=(p:string,sk:string):Op=>({Put:{TableName:table(),Item:{...key(sk,p),data:index}}});
  ops.push(entry('recent',t.at+'#'+t.id));
- if(['queued','running','waiting_dependency'].includes(t.status))ops.push(entry('pending',t.id));
+ if(t.delivery){
+   if(t.status==='running')ops.push(entry('deviceLeases',t.id));
+   else if(prev?.status==='running')ops.push({Delete:{TableName:table(),Key:key(t.id,'deviceLeases')}});
+ }
+ if(t.delivery&&t.status!=='waiting_dependency'){
+  const p='device#'+t.delivery.id;
+  if(['queued','running'].includes(t.status))ops.push(entry(p,t.id));
+  else ops.push({Delete:{TableName:table(),Key:key(t.id,p)}});
+  if(prev?.delivery&&prev.delivery.id!==t.delivery.id)ops.push({Delete:{TableName:table(),Key:key(t.id,'device#'+prev.delivery.id)}});
+ }else if(['queued','running','waiting_dependency'].includes(t.status))ops.push(entry('pending',t.id));
  else ops.push({Delete:{TableName:table(),Key:key(t.id,'pending')}});
  return ops;
 }

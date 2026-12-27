@@ -457,6 +457,7 @@ if (process.env.AWS_APP_ID === "d4hkkg7dty2du" &&
   inquiryWorker.addToRolePolicy(new PolicyStatement({actions:['bedrock:InvokeModel'],resources:[`arn:aws:bedrock:${inquiryStack.region}:${inquiryStack.account}:inference-profile/us.amazon.nova-pro-v1:0`,...['us-west-2','us-east-1','us-east-2'].map(region=>`arn:aws:bedrock:${region}::foundation-model/amazon.nova-pro-v1:0`)]}));
   const inquiryGateway=process.env.AGENTCORE_GATEWAY_URL?.match(/^https:\/\/([a-z0-9-]+)\.gateway\.bedrock-agentcore\.([a-z0-9-]+)\.amazonaws\.com/);
   if(inquiryGateway)inquiryWorker.addToRolePolicy(new PolicyStatement({actions:['bedrock-agentcore:InvokeGateway'],resources:[`arn:aws:bedrock-agentcore:${inquiryGateway[2]}:${inquiryStack.account}:gateway/${inquiryGateway[1]}`]}));
+  if(process.env.OFFICE_DEVICES==='1')inquiryWorker.addEnvironment('OFFICE_DEVICES','1');
   inquiryWorker.addEnvironment('USER_POOL_ID',backend.auth.resources.userPool.userPoolId);
   inquiryWorker.addEnvironment('INVENTORY_TABLE_NAME',backend.data.resources.tables.Inventory.tableName);
   inquiryWorker.addEnvironment('OFFICE_AI_ENABLED',process.env.OFFICE_AI_ENABLED==='true'?'true':'false');

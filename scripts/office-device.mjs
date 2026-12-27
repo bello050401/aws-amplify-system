@@ -1,0 +1,162 @@
+import {execFileSync,spawn} from 'node:child_process'
+import {createHash,generateKeyPairSync,randomUUID,sign} from 'node:crypto'
+import {readFileSync,writeFileSync,mkdirSync,existsSync,mkdtempSync} from 'node:fs'
+import {join,resolve} from 'node:path'
+import {createInterface} from 'node:readline'
+import {hostname} from 'node:os'
+import {fileURLToPath} from 'node:url'
+const home=join(process.env.LOCALAPPDATA,'BELLO','office-device')
+const keyFile=join(home,'device.dpapi')
+const repo=fileURLToPath(new URL('../',import.meta.url))
+const exe=()=>join(execFileSync('powershell.exe',['-NoProfile','-Command','(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation'],{encoding:'utf8',windowsHide:true}).trim(),'app','resources','codex.exe')
+const safe=()=>Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(path|userprofile|appdata|localappdata|systemroot|temp|tmp|programfiles|windir|comspec|username|pathext|homedrive|homepath)$/i.test(k)))
+function protect(input,save){
+ const ps="$ErrorActionPreference='Stop';[void][Reflection.Assembly]::LoadWithPartialName('System.Security');$v=[Console]::In.ReadToEnd();"+(save?
+ "[Console]::Write([Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($v),$null,'CurrentUser')))":
+ "[Console]::Write([Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($v),$null,'CurrentUser')))")
+ return execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',ps],{input,encoding:'utf8',windowsHide:true})
+}
+export function account(health=false){
+ let digest
+ return new Promise((ok,no)=>{
+ const p=spawn(exe(),['app-server'],{windowsHide:true,env:safe(),stdio:['pipe','pipe','ignore']})
+ const timeout=setTimeout(()=>p.kill(),12000)
+ p.on('error',no);p.on('exit',()=>{clearTimeout(timeout);no(Error('auth'))})
+ p.stdin.on('error',()=>{})
+ const send=o=>p.stdin.write(JSON.stringify(o)+'\n')
+ createInterface({input:p.stdout}).on('line',line=>{
+  const m=JSON.parse(line)
+  if(m.id===1){send({method:'initialized'});send({id:2,method:'account/read',params:{refreshToken:false}})}
+  if(m.id===3){
+   const r=m.result?.rateLimits
+   ok({digest,state:!r?'busy':[r.primary,r.secondary].some(x=>x?.usedPercent>=100)?'limit':'ready'})
+   p.kill()
+  }
+  if(m.id===2){
+   const a=m.result?.account
+   if(a?.type==='chatgpt'&&a.email){
+    digest=createHash('sha256').update(a.email.trim().toLowerCase()).digest('hex')
+    if(health){send({id:3,method:'account/rateLimits/read',params:{}});return}
+    ok(digest)
+   }
+   p.kill()
+  }
+ })
+ send({id:1,method:'initialize',params:{clientInfo:{name:'bello',version:'1.0.0'}}})
+ })
+}
+const endpoint='https://claude-inventory-management-system-5vbvc7.d4hkkg7dty2du.amplifyapp.com/api/office/device'
+export async function verifyLocal(){
+ const d=JSON.parse(protect(readFileSync(keyFile,'utf8'),false))
+ const h=await account(true)
+ if(h.digest!==d.account||h.state!=='ready')throw Error('account')
+ const challenge=randomUUID()
+ const {verify}=await import('node:crypto')
+ if(!verify(null,Buffer.from(challenge),d.pub,sign(null,Buffer.from(challenge),d.key)))throw Error('device')
+ return true
+}
+async function request(d,body){
+ const raw=JSON.stringify({...body,id:d.id,seq:Date.now()})
+ const r=await fetch(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),headers:{'content-type':'application/json','x-office-signature':sign(null,Buffer.from(raw),d.key).toString('base64')},body:raw})
+ if(!r.ok)throw Error('denied')
+ return r.json()
+}
+export async function prepare(){
+ mkdirSync(home,{recursive:true})
+ if(existsSync(keyFile))throw Error('existing')
+
+ const {publicKey,privateKey}=generateKeyPairSync('ed25519')
+ const d={pub:publicKey.export({format:'pem',type:'spki'}),key:privateKey.export({format:'pem',type:'pkcs8'}),id:randomUUID(),account:await account()}
+ writeFileSync(keyFile,protect(JSON.stringify(d),true),{flag:'wx'})
+ return identity()
+}
+export function identity(){
+ const d=JSON.parse(protect(readFileSync(keyFile,'utf8'),false))
+ return {account:d.account,devKey:createHash('sha256').update(d.pub).digest('hex')}
+}
+async function pair(){
+ const code=readFileSync(0,'utf8').trim()
+ if(!existsSync(keyFile))await prepare()
+ const d=JSON.parse(protect(readFileSync(keyFile,'utf8'),false))
+ if(d.account!==await account())throw Error('auth')
+ const r=await request(d,{code,device:hostname(),account:d.account,pub:d.pub})
+ if(!r.paired)throw Error('pair')
+ writeFileSync(keyFile+'.paired',JSON.stringify({id:d.id,dev:!!r.dev}));console.log('端末登録済み')
+}
+export async function execute(job,signal,root=repo){
+ const dev=job.agent==='dev'
+ if(!/^[a-f0-9]{64}$/.test(job.id)||!['analysis','dev','listing'].includes(job.agent))throw Error('invalid')
+ mkdirSync(home,{recursive:true})
+ const work=dev?join(home,job.id):mkdtempSync(join(home,'readonly-'))
+ const git=(...args)=>execFileSync('git',['-C',root,...args],{env:safe(),windowsHide:true,encoding:'utf8',timeout:60000})
+ let record=()=>{}
+ if(dev){
+  const {Store}=await import('../tools/bello-dev-orchestrator/src/store/db.mjs')
+  const {Repo}=await import('../tools/bello-dev-orchestrator/src/store/repo.mjs')
+  const db=join(home,'development.db')
+  const log=async fn=>{const s=await Store.open(db);try{return fn(new Repo(s))}finally{s.close()}}
+  const base=git('rev-parse','HEAD').trim(),branch='office/'+job.id
+  const id=await log(r=>{
+   const {task}=r.createTask({title:'AIオフィス '+job.id,instruction:job.text,source:'user_ui',explicitKey:job.id,repoPath:root,maxAttempts:1,maxRevisions:1})
+   if(task.state!=='queued'||existsSync(work))throw Error('inspect')
+   r.setState(task.id,'preflight','device','codex')
+   r.updateTask(task.id,{worktree_path:work,worktree_branch:branch,base_commit:base})
+   r.setState(task.id,'running','isolated','codex')
+   return task.id
+  })
+  record=(phase,data)=>log(r=>r.checkpoint(id,phase,data))
+  await record('route',{model:'gpt-6.1-sol',effort:'medium',attempt:job.attempt})
+  git('worktree','add','-q','-b',branch,work,base)
+ }
+ signal.throwIfAborted()
+ const result=join(home,randomUUID()+'.txt')
+ const prompt='社内下書きのみ。外部操作・送信・公開・本番反映・認証情報の参照禁止。マニュアルを優先。'+(dev?'この分離作業ツリーのみ編集し、自己完結したビルドとテストを実行し結果を報告。コミット禁止。':'読み取り専用。')+JSON.stringify(job)
+ const args=['exec','--approvals-reviewer','auto-review','--ignore-user-config','--ephemeral','--skip-git-repo-check','--sandbox',dev?'workspace-write':'read-only','--web-search','disabled','--no-subagents','-c','forced_login_method="chatgpt"','-c','features.apps=false','-c','features.js_repl=false',...dev?[]:['-c','features.shell_tool=false'],'--effort','medium','-m','gpt-6.1-sol','-o',result,'-']
+ await new Promise((ok,no)=>{
+  const p=spawn(exe(),args,{cwd:work,env:safe(),windowsHide:true,stdio:['pipe','ignore','ignore'],timeout:900000,signal})
+  p.on('error',no);p.stdin.on('error',()=>{});p.on('exit',n=>n===0?ok():no(Error('codex')));p.stdin.end(prompt)
+ })
+ let out=readFileSync(result,'utf8').slice(0,8000)
+ if(dev){
+  const status=git('-C',work,'status','--porcelain')
+  if(!status)throw Error('no changes')
+  git('-C',work,'add','-N','--','.')
+  const diff=git('-C',work,'diff','HEAD','--no-ext-diff','--no-textconv')
+  git('-C',work,'diff','--check','HEAD')
+  await record('await-review',{status,diffCheck:true})
+  out+='\n差分チェック成功\n'+diff.slice(0,16000)
+ }
+ if(/BEGIN .*PRIVATE KEY|AKIA[A-Z0-9]{16}|Bearer\s+\S+|sk-[\w-]{20,}/i.test(out))throw Error('redacted')
+ return out
+}
+async function loop(){
+ const d=JSON.parse(protect(readFileSync(keyFile,'utf8'),false))
+ const binding=JSON.parse(readFileSync(keyFile+'.paired','utf8'))
+ if(binding.id!==d.id)throw Error('binding')
+ let active
+ for(;;){
+  const start=Date.now()
+  try{
+   const info=await account(true).catch(()=>null),a=info?.digest
+   let state=!a||a!==d.account?'auth':info.state
+   if(binding.dev&&state==='ready'){
+    try{
+     if(!existsSync(join(repo,'tools/bello-dev-orchestrator/src/store/db.mjs')))throw Error()
+     execFileSync('git',['-C',repo,'rev-parse','--verify','HEAD'],{windowsHide:true,timeout:5000,env:safe()})
+    }catch{state='env'}
+   }
+   if(state!=='ready'&&active)active.controller.abort()
+   const r=await request(d,{state,account:a,attempt:active?.attempt,...active?.answer})
+   if(r.stop||r.accepted){active?.controller.abort();active=null}
+   if(r.job&&!active&&state==='ready'&&(binding.dev||r.job.agent!=='dev')){
+    const current=active={controller:new AbortController(),attempt:r.job.attempt}
+    execute(r.job,current.controller.signal).then(result=>current.answer={result},()=>current.answer={failed:true,result:'実行を停止しました。端末と作業差分を確認してください。'})
+   }
+  }catch{active?.controller.abort();active=null}
+  await new Promise(ok=>setTimeout(ok,Math.max(1000,30000-Date.now())))
+ }
+}
+if(resolve(process.argv[1]||'.')===resolve(fileURLToPath(import.meta.url))){
+ const mode=process.argv[2]
+ await (mode==='pair'?pair():mode==='run'?loop():account().then(()=>console.log('ChatGPT 本人照合可能'))).catch(()=>{console.error('登録・接続状態を確認してください');process.exitCode=1})
+}

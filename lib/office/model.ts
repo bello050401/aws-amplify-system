@@ -3,9 +3,9 @@ export const ids=['dev','analysis','listing'] as const;
 export type Agent=typeof ids[number];
 export type Role='ADMIN'|'EDITOR'|'VIEWER';
 export type User={owner:string;role:Role};
-export type Config={version:number;paused:boolean;dailyCalls:number;agents:{id:Agent;name:string;manager:string;avatar:string;knowledge:string;manual?:string}[]};
+export type Config={routes?:Partial<Record<Agent,{id:string;version:number}>>;version:number;paused:boolean;dailyCalls:number;agents:{id:Agent;name:string;manager:string;avatar:string;knowledge:string;manual?:string}[]};
 export const initial:Config={version:0,paused:false,dailyCalls:0,agents:ids.map((id,i)=>({id,name:['開発担当','経営分析担当','出品担当'][i],avatar:['🧑‍💻','📊','📷'][i],manager:'',knowledge:''}))};
-export type Task={id:string;agent:Agent;actor:string;role:Role;text:string;at:string;updatedAt:string;inventoryId?:string;parentId?:string;root:string;path:Agent[];progress:string;codex?:boolean;mailState?:string;manualSnapshot?:string;result?:string;error?:string;events:{at:string;text:string}[];status:'queued'|'running'|'waiting_input'|'waiting_approval'|'waiting_dependency'|'completed'|'failed'|'cancelled';tries:number;lease?:string;expires?:number;due:number;modelPending?:boolean;approved?:string;reviewed?:boolean;usage?:number};
+export type Task={delivery?:{id:string;version:number;name:string;device:string;attempt?:string;config?:number};id:string;agent:Agent;actor:string;role:Role;text:string;at:string;updatedAt:string;inventoryId?:string;parentId?:string;root:string;path:Agent[];progress:string;codex?:boolean;mailState?:string;manualSnapshot?:string;result?:string;error?:string;events:{at:string;text:string}[];status:'queued'|'running'|'waiting_input'|'waiting_approval'|'waiting_dependency'|'completed'|'failed'|'cancelled';tries:number;lease?:string;expires?:number;due:number;modelPending?:boolean;approved?:string;reviewed?:boolean;usage?:number};
 export const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
 export function check(ok:unknown,msg='操作できません。最新の状態を確認してください。'):asserts ok {if(!ok)throw new OfficeError(msg)}
 export class OfficeError extends Error {}
