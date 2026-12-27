@@ -104,7 +104,6 @@ export async function manualResult(u:User,t:Task,result:string,ops:Op[]){
  const c=await config(),d=t.delivery&&await device(t.delivery.id);
  check(d&&!c.paused&&d.owner===u.owner&&allowed(u,t.agent)&&matches(c,d,t)&&!automatic(d,t)&&t.status==='queued'&&result&&result.length<=16000);
  await authorize(t);await authorize({...t,actor:d.owner,role:d.role});
- const a=c.agents.find(x=>x.id===t.agent)!;
  ops.push(...await parentGuard(t),guardConfig(c),...changes(step(t,'completed','本人の回答を保存',{result,...rules(c,t.agent)}),t));
 }
 
