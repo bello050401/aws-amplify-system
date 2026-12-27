@@ -4,7 +4,7 @@
 @media(max-width:700px){.office-app{padding:16px 12px 80px}.office-header{margin-bottom:16px;align-items:start}.office-header h1{font-size:23px}.office-eyebrow{font-size:8px}.office-header-actions{flex-direction:column;gap:4px;align-items:end}.office-header-actions button{font-size:10px;padding:5px 9px;min-height:30px}.office-live{font-size:10px}.office-layout,.office-layout.has-detail{display:block}.office-sidebar{position:static;display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}.office-room-link,.office-section-label,.office-filter:not(.office-settings){display:none!important}.office-agent-link{width:auto!important;flex:1;min-width:0;gap:5px;padding:8px 5px!important}.office-agent-link strong{font-size:10px;white-space:nowrap}.office-agent-link small{font-size:9px}.office-avatar{width:27px;height:30px;font-size:16px;border-radius:9px}.office-sidebar .office-settings{margin:0;padding:3px!important;width:auto;font-size:10px;min-height:30px}.office-mobile-tabs{display:flex;background:#e9ecdf;padding:4px;border-radius:12px;margin-bottom:14px;gap:3px}.office-mobile-tabs button{flex:1;border:0;background:transparent;font-size:13px}.office-mobile-tabs button[aria-pressed=true]{background:#fffdf7;box-shadow:0 2px 5px #5b69401a}.office-main{gap:16px}.office-main>.mobile-hidden{display:none}.office-section-heading h2{font-size:15px}.office-section-heading>span{display:none}.office-room{height:310px}.office-window{left:7%;width:95px;height:76px}.office-wall-sign{font-size:19px;left:43%}.office-shelf{width:44px;height:64px;right:4%;top:43px;padding:3px;gap:2px;border-width:4px}.office-shelf i{width:4px;height:25px}.office-shelf i:nth-child(2n){height:32px}.office-desks{left:2%;right:2%;bottom:44px;gap:2%}.office-seat svg{height:115px}.office-seat{width:31%}.office-seat strong{font-size:10px;white-space:nowrap}.office-bubble{font-size:9px;padding:5px 6px}.office-seat-work{font-size:9px}.office-plant{font-size:42px;bottom:22px;right:0}.office-seat-1{margin-top:12px}.office-conversation,.office-task-section{padding:15px;border-radius:13px}.office-detail{position:fixed;inset:auto 8px 8px;width:auto;max-height:85dvh;border-radius:20px;z-index:30;padding:20px;box-shadow:0 -25px 150px #283f4955}.office-composer{bottom:8px;padding:12px;margin-top:4px}.office-composer-top{align-items:stretch;gap:5px}.office-mode button{font-size:10px;padding:6px}.office-composer select{font-size:11px;padding:6px;max-width:41%}.office-composer-bottom>span{font-size:9px;max-width:42%}.office-composer-bottom>.office-primary{font-size:11px;padding:10px}.office-composer textarea{font-size:16px;min-height:70px}.office-message-list{max-height:45dvh}.office-task strong{font-size:13px}.office-section-heading select{font-size:11px;padding:7px}.office-task-list{gap:10px}.office-composer .office-context{font-size:9px}}
 @media(prefers-reduced-motion:reduce){.office-app *{transition:none!important;animation:none!important}}
 
-.office-room{background:#ffde9d;border:5px solid #fffcdf;border-radius:28px;box-shadow:0 4px 0 #cfab71;height:clamp(340px,28vw,430px)}
+.office-room{background:#ffde9d;border:2px solid #e5d8bb;border-radius:28px;box-shadow:0 4px 0 #cfab71;height:clamp(312px,26vw,385px)}
 .studio-wall{position:absolute;inset:0;width:100%;height:100%}
 .office-room .office-desks{inset:0 3% 7%;align-items:flex-end;gap:2%}
 .office-room .office-seat{align-self:flex-end;max-width:215px;width:31%;margin:0}
@@ -12,10 +12,34 @@
 .office-room .office-seat strong{background:#fff6d6;color:#724327;padding:5px 10px;border-radius:19px;box-shadow:0 3px #b1784e}
 .office-room .office-bubble{border-radius:24px;padding:7px 12px;color:#69432b;font-weight:700;border:2px solid #ffdfa4}
 .office-room .office-seat-work{color:#543918;margin-top:5px}
-.office-room .office-seat:hover .friend-head{transform:rotate(-6deg);transform-origin:85px 77px}
+.office-room .friend-head{transform-origin:85px 80px}
 .friend-head{transition:transform .25s}
 .office-preview{position:relative;overflow:hidden;border-radius:18px;aspect-ratio:2;display:flex;align-items:end;justify-content:space-evenly}
 .office-preview>svg:not(.studio-wall){width:28%;z-index:1;margin-bottom:3%}
 .office-preview.dusk .studio-wall{filter:hue-rotate(315deg) brightness(.85)}
 .office-preview.mint .studio-wall{filter:hue-rotate(45deg)}
 @media(max-width:700px){.office-room{height:274px}.office-room .office-seat strong{padding:5px 3px;font-size:10px}.office-room .office-bubble{font-size:9px;padding:4px}.office-room .office-seat-work{display:none}.office-room .office-desks{bottom:12%}}
+
+@media(prefers-reduced-motion:no-preference){
+.office-seat[data-motion=working] .friend-head{animation:studio-nod 1.5s ease-in-out infinite}
+.office-seat[data-motion=ready] .friend-head{animation:studio-look 3s ease-in-out infinite}
+.office-seat[data-motion=done] .friend-head{animation:studio-cheer .56s ease-in-out 2}
+
+.office-seat[data-motion=working] .paw-left,.office-seat[data-motion=working] .paw-right{animation:studio-key .55s ease-in-out infinite}
+.office-seat[data-motion=working] .paw-right{animation-delay:-.275s}
+.office-seat[data-motion=working] .caret{animation:studio-type .7s steps(2) infinite}
+.office-seat[data-motion=idle] .friend-head{animation:studio-chat 8s ease-in-out infinite}
+.office-seat[data-motion=idle] .smalltalk{animation:studio-talk 8s ease-in-out infinite}
+.office-seat-1[data-motion=idle] :is(.friend-head,.smalltalk){animation-delay:-5.3s}
+.office-seat-2[data-motion=idle] :is(.friend-head,.smalltalk){animation-delay:-2.6s}
+.office-seat-2[data-motion=idle] .friend-head{--lean:-5px;--tilt:-6deg}
+.office-seat-1[data-motion=idle] .friend-head{--lean:-4px;--tilt:-5deg}
+@keyframes studio-type{50%{opacity:0}}
+@keyframes studio-key{0%,100%{transform:translateY(7px)}50%{transform:translateY(-3px)}}
+@keyframes studio-look{35%,65%{transform:rotate(5deg)}}
+@keyframes studio-nod{50%{transform:translate(3px,4px) rotate(5deg)}}
+@keyframes studio-chat{10%,28%{transform:translateX(var(--lean,5px)) rotate(var(--tilt,6deg))}17%,24%{transform:translate(var(--lean,5px),2px) rotate(0deg)}54%,61%{transform:translateY(3px)}58%,68%{transform:translateY(0)}}
+@keyframes studio-talk{0%,7%,30%,100%{opacity:0;transform:translateY(3px)}11%,26%{opacity:1;transform:translateY(0)}}
+@keyframes studio-cheer{50%{transform:translateY(-7px) rotate(7deg)}}
+}
+.office-seat:not([data-motion=working]) .screen-code{opacity:.25}

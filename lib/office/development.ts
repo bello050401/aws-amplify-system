@@ -39,10 +39,10 @@ function diff(before:string,after:string){
 /** Isolated deterministic source edit; never evaluates instructions, launches a shell, or changes the repository. */
 export async function development(text:string):Promise<{facts:string;artifact:string}>{
  const natural=text.trim();
- if(natural.length<=2500&&!/^[{[]/.test(natural)&&/(動物の森|どうぶつの森|あつ森|森のオフィス|AIオフィス|オフィスの内装|オフィスの背景)/i.test(natural)&&/(寄せ|っぽ|風に|内装|雰囲気|背景|プレビュー|見た目|模様替え|森に)/.test(natural)&&!/(削除|課金|送信|公開|価格|権限|本番|在庫|実行|コマンド|認証|データベース|売上|機能)/.test(natural)){
+ if(natural.length<=2500&&!/^[{[]/.test(natural)&&/(動物の森|どうぶつの森|あつ森|森のオフィス|AIオフィス|オフィスの内装|オフィスの背景)/i.test(natural)&&/(寄せ|っぽ|風に|内装|雰囲気|背景|プレビュー|見た目|動作|団らん|談らん|模様替え|森に)/.test(natural)&&!/(削除|課金|送信|公開|価格|権限|本番|在庫|実行|コマンド|認証|データベース|売上|機能)/.test(natural)){
   const theme=/夕|夜/.test(natural)?'dusk':/緑|ミント/.test(natural)?'mint':'forest';
   const label={forest:'木漏れ日の家具店',dusk:'夕暮れの家具店',mint:'新緑の家具店'}[theme];
-  return {facts:JSON.stringify({theme,mode:'preview'}),artifact:'内装プレビュー「'+label+'」\n森を望む窓と木の机を配置し、リス・くま・うさぎがそれぞれの席で働くデザインです。プレビューのみで、設定変更や公開は行っていません。'};
+  return {facts:JSON.stringify({theme,mode:'preview'}),artifact:'内装プレビュー「'+label+'」\n窓のないシンプルな部屋に木の机を配置し、リス・くま・うさぎが、作業中はパソコンを操作し、待機中は談らんするデザインです。プレビューのみで、設定変更や公開は行っていません。'};
  }
  const request=command(text);
  const original:typeof categories=JSON.parse(baseline),target=original.find(r=>r.id===request.categoryId);

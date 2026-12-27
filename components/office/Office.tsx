@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Studio,Friend} from './Studio';
-const progressText=(value:string)=>value.startsWith('OFFICE_DEVELOPMENT_UNSUPPORTED')?'旧バージョンで未対応だった依頼です。':value;
+const progressText=(value="")=>value.startsWith('OFFICE_DEVELOPMENT_UNSUPPORTED')?'旧バージョンで未対応だった依頼です。':value;
 import {OfficeRoom} from './OfficeRoom';
 import {statusLabel,representativeTask,type AgentId,type OfficeData} from './model';
 import './office.css';
