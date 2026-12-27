@@ -50,8 +50,10 @@ export function createSaleOfficeOutbox(db:DynamoDBDocumentClient,table:string,in
   let consumed=0,lastHandled:QueryCommandInput['ExclusiveStartKey'];
   for(const row of page.Items??[]){
    if(Date.now()>deadline)break;
-   const current=await get(String(row.candidateId));
-   if(current?.state===SALE_OFFICE_ACTIVE&&current.nextAt<=Date.now())await refresh(current.candidateId);
+   try{
+    const current=await get(String(row.candidateId));
+    if(current?.state===SALE_OFFICE_ACTIVE&&current.nextAt<=Date.now())await refresh(current.candidateId);
+   }catch{console.warn('SALE_OFFICE_RECORD_RECHECK_REQUIRED')}
    consumed++;lastHandled={id:row.id,state:row.state,receivedAt:row.receivedAt};
   }
   const nextCursor=consumed===(page.Items??[]).length?page.LastEvaluatedKey:lastHandled??cursor?.cursor;
