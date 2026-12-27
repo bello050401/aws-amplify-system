@@ -3,7 +3,7 @@ import {createInterface} from 'node:readline'
 export function develop({exe,env,cwd,signal,text,instructions,onStart,resume,temporary=false,inspect=false}){
  return new Promise((ok,no)=>{
  const p=spawn(exe,['app-server','--forced-login-method','chatgpt'],{cwd,windowsHide:true,env,stdio:['pipe','pipe','ignore'],timeout:900000,signal})
- let threadId,answer='',name=('AIオフィス 開発担当 ｜ '+text.replace(/\s+/g,' ')).slice(0,80)
+ let uiCalls=0,threadId,answer='',name=('AIオフィス 開発担当 ｜ '+text.replace(/\s+/g,' ')).slice(0,80)
  p.on('error',no);p.on('exit',()=>no(Error('history')))
  p.stdin.on('error',()=>{})
  const send=(id,method,params)=>p.stdin.write(JSON.stringify({id,method,params})+'\n')
@@ -24,10 +24,14 @@ export function develop({exe,env,cwd,signal,text,instructions,onStart,resume,tem
    }
    if(m.id===3&&!resume&&!temporary)send(4,'thread/name/set',{threadId,name})
    if(m.params?.threadId!==threadId||!threadId)return
+   if(m.method==='item/completed'){
+    const i=m.params.item
+    if(i.type==='mcpToolCall'&&i.server==='cua_repl'&&i.tool==='js'&&i.status==='completed'&&!i.error&&i.result&&!i.result.isError)uiCalls++
+   }
    if(m.method==='item/completed'&&m.params.item.type==='agentMessage')answer=m.params.item.text
    if(m.method==='turn/completed'){
     if(m.params.turn.status!=='completed'||!answer.trim())throw Error('turn failed')
-    ok({answer,threadId});p.kill()
+    ok({answer,threadId,uiCalls});p.kill()
    }
   }catch(e){no(e);p.kill()}
  })
