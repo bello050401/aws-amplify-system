@@ -3,11 +3,11 @@ import {getVerifiedInventoryAccess} from '@/lib/amplify/requireInventoryUser';
 import {loadWholesale,saveWholesale,validWholesaleRequest} from '@/lib/listing/wholesaleServer';
 import type {WholesaleSaveRequest} from '@/lib/listing/wholesale';
 import {revalidatePath} from 'next/cache';
-export async function loadWholesaleAction(){const access=await getVerifiedInventoryAccess();if(access.kind!=='authorized'||!access.owner)throw Error('ログインしてください。');return {...await loadWholesale(access.role,access.owner),recoveryOwner:access.owner};}
+export async function loadWholesaleAction(){const access=await getVerifiedInventoryAccess();if(access.kind!=='authorized'||access.role!=='ADMIN'||!access.owner)throw Error('ログインしてください。');return {...await loadWholesale(access.role,access.owner),recoveryOwner:access.owner};}
 export async function saveWholesaleAction(request:WholesaleSaveRequest){
  if(!validWholesaleRequest(request))throw Error('選択内容を確認してください。');
  try{
-  const access=await getVerifiedInventoryAccess();if(access.kind!=='authorized')throw Error('ログインしてください。');
+  const access=await getVerifiedInventoryAccess();if(access.kind!=='authorized'||access.role!=='ADMIN')throw Error('ログインしてください。');
   const actor=access.owner??access.role;
   const result=await saveWholesale(access.role,actor,request,async()=>{const current=await getVerifiedInventoryAccess();return current.kind==='authorized'&&['ADMIN','EDITOR'].includes(current.role)&&(current.owner??current.role)===actor;});
   // A cache refresh failure must never turn a committed operation into a retryable refusal.

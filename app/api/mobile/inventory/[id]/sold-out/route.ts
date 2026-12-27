@@ -5,7 +5,7 @@ export const dynamic='force-dynamic';
 export async function POST(request:Request,context:{params: Promise<{id:string}>}) {
   const headers={'Cache-Control':'private, no-store',Vary:'Cookie'};
   const fail=(error:string,status:number)=>NextResponse.json({error},{status,headers});
-  const session=await getMobileSession();
+  const session=await getMobileSession(true);
   if(!session.ok)return fail(session.error,session.status);
   if(session.role!=='ADMIN'||process.env.BELLO_MOBILE_WRITES_ENABLED!=='true')return fail('売却は管理者のみ実行できます。',403);
   if(!session.features.sales||!session.features.ecListing)return fail('販売情報を編集する権限がありません。',403);

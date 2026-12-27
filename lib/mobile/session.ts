@@ -6,12 +6,13 @@ export type MobileSessionResult =
   | { ok: false; status: 401 | 403 | 503; error: string };
 
 /** No email/name matching, client flags, or unverified JWT decoding is an authorization source. */
-export async function getMobileSession(): Promise<MobileSessionResult> {
+export async function getMobileSession(adminOnly=false): Promise<MobileSessionResult> {
   const staff = await getVerifiedInventoryAccess();
   if (staff.kind !== "authorized") {
     const status = staff.kind === "temporarily-unavailable" ? 503 : staff.kind === "signed-in-not-authorized" ? 403 : 401;
     return { ok: false, status, error: status === 503 ? "AUTH_UNAVAILABLE" : status === 403 ? "FORBIDDEN" : "SIGN_IN_REQUIRED" };
   }
+  if (adminOnly && staff.role!=="ADMIN") return {ok:false,status:403,error:"FORBIDDEN"};
   if (!staff.owner) return { ok: false, status: 401, error: "SIGN_IN_REQUIRED" };
   if (!Array.isArray(staff.groups) || !staff.groups.every(group => typeof group === "string") || !staff.groups.includes(staff.role)) {
     return { ok: false, status: 403, error: "FORBIDDEN" };

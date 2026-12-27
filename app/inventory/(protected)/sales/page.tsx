@@ -1,3 +1,4 @@
+import { requireInventoryAdminPage } from '@/lib/inventory/adminPage';
 import {ManagementShell} from '@/components/inventory/ManagementShell';
 import Link from "next/link";
 import {PendingPaymentPanel} from '@/components/inventory/PendingPaymentPanel';
@@ -34,6 +35,8 @@ interface SalesPageProps {
 }
 
 export default async function SalesPage(props: SalesPageProps) {
+  await requireInventoryAdminPage();
+
   const raw = await props.searchParams;
   const searchParams = Object.fromEntries(Object.entries(raw).filter((entry):entry is [string,string]=>typeof entry[1] === "string"));
   const role = await getInventoryRole();

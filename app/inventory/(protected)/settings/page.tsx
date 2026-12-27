@@ -1,3 +1,4 @@
+import { requireInventoryAdminPage } from '@/lib/inventory/adminPage';
 import { headers } from "next/headers";
 import { getInventoryRole } from "@/lib/amplify/requireInventoryUser";
 import { ensureSettingsBootstrap } from "@/lib/inventory/settingsBootstrap";
@@ -49,6 +50,8 @@ function settingsAuthFallback(error: unknown) {
 }
 
 export default async function InventorySettingsPage() {
+  await requireInventoryAdminPage();
+
   const role = await getInventoryRole();
   if (!role) return null; // parent layout already redirects signed-out/unauthorized users
 

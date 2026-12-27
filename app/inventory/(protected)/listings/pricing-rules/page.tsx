@@ -1,3 +1,4 @@
+import { requireInventoryAdminPage } from '@/lib/inventory/adminPage';
 import { getInventoryRole } from "@/lib/amplify/requireInventoryUser";
 import { InventoryHeader } from "../../../InventoryHeader";
 import { PricingRulePanel } from "../../settings/PricingRulePanel";
@@ -14,6 +15,8 @@ export const metadata = { title: "自動値下げルール | BELLO 在庫管理"
  * component だったため、importパスの変更以外は無改造で動く。
  */
 export default async function PricingRulesPage() {
+  await requireInventoryAdminPage();
+
   const role = await getInventoryRole();
   if (!role) return null;
   if (role !== "ADMIN") {

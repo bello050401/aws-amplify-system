@@ -4,7 +4,7 @@ import {importWholesaleSelection} from '@/lib/listing/wholesaleSelectionServer';
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store',Vary:'Cookie'};
 export async function POST(request:Request){
- const session=await requireMobileFeature('ecListing');if(!session.ok)return NextResponse.json({error:session.error},{status:session.status,headers});
+ const session=await requireMobileFeature('ecListing');if(session.ok&&session.role!=='ADMIN')return new Response(null,{status:403});if(!session.ok)return NextResponse.json({error:session.error},{status:session.status,headers});
  const origin=request.headers.get('origin'),expected=process.env.BELLO_MOBILE_PUBLIC_ORIGIN||new URL(request.url).origin;
  if(session.role==='VIEWER'||request.headers.get('x-bello-mobile')!=='1'||request.headers.get('sec-fetch-site')==='cross-site'||origin&&origin!==expected)return NextResponse.json({error:'受付記録を保存する権限がありません。'},{status:403,headers});
  if(request.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return NextResponse.json({error:'受付記録を確認してください。'},{status:422,headers});

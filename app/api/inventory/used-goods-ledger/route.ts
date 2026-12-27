@@ -10,7 +10,7 @@ export const dynamic='force-dynamic';
 export const runtime='nodejs';
 const headers={'Cache-Control':'private, no-store, max-age=0',Pragma:'no-cache',Vary:'Cookie','X-Content-Type-Options':'nosniff'};
 export async function GET(request:Request) {
-  const session=await getMobileSession();
+  const session=await getMobileSession(true);
   if(!session.ok)return NextResponse.json({error:'ログイン状態を確認してください。'},{status:session.status,headers});
   if(session.role!=='ADMIN')return NextResponse.json({error:'古物台帳は管理者のみ利用できます。'},{status:403,headers});
   const query=new URL(request.url).searchParams;

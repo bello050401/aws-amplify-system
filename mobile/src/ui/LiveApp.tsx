@@ -243,7 +243,7 @@ export function LiveApp() {
   if (ports) return <StaffApp key={userId} ports={{...ports,
     loadFinance:!offline&&access?.owner===userId&&access.role==='ADMIN'?ports.loadFinance:undefined,
     loadTurnover:!offline&&access?.owner===userId&&access.role==="ADMIN"&&access.features.sales?readTurnover:undefined,
-    recalculateSales:access?.owner===userId && ["ADMIN","EDITOR"].includes(access.role)?ports.recalculateSales:undefined}} offline={offline} onLogout={logout} writesEnabled={canEdit && mobileWritesEnabled()}
+    recalculateSales:access?.owner===userId && ["ADMIN","EDITOR"].includes(access.role)?ports.recalculateSales:undefined}} offline={offline} onLogout={logout} inventoryOnly={access?.owner!==userId || access?.role==="VIEWER"} writesEnabled={canEdit && mobileWritesEnabled()}
     canManagePartnerCatalog={access?.owner===userId && access.role==="ADMIN"}
     partnerCatalogAccessRevoked={!!access && access.owner===userId && access.role!=="ADMIN"}
     canIssueDocuments={!offline && access?.owner===userId && access.role==="ADMIN"}

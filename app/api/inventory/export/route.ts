@@ -17,7 +17,7 @@ import { parseInventoryListSort } from "@/lib/inventory/searchSort";
  * "エクスポート権限については既存権限設計との整合性を確認して判断").
  */
 export async function GET(request: NextRequest) {
-  const role = await getInventoryRole();
+  const role = await getInventoryRole();if(role&&role!=='ADMIN')return new NextResponse('Forbidden',{status:403});
   if (!role) return new NextResponse("Unauthorized", { status: 401 });
 
   const sp = request.nextUrl.searchParams;
@@ -76,7 +76,7 @@ export async function GET(request: NextRequest) {
 
 /** Selected IDs are sent in the body to avoid URL/proxy length limits. */
 export async function POST(request:NextRequest){
- const role=await getInventoryRole();if(!role)return new NextResponse('Unauthorized',{status:401});
+ const role=await getInventoryRole();if(role&&role!=='ADMIN')return new NextResponse('Forbidden',{status:403});if(!role)return new NextResponse('Unauthorized',{status:401});
  try {
   const body=await request.text();if(body.length>150000)return new NextResponse('選択件数が多すぎます。',{status:400});
   const {ids,format}=JSON.parse(body);

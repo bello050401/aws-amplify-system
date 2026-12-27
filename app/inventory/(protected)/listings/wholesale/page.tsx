@@ -1,3 +1,4 @@
+import { requireInventoryAdminPage } from '@/lib/inventory/adminPage';
 import { ListingNavigation } from "../ListingNavigation";
 import { Suspense } from "react";
 import {importWholesaleSelectionAction} from '@/app/actions/wholesaleSelection';
@@ -14,6 +15,8 @@ async function WholesaleData() {
   return <><WholesalePendingReceipts initialData={pending} loadData={loadWholesaleResumptionsAction}/><WholesaleTable initialData={data} loadData={loadWholesaleAction} saveData={saveWholesaleAction} importSelection={importWholesaleSelectionAction}/></>;
 }
 export default async function WholesalePage() {
+  await requireInventoryAdminPage();
+
   const role = await getInventoryRole();
   if (!role) return null;
   return <div className="flex h-full flex-col"><InventoryHeader role={role} center={<h1 className="text-base font-bold text-gray-900">EC出品 · 業販</h1>}/>

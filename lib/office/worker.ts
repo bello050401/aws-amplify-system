@@ -14,7 +14,7 @@ export async function authorize(t:Task){
  const [user,groups]=await Promise.all([users.send(new AdminGetUserCommand(args)),users.send(new AdminListGroupsForUserCommand(args))]);
  const names=groups.Groups?.map(x=>x.GroupName)??[];
  const role:Role=names.includes('ADMIN')?'ADMIN':names.includes('EDITOR')?'EDITOR':'VIEWER';
- check(user.Enabled&&user.UserAttributes?.some(a=>a.Name==='sub'&&a.Value===t.actor)&&allowed({owner:t.actor,role},t.agent)&&allowed({owner:t.actor,role:t.role},t.agent),'依頼者の権限を再確認してください。');
+ check(role==='ADMIN'&&t.role==='ADMIN'&&user.Enabled&&user.UserAttributes?.some(a=>a.Name==='sub'&&a.Value===t.actor)&&allowed({owner:t.actor,role},t.agent)&&allowed({owner:t.actor,role:t.role},t.agent),'依頼者の権限を再確認してください。');
 }
 const unlock=(t:Task):Op=>({Delete:{TableName:table(),Key:key(t.agent,'locks'),ConditionExpression:'lease=:l',ExpressionAttributeValues:{':l':t.lease}}});
 function describe(agent:string,facts:string){

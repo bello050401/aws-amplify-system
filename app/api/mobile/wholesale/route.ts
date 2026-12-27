@@ -5,13 +5,13 @@ export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store',Vary:'Cookie'};
 const writesEnabled=()=>process.env.BELLO_MOBILE_WRITES_ENABLED==='true';
 export async function GET(){
- const session=await requireMobileFeature('ecListing');
+ const session=await requireMobileFeature('ecListing');if(session.ok&&session.role!=='ADMIN')return new Response(null,{status:403});
  if(!session.ok)return NextResponse.json({error:session.error},{status:session.status,headers});
  try{const data=await loadWholesale(session.role,session.owner);return NextResponse.json({...data,recoveryOwner:session.owner,canEdit:data.canEdit&&writesEnabled()},{headers});}
  catch{return NextResponse.json({error:'業販一覧を取得できませんでした。再読み込みしてください。'},{status:503,headers});}
 }
 export async function POST(request:Request){
- const session=await requireMobileFeature('ecListing');
+ const session=await requireMobileFeature('ecListing');if(session.ok&&session.role!=='ADMIN')return new Response(null,{status:403});
  if(!session.ok)return NextResponse.json({error:session.error},{status:session.status,headers});
  const origin=request.headers.get('origin'),expectedOrigin=process.env.BELLO_MOBILE_PUBLIC_ORIGIN||new URL(request.url).origin;
  if(session.role==='VIEWER'||!writesEnabled()||request.headers.get('x-bello-mobile')!=='1'||request.headers.get('sec-fetch-site')==='cross-site'||origin&&origin!==expectedOrigin)
@@ -25,6 +25,6 @@ export async function POST(request:Request){
   body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
  }catch{return NextResponse.json({error:'入力内容を確認してください。'},{status:422,headers});}
  if(!validWholesaleRequest(body))return NextResponse.json({error:'一度に100件まで選択してください。'},{status:422,headers});
- try{return NextResponse.json(await saveWholesale(session.role,session.owner,body,async()=>{const current=await requireMobileFeature('ecListing');return current.ok&&current.owner===session.owner&&['ADMIN','EDITOR'].includes(current.role)&&writesEnabled();}),{headers});}
+ try{return NextResponse.json(await saveWholesale(session.role,session.owner,body,async()=>{const current=await requireMobileFeature('ecListing');return current.ok&&current.owner===session.owner&&current.role==='ADMIN'&&writesEnabled();}),{headers});}
  catch(error){return NextResponse.json({error:error instanceof Error?error.message:'保存できませんでした。'},{status:503,headers});}
 }

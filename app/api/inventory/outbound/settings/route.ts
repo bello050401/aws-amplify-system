@@ -7,9 +7,9 @@ import {isOutboundRequestOriginAllowed} from '@/lib/outbound/requestOrigin';
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store'};
 async function masters(model:string){let key:ScanCommandOutput['LastEvaluatedKey'];const result:NonNullable<ScanCommandOutput['Items']>=[];do{const page=await db.send(new ScanCommand({TableName:table(model),ExclusiveStartKey:key,ConsistentRead:true}));result.push(...page.Items??[]);key=page.LastEvaluatedKey;}while(key);return result.filter(x=>x.isActive!==false).map(x=>({id:x.id,name:x.name}));}
-export async function GET(){const session=await getMobileSession();if(!session.ok||session.role!=='ADMIN')return NextResponse.json({error:'管理者のみ設定できます。'},{status:403,headers});
+export async function GET(){const session=await getMobileSession(true);if(!session.ok||session.role!=='ADMIN')return NextResponse.json({error:'管理者のみ設定できます。'},{status:403,headers});
  const [categories,locations]=await Promise.all([masters('Category'),masters('Location')]);return NextResponse.json({categories,locations,connectionStatus:'NOT_CONNECTED'},{headers});}
-export async function POST(request:Request){const session=await getMobileSession();if(!session.ok||session.role!=='ADMIN')return NextResponse.json({error:'管理者のみ設定できます。'},{status:403,headers});
+export async function POST(request:Request){const session=await getMobileSession(true);if(!session.ok||session.role!=='ADMIN')return NextResponse.json({error:'管理者のみ設定できます。'},{status:403,headers});
  if(!isOutboundRequestOriginAllowed(request))return NextResponse.json({error:'不正な送信元です。'},{status:403,headers});
  try{const input=await request.json();requireUuid(input.id);requireUuid(input.categoryId);requireUuid(input.locationId);
    if(typeof input.expectedUpdatedAt!=='string'||!Number.isFinite(Date.parse(input.expectedUpdatedAt)))throw new Error('設定を読み直してください。');

@@ -7,5 +7,5 @@ export function mobileFeaturesForGroups(groups: unknown): MobileFeatures {
       !groups.some(group => ["ADMIN", "EDITOR", "VIEWER"].includes(group))) {
     return { ecListing: false, sales: false };
   }
-  return { ecListing: !groups.includes("MOBILE_HIDE_EC"), sales: !groups.includes("MOBILE_HIDE_SALES") };
+  return { ecListing: (groups.includes("ADMIN")||groups.includes("EDITOR")) && !groups.includes("MOBILE_HIDE_EC"), sales: groups.includes("ADMIN") && !groups.includes("MOBILE_HIDE_SALES") };
 }

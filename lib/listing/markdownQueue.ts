@@ -102,7 +102,7 @@ export async function enqueueMarkdown(actor:string,request:MarkdownQueueRequest,
  catch{const saved=await getJob(id);if(saved?.actor===actor&&saved.fingerprint===fingerprint)return saved.job;throw Error('受付結果を確認できません。同じ受付番号で再確認してください。');}
  return job;
 }
-async function authorized(actor:string){const client=new CognitoIdentityProviderClient({region:process.env.AWS_REGION||'us-west-2'}),input={UserPoolId:process.env.USER_POOL_ID,Username:actor};const [u,g]=await Promise.all([client.send(new AdminGetUserCommand(input)),client.send(new AdminListGroupsForUserCommand(input))]);return u.Enabled===true&&!!g.Groups?.some(x=>['ADMIN','EDITOR'].includes(x.GroupName??''));}
+async function authorized(actor:string){const client=new CognitoIdentityProviderClient({region:process.env.AWS_REGION||'us-west-2'}),input={UserPoolId:process.env.USER_POOL_ID,Username:actor};const [u,g]=await Promise.all([client.send(new AdminGetUserCommand(input)),client.send(new AdminListGroupsForUserCommand(input))]);return u.Enabled===true&&!!g.Groups?.some(x=>x.GroupName==='ADMIN');}
 async function persist(record:StoredJob){
  record.job.updatedAt=new Date().toISOString();const pending=record.job.items.flatMap(i=>i.channels).some(c=>c.status==='queued'||c.status==='running');const attention=record.job.items.flatMap(i=>i.channels).some(c=>c.status==='unknown'||c.status==='failed');
  record.job.status=pending?'running':attention?'attention':'complete';record.state=pending?'MARKDOWN_ACTIVE':attention?'MARKDOWN_ATTENTION':'MARKDOWN_DONE';

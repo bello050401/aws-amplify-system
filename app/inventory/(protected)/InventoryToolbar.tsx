@@ -316,22 +316,20 @@ export function InventoryToolbar({ role, q, categoryIds, locationId, statusId, a
               <span className="md:hidden">+ 新規</span>
               <span className="hidden md:inline">+ 新規登録</span>
             </Link>
-            <Link href="/inventory/procurement" prefetch={false} onClick={(e) => handleGuardedLinkClick(e, "/inventory/procurement")} className="whitespace-nowrap border border-gray-300 px-3 py-1.5 text-[13px] font-bold hover:bg-gray-50">定期仕入れ</Link>
+            {role==='ADMIN' && <Link href="/inventory/procurement" prefetch={false} onClick={(e) => handleGuardedLinkClick(e, "/inventory/procurement")} className="whitespace-nowrap border border-gray-300 px-3 py-1.5 text-[13px] font-bold hover:bg-gray-50">定期仕入れ</Link>}
             <Link href="/inventory/planned-price" prefetch={false} onClick={(e) => handleGuardedLinkClick(e, "/inventory/planned-price")} className="whitespace-nowrap border border-gray-300 px-3 py-1.5 text-[13px] font-bold hover:bg-gray-50">販売予定価格入力</Link>
             <DirectEditControls />
             <button type="button" onClick={()=>window.dispatchEvent(new Event('bello:inventory-restore-open'))} className="whitespace-nowrap border border-gray-300 px-3 py-1.5 text-[13px] font-bold hover:bg-gray-50">復元</button>
           </>
         ) : null}
-        {/* インポートはADMIN/EDITORのみ(spec §16: VIEWERは不可・ボタン
-            非表示)。エクスポートは既存の閲覧権限モデルに合わせ、
-            VIEWERも含め全ロールが利用可能(ExportMenu参照)。 */}
+        {/* 一括入出力は管理者専用。 */}
         {canEdit && (
           <button type="button" onClick={() => setImportOpen(true)} className="whitespace-nowrap border border-gray-300 px-2 py-1.5 text-[12px] text-gray-700 hover:bg-gray-50">
             インポート
           </button>
         )}
         {role === 'ADMIN' && <Link href="/inventory/share" prefetch={false} onClick={(e) => handleGuardedLinkClick(e, '/inventory/share')} className="whitespace-nowrap border border-gray-300 px-3 py-1.5 text-[13px] hover:bg-gray-50">取引先に共有</Link>}
-        <ExportMenu
+        {role==='ADMIN' && <ExportMenu
           currentFilterParams={{
             ...Object.fromEntries(new URLSearchParams(resultQuery)),
             q,
@@ -343,7 +341,7 @@ export function InventoryToolbar({ role, q, categoryIds, locationId, statusId, a
             // のbuildInventoryExportコメント参照)。
             adv: advancedActive ? advRaw : undefined,
           }}
-        />
+        />}
       </div>
       {importOpen && <ImportWizard onClose={() => setImportOpen(false)} />}
     </div>

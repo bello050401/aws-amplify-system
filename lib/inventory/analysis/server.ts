@@ -16,7 +16,7 @@ export const analysisInventoryTable = () => inventoryTable('Inventory');
 
 export async function getAnalysisAccess() {
   const access = await getVerifiedInventoryAccess();
-  if (access.kind !== 'authorized') return null;
+  if (access.kind !== 'authorized'||access.role!=='ADMIN') return null;
   if (isE2EFixtureModeActive()) return { role: access.role, owner: null };
   const session = await inventoryVerifiedReadSession();
   if (!session || !access.owner || session.owner !== access.owner || session.role !== access.role) return null;

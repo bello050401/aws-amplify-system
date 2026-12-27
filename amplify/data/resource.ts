@@ -329,7 +329,7 @@ const schema = a.schema({
     sender: a.string().required(), template: a.json().required(), fileNamePattern: a.string().required(),
     preparationStatus: a.string().default('WAITING_TEMPLATE'), slackChannelId: a.string(),
     templateType: a.string(), emailTo: a.string(), emailFrom: a.string(),
-  }).authorization(allow => [allow.group('ADMIN'), allow.group('EDITOR').to(['read']), allow.group('VIEWER').to(['read'])]),
+  }).authorization(allow => [allow.group('ADMIN')]),
 
   OutboundBatch: a.model({
     destinationId: a.string().required(), destinationName: a.string().required(),
@@ -339,7 +339,7 @@ const schema = a.schema({
     arrivalWorkflow: a.string(), arrivalStatus: a.string(), arrivalAt: a.datetime(), arrivalBy: a.string(), arrivalCommandId: a.string(), arrivalPlan: a.json(),
     arrivalDate: a.date(), orderNumber: a.string(), templateType: a.string(), emailTo: a.string(), emailFrom: a.string(),
     emailStatus: a.string(), emailMessageId: a.string(), emailError: a.string(), emailSentAt: a.datetime(), emailConfirmedBy: a.string(), emailConfirmedAt: a.datetime(),
-  }).authorization(allow => [allow.group('ADMIN').to(['read']), allow.group('EDITOR').to(['read']), allow.group('VIEWER').to(['read'])]),
+  }).authorization(allow => [allow.group('ADMIN').to(['read'])]),
 
   OutboundItem: a.model({
     batchId: a.string().required(), inventoryId: a.string().required(),
@@ -348,7 +348,7 @@ const schema = a.schema({
     error: a.string(), sentAt: a.datetime(), sentBy: a.string(),
     sourceQuantity: a.integer(), detailNote: a.string(), splitInventoryId: a.string(), splitSku: a.string(), splitImages: a.json(), splitPrepared: a.boolean(),
   }).secondaryIndexes(index => [index('batchId'), index('inventoryId')])
-    .authorization(allow => [allow.group('ADMIN').to(['read']), allow.group('EDITOR').to(['read']), allow.group('VIEWER').to(['read'])]),
+    .authorization(allow => [allow.group('ADMIN').to(['read'])]),
 
   OutboundSequence: a.model({ sequence: a.integer().required() })
     .authorization(allow => [allow.group('ADMIN').to(['read'])]),
@@ -820,7 +820,7 @@ const schema = a.schema({
     })
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR").to(["read"]), // visibility only — starting/cancelling/advancing a background sync is an ADMIN action, same boundary as the synchronous sync Server Actions
+
     ]),
 
   // ─────────────────────────────────────────────────────────────────────
@@ -875,8 +875,8 @@ const schema = a.schema({
     .secondaryIndexes((index) => [index("inventoryId")]) // 逆引き(重複統合時、あるInventoryが持つlinkを消す/付け替える用途)
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR").to(["read", "create", "update", "delete"]), // ZAICO同期の実行権限はADMIN限定(app/actions/zaicoSync.ts)だが、このモデル自体はInventory本体と同じ編集権限境界にしておく(将来の実行権限緩和に追従しやすくするため)
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   // ─────────────────────────────────────────────────────────────────────
@@ -1504,8 +1504,8 @@ const schema = a.schema({
     .secondaryIndexes((index) => [index("relatedInventoryId"), index("status")])
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR"),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   /** §41 Message Model。 */
@@ -1550,8 +1550,8 @@ const schema = a.schema({
     .secondaryIndexes((index) => [index("conversationId"), index("externalMessageId")])
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR"),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   /**
@@ -1638,8 +1638,8 @@ const schema = a.schema({
     .identifier(["orderId"])
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR"),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   // ─────────────────────────────────────────────────────────────────────
@@ -1706,8 +1706,8 @@ const schema = a.schema({
     .secondaryIndexes((index) => [index("destinationPrefecture").sortKeys(["rank"])])
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR").to(["read"]),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   ShippingImportBatchStatus: a.enum(["PENDING", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]),
@@ -1743,7 +1743,7 @@ const schema = a.schema({
     })
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR").to(["read"]),
+
     ]),
 
   // ─────────────────────────────────────────────────────────────────────
@@ -1789,8 +1789,8 @@ const schema = a.schema({
     .secondaryIndexes((index) => [index("task")])
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR").to(["read"]),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   // ─────────────────────────────────────────────────────────────────────
@@ -1964,8 +1964,8 @@ const schema = a.schema({
       // 管理(作成・差し替え・削除)はADMINのみ(§22)。EDITOR/VIEWERは読み取り
       // のみ — AI返信の根拠として本文が必要なため。
       allow.group("ADMIN"),
-      allow.group("EDITOR").to(["read"]),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   ReplyDraftStatus: a.enum([
@@ -2011,8 +2011,8 @@ const schema = a.schema({
     .secondaryIndexes((index) => [index("conversationId"), index("sourceMessageId")])
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR"),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   /**
@@ -2035,8 +2035,8 @@ const schema = a.schema({
     })
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR").to(["read"]),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   // ─────────────────────────────────────────────────────────────────
@@ -2121,8 +2121,8 @@ const schema = a.schema({
     .authorization((allow) => [
       // 編集はADMINのみ。返信の判断基準そのもので、誤編集の影響が大きい。
       allow.group("ADMIN"),
-      allow.group("EDITOR").to(["read"]),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   /**
@@ -2215,8 +2215,8 @@ const schema = a.schema({
     .secondaryIndexes((index) => [index("dedupeKey"), index("status"), index("conversationId")])
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR"),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   /**
@@ -2259,8 +2259,8 @@ const schema = a.schema({
     })
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR").to(["read"]),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   /**
@@ -2308,8 +2308,8 @@ const schema = a.schema({
     .authorization((allow) => [
       allow.group("ADMIN"),
       allow.group("Admins"),
-      allow.group("EDITOR").to(["read"]),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   /**
@@ -2341,8 +2341,8 @@ const schema = a.schema({
     // isActive で絞る —— この表に限っては全件取得が正しい選択。
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR").to(["read"]),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   /**
@@ -2404,8 +2404,8 @@ const schema = a.schema({
     .identifier(["yearMonth"])
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR"),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   SalesAggregateSnapshot: a
@@ -2428,8 +2428,8 @@ const schema = a.schema({
     .identifier(["id"])
     .authorization((allow) => [
       allow.group("ADMIN").to(["read"]),
-      allow.group("EDITOR").to(["read"]),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   // Current settings and immutable revisions share a table. Access goes through
@@ -2489,8 +2489,8 @@ const schema = a.schema({
     .identifier(["id"])
     .authorization((allow) => [
       allow.group("ADMIN").to(["read"]),
-      allow.group("EDITOR").to(["read"]),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   /**
@@ -2624,8 +2624,8 @@ const schema = a.schema({
     .secondaryIndexes((index) => [index("documentId")])
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR").to(["read"]),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
 
   ExternalResearchStatus: a.enum(["FOUND", "NOT_FOUND", "CONFLICT", "UNCERTAIN"]),
@@ -2656,8 +2656,8 @@ const schema = a.schema({
     .identifier(["cacheKey"])
     .authorization((allow) => [
       allow.group("ADMIN"),
-      allow.group("EDITOR"),
-      allow.group("VIEWER").to(["read"]),
+
+
     ]),
   // Server-only transactional budget writes. Clients cannot reset the cap.
   AIBudgetReservationStatus: a.enum(["RESERVED", "CONFIRMED", "CANCELLED"]),

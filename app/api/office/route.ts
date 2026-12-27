@@ -9,14 +9,14 @@ export const dynamic='force-dynamic';
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 const login=async()=>await inventoryVerifiedReadSession() as User|null;
 export async function GET(){
- const u=await login();if(!u)return reply({error:'再ログインしてください。'},401);
+ const u=await login();if(!u)return reply({error:'再ログインしてください。'},401);if(u.role!=='ADMIN')return reply({error:'管理者専用です。'},403);
  try{const data=await snapshot(u);return reply({...enabled()?await present(data,u):data,...await manualInfo(data,u.role==='ADMIN'),modelEnabled:process.env.OFFICE_AI_ENABLED==='true'})}
  catch{return reply({error:'オフィスに接続できません。'},503)}
 }
 export async function POST(req:Request){
- const u=await login();if(!u)return reply({error:'再ログインしてください。'},401);
+ const u=await login();if(!u)return reply({error:'再ログインしてください。'},401);if(u.role!=='ADMIN')return reply({error:'管理者専用です。'},403);
  try{
-  check(u.role==='ADMIN'||u.role==='EDITOR','閲覧専用です。');
+
   const origin=new URL(req.headers.get('origin')||'https://invalid.invalid');
   check(origin.host===req.headers.get('host')&&req.headers.get('content-type')?.startsWith('application/json'));
   const raw=await req.text();check(raw.length<=190000,'送信に失敗しました。最新版の画面で再送してください。');const b=JSON.parse(raw);

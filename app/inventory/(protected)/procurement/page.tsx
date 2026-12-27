@@ -1,9 +1,12 @@
+import { requireInventoryAdminPage } from '@/lib/inventory/adminPage';
 import {procurementProvider,STAFF_APP_HOME} from '@/lib/procurement/providers';
 import Link from 'next/link';
 import {canEditInventory,getInventoryRole} from '@/lib/amplify/requireInventoryUser';
 import ProcurementPanel from './ProcurementPanel';
 export const dynamic='force-dynamic';
 export default async function ProcurementPage({searchParams}:{searchParams:Promise<{provider?:string;from?:string}>}){
+  await requireInventoryAdminPage();
+
   const params=await searchParams;
   const fromStaff=params.from==='staff-app';
   const role=await getInventoryRole();

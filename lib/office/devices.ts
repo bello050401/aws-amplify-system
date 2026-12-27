@@ -21,10 +21,12 @@ const devOwner=(u:User)=>u.role==='ADMIN'&&u.owner===process.env.OFFICE_DEV_OWNE
 function consent(d:Device,a:Agent){
  return !d.revoked&&d.agents.includes(a)&&allowed(d,a)&&(a!=='dev'||devOwner(d)&&person(d.owner)?.devKey===hash(d.pub))&&person(d.owner)?.account===d.account;
 }
+// Only the designated owner's signed device accepts requests from other admins.
+const adminAccess=(d:Device,t:Task)=>t.role==='ADMIN'&&devOwner(d)&&consent(d,'dev')
 function automatic(d:Device,t:Task){
  const p=person(d.owner);
- if(specialist(t.agent))return d.owner===t.actor&&d.role==="ADMIN"&&consent(d,"analysis")&&!!p?.automatic?.includes("analysis");
- return p?.automatic?.includes(t.agent)&&(d.owner===t.actor||d.shared&&p.shared?.includes(t.agent));
+ if(specialist(t.agent))return (d.owner===t.actor||adminAccess(d,t))&&d.role==="ADMIN"&&consent(d,"analysis")&&!!p?.automatic?.includes("analysis");
+ return p?.automatic?.includes(t.agent)&&(d.owner===t.actor||adminAccess(d,t)||d.shared&&p.shared?.includes(t.agent));
 }
 export function badge(d:Device|undefined,paused:boolean,now=Date.now()){
  if(!d)return '未設定';
@@ -95,19 +97,19 @@ export async function manage(u:User,b:Record<string,string>,ops:Op[]){
 }
 function matches(c:Config,d:Device,t:Task){
  const r=c.routes?.[t.agent];
- return r?.id===d.id&&t.delivery?.id===d.id&&t.delivery.version===r.version&&consent(d,t.agent)&&(d.owner===t.actor||d.shared);
+ return r?.id===d.id&&t.delivery?.id===d.id&&t.delivery.version===r.version&&consent(d,t.agent)&&(d.owner===t.actor||adminAccess(d,t)||d.shared);
 }
 export async function route(t:Task,c:Config,ops:Op[]){
  const r=c.routes?.[t.agent],d=r&&await device(r.id);
  check(!c.paused);
  // A private owner listing connection must not take over other employees' drafts.
- if(t.agent==='listing'&&d&&d.owner!==t.actor&&r?.id===c.routes?.dev?.id&&!t.parentId){
+ if(t.agent==='listing'&&d&&d.owner!==t.actor&&!adminAccess(d,t)&&r?.id===c.routes?.dev?.id&&!t.parentId){
   ops.push(guardConfig(c))
   return
  }
- if(t.agent==='listing'&&d?.owner===t.actor&&r?.id===c.routes?.dev?.id)t.readOnly=true
- if(specialist(t.agent)){check(d?.owner===t.actor&&d.role==="ADMIN"&&consent(d,"analysis"));t.readOnly=true}
- check(r&&d&&consent(d,t.agent)&&(d.owner===t.actor||d.shared),'担当の接続と依頼者範囲を確認してください。');
+ if(t.agent==='listing'&&d&&(d.owner===t.actor||adminAccess(d,t))&&r?.id===c.routes?.dev?.id)t.readOnly=true
+ if(specialist(t.agent)){check(d&&(d.owner===t.actor||adminAccess(d,t))&&d.role==="ADMIN"&&consent(d,"analysis"));t.readOnly=true}
+ check(r&&d&&consent(d,t.agent)&&(d.owner===t.actor||adminAccess(d,t)||d.shared),'担当の接続と依頼者範囲を確認してください。');
  ops.push(guardConfig(c));
  t.delivery={...r,name:person(d.owner)!.name,device:d.device};
  t.codex=true;
@@ -132,7 +134,7 @@ async function candidates(c:Config,t:Task){
   const r=c.routes?.[a.id]
   if(!r||specialist(a.id)&&!!t.parentId||t.path.includes(a.id)||!allowed({owner:t.actor,role:t.role},a.id))continue
   const dst=await device(r.id)
-  if(!dst||!consent(dst,a.id)||dst.owner!==t.actor||!automatic(dst,{...t,agent:a.id}))continue
+  if(!dst||!consent(dst,a.id)||(dst.owner!==t.actor&&!adminAccess(dst,t))||!automatic(dst,{...t,agent:a.id}))continue
   options.push({id:a.id,name:a.name,profile:a.profile??{skills:defaults[a.id]},state:badge(dst,c.paused)})
  }
  return options
@@ -161,7 +163,7 @@ export async function poll(raw:string,sig:string){
   }else ops.push(guardConfig(c));
   await tx(ops);return {paired:true,dev:n.agents.includes('dev')};
  }
- check(!d.revoked&&b.seq>d.seq);
+ check(!d.revoked&&b.seq>d.seq&&d.role==='ADMIN');
  const n={...d,version:d.version+1,last:now,seq:b.seq,state:b.account===d.account?String(b.state).slice(0,16):'auth'};
  const save=async(ops:Op[]=[])=>tx([guardConfig(c),put(n.id,n,d.version,'devices'),...ops]);
  if(c.paused||badge(n,false)!=='接続中'){await save();return {stop:true}}

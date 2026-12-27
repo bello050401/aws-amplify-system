@@ -50,7 +50,7 @@ export default async function ProtectedInventoryLayout({ children }: { children:
       <InventoryPreferenceSync/>
       <SystemErrorMonitor/>
       <div className="flex h-screen bg-white text-gray-900">
-        <InventoryNavRail canIssueDocuments={status.role==="ADMIN"} />
+        <InventoryNavRail editor={status.role==="EDITOR"} canIssueDocuments={status.role==="ADMIN"} />
         {/* Each page renders its own InventoryHeader (spec O/P/Q — see
             that component's file comment for why this replaced a single
             shared layout-level header bar) as the first child of this

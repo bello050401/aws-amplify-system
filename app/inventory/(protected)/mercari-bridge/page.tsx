@@ -1,3 +1,4 @@
+import { requireInventoryAdminPage } from '@/lib/inventory/adminPage';
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getInventoryRole } from "@/lib/amplify/requireInventoryUser";
@@ -11,6 +12,8 @@ export default async function MercariBridgePage(
     searchParams: Promise<{ inventoryId?: string; requestId?: string }>;
   }
 ) {
+  await requireInventoryAdminPage();
+
   const searchParams = await props.searchParams;
   const role = await getInventoryRole();
   if (role !== "ADMIN") notFound();

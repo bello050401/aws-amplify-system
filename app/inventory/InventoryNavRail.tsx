@@ -111,7 +111,7 @@ export function usePhotoRegistrationBadge(): PhotoRegistrationBadgeState | null 
   return badge;
 }
 
-export function InventoryNavRail({canIssueDocuments=false}:{canIssueDocuments?:boolean}) {
+export function InventoryNavRail({editor=false,canIssueDocuments=false}:{editor?:boolean;canIssueDocuments?:boolean}) {
   const pathname = usePathname();
   const { guardedNavigate } = useUnsavedChanges();
   const router = useRouter();
@@ -163,7 +163,7 @@ export function InventoryNavRail({canIssueDocuments=false}:{canIssueDocuments?:b
         <BelloLogo variant="sidebar" />
       </button>
       <ul className="flex flex-1 flex-col border-r border-gray-200 py-1">
-        {NAV_ITEMS.filter(item=>!['documents','sale-candidates'].includes(item.key)||canIssueDocuments).map((item) => {
+        {NAV_ITEMS.filter(item=>item.key==='inventory'||canIssueDocuments||(editor&&['listings','photo-registration'].includes(item.key))).map((item) => {
           // /inventory itself must not read as "current" for every
           // /inventory/* route (it would otherwise match /inventory/settings
           // too, via a naive prefix check) — it's current only on an exact

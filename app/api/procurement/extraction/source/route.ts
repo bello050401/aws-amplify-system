@@ -3,7 +3,7 @@ import {getInventoryRole} from '@/lib/amplify/requireInventoryUser';
 import {extractionRepository} from '@/lib/procurement/extraction/server';
 export const dynamic='force-dynamic';
 export async function GET(request:NextRequest){
- if(!await getInventoryRole())return new Response('Unauthorized',{status:401});
+ if((await getInventoryRole())!=='ADMIN')return new Response('Unauthorized',{status:401});
  const id=request.nextUrl.searchParams.get('inventoryId')||'',index=Number(request.nextUrl.searchParams.get('index'));
  if(!/^[A-Za-z0-9_-]{1,128}$/.test(id)||!Number.isInteger(index)||index<0||index>11)return new Response('Invalid',{status:400});
  try{const repo=extractionRepository(),[job,row]=await Promise.all([repo.get(id),repo.inventory(id)]);if(!row||row.deletedAt)return new Response('Not found',{status:404});const source=job?.sources?.[index];if(!source)return new Response('Not found',{status:404});

@@ -8,7 +8,7 @@ import {previewOutboundArrival,confirmDefaultOutboundArrival} from '@/lib/outbou
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store',Vary:'Cookie'};
 export async function GET(request:Request){
-  const session=await getMobileSession();if(!session.ok)return NextResponse.json({error:session.error},{status:session.status,headers});
+  const session=await getMobileSession(true);if(!session.ok)return NextResponse.json({error:session.error},{status:session.status,headers});
   try{
     const query=new URL(request.url).searchParams,id=query.get('batch');
     if(query.get('movement')==='1')return NextResponse.json({movements:await outboundMovementOptions()},{headers});
@@ -27,7 +27,7 @@ export async function GET(request:Request){
   }catch(error){return NextResponse.json({error:error instanceof Error?error.message:'読み込めませんでした。'},{status:409,headers});}
 }
 export async function POST(request:Request){
-  const session=await getMobileSession();if(!session.ok)return NextResponse.json({error:session.error},{status:session.status,headers});
+  const session=await getMobileSession(true);if(!session.ok)return NextResponse.json({error:session.error},{status:session.status,headers});
   if(!['ADMIN','EDITOR'].includes(session.role))return NextResponse.json({error:'出庫する権限がありません。'},{status:403,headers});
   if(!isOutboundRequestOriginAllowed(request))return NextResponse.json({error:'不正な送信元です。'},{status:403,headers});
   try{const input=await request.json();if(input.confirmed!==true)throw new Error('最終確認が必要です。');
