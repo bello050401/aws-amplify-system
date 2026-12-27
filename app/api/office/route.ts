@@ -28,9 +28,14 @@ export async function POST(req:Request){
   if(action==='message'){
    check(text&&text.length<=2500,'1〜2500文字で入力してください。');
    ops.push(put(at+'#'+uid,{id:uid,at,text,actor:u.owner},undefined,'chat'));
-  }else if(action==='pause'||action==='settings'){
+  }else if(action==='pause'||action==='settings'||action==='manual'){
    check(u.role==='ADMIN');const cfg=await config(),v=cfg.version;
-   if(action==='pause'){check(typeof b.paused==='boolean');cfg.paused=b.paused}
+   if(action==='manual'){
+    const a=cfg.agents.find(x=>x.id===agent);
+    check(a&&typeof b.manual==='string'&&b.manual.length<=3000);
+    check(b.version===v,'設定が変更されました。下書きを控えてから開き直してください。');
+    a.manual=b.manual.trim();
+   }else if(action==='pause'){check(typeof b.paused==='boolean');cfg.paused=b.paused}
    else{
     const a=cfg.agents.find(x=>x.id===agent);check(a);
     for(const k of ['name','avatar','manager','knowledge'] as const)if(b[k]!==undefined){
@@ -41,7 +46,7 @@ export async function POST(req:Request){
     check(new Set(cfg.agents.map(x=>x.name)).size===3);
     if(b.dailyCalls!==undefined){check(Number.isInteger(b.dailyCalls)&&b.dailyCalls>=0&&b.dailyCalls<=50);cfg.dailyCalls=b.dailyCalls}
    }
-   cfg.version++;ops.push(put('config',cfg,v||undefined),put(at+uid,{actor:u.owner,action,version:cfg.version},undefined,'audit'));
+   cfg.version++;ops.push(put('config',cfg,v||undefined),put(at+uid,{actor:u.owner,action,version:cfg.version,...(action==='manual'?{agent}:{})},undefined,'audit'));
   }else if(action==='task'){
    check(ids.includes(agent));const cfg=await config();check(!cfg.paused,'新規起動を停止中です。');
    check(cfg.agents.filter(a=>text.includes('@'+a.name)).length<=1,'主担当を1人選んでください。');
@@ -51,9 +56,9 @@ export async function POST(req:Request){
    check(typeof id==='string'&&/^[a-f0-9]{64}$/.test(id));
    const t=await task(id);check(t&&visible(u,t)&&b.updatedAt===t.updatedAt,'権限または最新状態を確認してください。');
    if(action==='handoff'){
-    check(t.status==='completed'&&!t.parentId&&t.actor===u.owner&&t.role===u.role&&!t.approved&&ids.includes(agent));
+    check(t.status==='completed'&&!t.parentId&&t.actor===u.owner&&t.role===u.role&&(!t.approved||!!t.manualSnapshot)&&ids.includes(agent));
     const child=create(u,uid,agent as Agent,text||t.text,inventoryId||t.inventoryId,t);
-    ops.push(...changes(child),...changes(step(t,'waiting_dependency','子タスクの回答待ち',{due:0}),t),put(t.id,uid,undefined,'child'));
+    ops.push(...changes(child),...changes(step(t,'waiting_dependency','子タスクの回答待ち',{due:0,approved:undefined}),t),put(t.id,uid,undefined,'child'));
     wake=uid;
    }else if(action==='review'){
     check(t.status==='completed'&&t.result&&!t.approved);

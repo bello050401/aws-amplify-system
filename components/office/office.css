@@ -55,3 +55,13 @@
 
 /* Inventory shell clips overflow and delegates scrolling to each page. */
 .inventory-desktop .office-app{flex:1 1 0%;min-height:0;overflow-y:auto}
+
+.office-app .manual-link{margin:4px 0 10px 36px;color:#215a49;background:white}
+.manual-dialog{margin:auto;width:min(540px,92vw);max-height:90dvh;padding:22px;border-radius:18px;background:#fffef8;color:#29483d}
+.manual-dialog::backdrop{background:#14271e66}
+.manual-dialog h2{font-size:19px;font-weight:bold}
+.manual-dialog p{margin:12px 0;font-size:13px;line-height:1.7}
+.manual-dialog textarea{background:white;border:1px solid #afc4b9;border-radius:10px;width:100%;padding:12px}
+.manual-dialog footer{display:flex;justify-content:flex-end;gap:10px}
+.manual-dialog [role=alert]{color:#ae302b}
+@media(max-width:600px){.office-to{flex-wrap:wrap}}
