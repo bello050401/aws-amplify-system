@@ -100,6 +100,12 @@ function matches(c:Config,d:Device,t:Task){
 export async function route(t:Task,c:Config,ops:Op[]){
  const r=c.routes?.[t.agent],d=r&&await device(r.id);
  check(!c.paused);
+ // A private owner listing connection must not take over other employees' drafts.
+ if(t.agent==='listing'&&d&&d.owner!==t.actor&&r?.id===c.routes?.dev?.id&&!t.parentId){
+  ops.push(guardConfig(c))
+  return
+ }
+ if(t.agent==='listing'&&d?.owner===t.actor&&r?.id===c.routes?.dev?.id)t.readOnly=true
  if(specialist(t.agent)){check(d?.owner===t.actor&&d.role==="ADMIN"&&consent(d,"analysis"));t.readOnly=true}
  check(r&&d&&consent(d,t.agent)&&(d.owner===t.actor||d.shared),'担当の接続と依頼者範囲を確認してください。');
  ops.push(guardConfig(c));
@@ -216,7 +222,9 @@ export async function poll(raw:string,sig:string){
   await authorize(t);await authorize({...t,actor:d.owner,role:d.role});
   const a=c.agents.find(x=>x.id===t.agent)!;
   let facts='';
-  if(t.agent!=='dev'&&!specialist(t.agent)){
+  if(t.agent==='listing'&&t.readOnly&&!t.inventoryId){
+   facts='在庫未指定。依頼文の情報だけで原稿・改善案・価格案を作成。不足する事実は明記。公開・価格変更禁止。'
+  }else if(t.agent!=='dev'&&!specialist(t.agent)){
    try{facts=(await business({...t,agent:t.agent})).facts}
    catch{await save(changes(step(t,'waiting_input','対象の在庫番号や参照条件を確認してください。'),t));return {wait:true}}
   }
