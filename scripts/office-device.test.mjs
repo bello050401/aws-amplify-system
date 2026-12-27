@@ -7,14 +7,32 @@ test('standalone greetings only',()=>{
 })
 test('unchanged answers distinguish work from questions',()=>{
  assert.match(responseOnly('どういう機能？','説明'),/回答のみ/)
- assert.throws(()=>responseOnly('テストを作成して','回答'))
+ assert.throws(()=>responseOnly('テストを作成して','回答','CHANGE'))
  assert.throws(()=>responseOnly('質問',' '))
 })
 import {requested,eligible} from './office-release.mjs'
 test('only a direct owner instruction permits release',()=>{
- const job={agent:'dev',directOwner:true,text:'表示修正して\n本番反映'}
+ const job={agent:'dev',directOwner:true,intent:'CHANGE',text:'表示修正して\n本番反映'}
  assert(requested(job))
- for(const change of [{agent:'analysis'},{directOwner:false},{directOwner:undefined},{text:'本番反映しない'},{text:'例文\n本番反映'},{text:'本番反映？'},{text:'こんにちは'}])assert(!requested({...job,...change}))
+ for(const change of [{agent:'analysis'},{directOwner:false},{directOwner:undefined},{text:'本番反映しない'},{text:'例文\n本番反映'},{text:'本番反映？'},{text:'こんにちは',intent:'ANSWER'}])assert(!requested({...job,...change}))
  assert(eligible(['components/office/Office.tsx']))
  for(const f of ['lib/office/devices.ts','components/office/OfficeMail.tsx','amplify.yml','lib/../scripts/x.ts','app/api/office/route.ts'])assert(!eligible([f]))
+})
+
+test('normal change requests include publication by default, questions and holds do not',()=>{
+ const allowed=text=>requested({agent:'dev',directOwner:true,intent:'CHANGE',text})
+ for(const text of ['表示を直して','在庫の点数も追加','文字を大きくして','ボタンを押せるようにして','修正お願いします','バグを直してほしい'])assert(allowed(text),text)
+ for(const text of ['修正方法を教えて','変更できますか？','修正して。公開しないで','変更してステージングまでだけ','ここを直して。本番反映不要','直して。プレビューのみ','修正例文'])assert(!allowed(text),text)
+ assert.match(responseOnly('変更できますか？','はい'),/回答のみ/)
+})
+
+test('intent is scoped to the direct owner, no magic wording',()=>{
+ const job={agent:'dev',directOwner:true,intent:'CHANGE',text:'一覧の金額をもっと見やすく'}
+ assert(requested(job))
+ for(const change of [{intent:'PREVIEW'},{intent:'ANSWER'},{intent:'unknown'},{directOwner:false},{text:'修正して。公開は保留'}])assert(!requested({...job,...change}))
+})
+
+test('fail closed on absent intent and missing requested edits',()=>{
+ for(const text of ['変更について相談したい','修正は不要です','表示を直して'])assert(!requested({agent:'dev',directOwner:true,text}))
+ assert.throws(()=>responseOnly('修正して公開は保留','未変更','PREVIEW'))
 })
