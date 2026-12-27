@@ -5,7 +5,7 @@ import {readPiece} from './documents';
 import {rules} from './rules';
 import {randomUUID,verify,createPublicKey} from 'node:crypto';
 import {check,hash,allowed,specialist,step,day,type Agent,type Task,type User,type Config} from './model';
-import {key,table,config,get,list,put,tx,changes,guardConfig,task,limit,type Op} from './store';
+import {key,table,config,get,list,put,tx,changes,guardConfig,task,countCall,type Op} from './store';
 import {authorize} from './worker';
 import {business} from './business';
 import {dispatchSaleOffice} from './saleAutomationServer';
@@ -226,11 +226,7 @@ export async function poll(raw:string,sig:string){
    await save(changes(step(t,'cancelled','回答期限を超過しました'),t));return {wait:true}
   }
   if(t.document&&b.documents!==true)continue;
-  // Do not let a saturated budget reject the signed heartbeat or block unrelated roots.
   const usageKey=d.id+day()
-  if((await get<number>(t.root,'calls')??0)>=5){
-   await save(changes(step(t,'waiting_input','この依頼の実行上限に達しました。処理結果を確認してください。'),t));return {wait:true}
-  }
   if(t.parentId&&(await task(t.parentId))?.status!=='waiting_dependency')continue;
   await authorize(t);await authorize({...t,actor:d.owner,role:d.role});
   const a=c.agents.find(x=>x.id===t.agent)!;
@@ -253,7 +249,7 @@ export async function poll(raw:string,sig:string){
    next.responsible=t.agent
    guards=changes(step(parent,'waiting_dependency',a.name+'が担当移管を受諾・対応中',{responsible:t.agent}),parent)
   }else guards=await parentGuard(t)
-  await save([...guards,...changes(next,t),limit(t.root,5,'calls'),{Update:{TableName:table(),Key:key(usageKey,'deviceUsage'),UpdateExpression:'ADD #data :one',ExpressionAttributeNames:{'#data':'data'},ExpressionAttributeValues:{':one':1}}}]);
+  await save([...guards,...changes(next,t),countCall(t.root),{Update:{TableName:table(),Key:key(usageKey,'deviceUsage'),UpdateExpression:'ADD #data :one',ExpressionAttributeNames:{'#data':'data'},ExpressionAttributeValues:{':one':1}}}]);
   return {job:{options:await candidates(c,t),cooperation:c.cooperation,reply:t.reply,readOnly:specialist(t.agent)||t.readOnly,document:t.document,directOwner:t.agent==='dev'&&!t.readOnly&&!t.parentId&&!t.reply&&t.actor===d.owner&&devOwner(d)&&t.role==='ADMIN',id:t.id,agent:specialist(t.agent)?'analysis':t.agent,roleName:a.name,attempt,text:t.text,manual:next.manualSnapshot,knowledge:a.knowledge,facts}};
  }
  await save();return {wait:true};

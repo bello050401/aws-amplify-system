@@ -2,7 +2,7 @@ import {resume} from './team';
 import {rules,currentRules} from './rules';
 import {AdminGetUserCommand,AdminListGroupsForUserCommand,CognitoIdentityProviderClient} from '@aws-sdk/client-cognito-identity-provider';
 import {randomUUID} from 'node:crypto';
-import {list,task,tx,changes,recoveryPage,table,key,config,limit,guardConfig,get,type Op} from './store';
+import {list,task,tx,changes,recoveryPage,table,key,config,countCall,limit,guardConfig,get,type Op} from './store';
 import {specialist,allowed,day,step,OfficeError,check,type Task,type Role} from './model';
 import {business} from './business';
 import {development} from './development';
@@ -97,7 +97,7 @@ export async function run(id:string,infer?:(prompt:string)=>Promise<string>){
   let result=t.agent==='dev'?data.artifact:describe(t.agent,data.facts);
   if(cfg.dailyCalls>0&&process.env.OFFICE_AI_ENABLED==='true'&&t.agent!=='dev'&&!t.codex){
    const pending=step(t,'running','分析コメントを作成中',{lease,expires,modelPending:true,result});
-   await tx([...changes(pending,t),guardConfig(cfg),limit(day(),cfg.dailyCalls,'usage'),limit(t.root,5,'calls')]);t=pending;
+   await tx([...changes(pending,t),guardConfig(cfg),limit(day(),cfg.dailyCalls,'usage'),countCall(t.root)]);t=pending;
    const reserved=await reservePaidAttempt({providerId:'nova',modelId:novaModelForTier('STANDARD'),inputTokens:300000,maxOutputTokens:1000});
    if(!reserved.allowed)throw new OfficeError('予算未設定または上限到達。AIを停止しました。');
    await authorize(t);await validate();

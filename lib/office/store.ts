@@ -88,6 +88,10 @@ export async function snapshot(u:User){
 export async function notify(id:string){
  try{await queue.send(new SendMessageCommand({QueueUrl:runtimeConfig().queueUrl,MessageBody:JSON.stringify({action:'OFFICE',id})}))}catch{console.warn('OFFICE_OUTBOX_PENDING')}
 }
+// Usage is tracked atomically with the lease. It is not a per-request quota.
+export function countCall(root:string):Op{
+ return {Update:{TableName:table(),Key:key(root,'calls'),UpdateExpression:'ADD #data :one',ExpressionAttributeNames:{'#data':'data'},ExpressionAttributeValues:{':one':1}}};
+}
 export function limit(sk:string,max:number,p='limits'):Op{
  return {Update:{TableName:table(),Key:key(sk,p),UpdateExpression:'ADD #data :one',ConditionExpression:'attribute_not_exists(#data) OR #data < :cap',ExpressionAttributeNames:{'#data':'data'},ExpressionAttributeValues:{':one':1,':cap':max}}};
 }
