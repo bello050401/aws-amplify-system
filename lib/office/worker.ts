@@ -75,9 +75,10 @@ async function run(id:string){
    await settlePaidAttempt(reserved.reservation,response.usage);
    result+='\n\nAI提案（要確認）\n'+response.output;
   }
-  await validate();await finish(step(t,'completed','社内成果物を保存',{modelPending:false,result:result.slice(0,32000)}));
+  await validate();await finish(step(t,'completed',result.startsWith('内装プレビュー')?'内装プレビューを作成（公開なし）':'社内成果物を保存',{modelPending:false,result:result.slice(0,32000)}));
  }catch(e){
-  if(e instanceof Error&&/^OFFICE_DEVELOPMENT_(UNSUPPORTED|SOURCE_MISMATCH|TARGET_NOT_FOUND)/.test(e.message))
+  if(e instanceof Error&&e.message.startsWith('OFFICE_DEVELOPMENT_UNSUPPORTED'))return await finish(step(t,'failed','この開発依頼には未対応です。',{error:'自動対応はオフィス内装のプレビューと出品カテゴリ名の変更案に限られます。その他の開発はCodexでご依頼ください。'}));
+  if(e instanceof Error&&/^OFFICE_DEVELOPMENT_(SOURCE_MISMATCH|TARGET_NOT_FOUND)/.test(e.message))
    return await finish(step(t,'waiting_input',e.message.slice(0,450)));
   if(e instanceof Error&&/^OFFICE_(INVENTORY_NOT_FOUND|PERIOD|INVALID|UNSUPPORTED)/.test(e.message))
    return await finish(step(t,'waiting_input','在庫詳細URLと対象月（YYYY-MM）を確認してください。'));
