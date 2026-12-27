@@ -17,7 +17,20 @@ export const task=(id:string)=>get<Task>('task#'+id);
 export function put(sk:string,data:unknown,prev?:string|number,p='room'):Op{
  return {Put:{TableName:table(),Item:{...key(sk,p),data},ConditionExpression:prev===undefined?'attribute_not_exists(pk)':'#data.#v=:prev',...(prev!==undefined?{ExpressionAttributeNames:{'#data':'data','#v':typeof prev==='number'?'version':'updatedAt'},ExpressionAttributeValues:{':prev':prev}}:{})}};
 }
-export const tx=(ops:Op[])=>db.send(new TransactWriteCommand({TransactItems:ops}));
+export async function tx(ops:Op[]){
+ const input={TransactItems:ops,ClientRequestToken:crypto.randomUUID()};
+ // Simultaneous submissions share a rate counter. Never retry failed conditions.
+ for(let attempt=0;;attempt++){
+  try{return await db.send(new TransactWriteCommand(input))}
+  catch(err){
+   const reasons=(err as {CancellationReasons?:{Code?:string}[]})?.CancellationReasons;
+   if(attempt>=5||!(err instanceof Error)||err.name!=='TransactionCanceledException'||
+      !reasons?.some(r=>r.Code==='TransactionConflict')||
+      reasons.some(r=>r.Code!=='None'&&r.Code!=='TransactionConflict'))throw err;
+   await new Promise(resolve=>setTimeout(resolve,(25+Math.random()*50)*2**attempt));
+  }
+ }
+}
 export function changes(t:Task,prev?:Task):Op[]{
  const ops=[put('task#'+t.id,t,prev?.updatedAt)];
  const index={privateOwner:t.privateOwner,codex:t.codex,id:t.id,agent:t.agent,role:t.role,parentId:t.parentId,actor:t.actor,status:t.status,at:t.at,due:t.status==='running'?t.expires:t.due};
