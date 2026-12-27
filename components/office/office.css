@@ -52,3 +52,6 @@
 .office-to h2{font-size:clamp(15px,2vw,19px);font-weight:700;margin:0;color:#215a49}
 .office-to button{font-size:12px;white-space:nowrap}
 @media(max-width:700px){.office-composer.addressed .office-composer-bottom{align-items:stretch;flex-direction:column;gap:6px}}
+
+/* Inventory shell clips overflow and delegates scrolling to each page. */
+.inventory-desktop .office-app{flex:1 1 0%;min-height:0;overflow-y:auto}
