@@ -36,3 +36,21 @@ test('fail closed on absent intent and missing requested edits',()=>{
  for(const text of ['変更について相談したい','修正は不要です','表示を直して'])assert(!requested({agent:'dev',directOwner:true,text}))
  assert.throws(()=>responseOnly('修正して公開は保留','未変更','PREVIEW'))
 })
+
+import {retryPoll} from './office-device.mjs'
+test('brief poll outages retain an active attempt, cancellation or expiry stops it',()=>{
+ const active={controller:new AbortController()}
+ assert(retryPoll(active,0,35000))
+ assert(!retryPoll(active,0,66000))
+ assert(!retryPoll(null,0,30000))
+ active.controller.abort()
+ assert(!retryPoll(active,0,30000))
+})
+
+import {renewWatch} from './office-device.mjs'
+test('stalled renewal cancels independently of polling',async()=>{
+ const active={controller:new AbortController()}
+ renewWatch(active,Date.now(),10)
+ await new Promise(resolve=>setTimeout(resolve,35))
+ assert(active.controller.signal.aborted)
+})

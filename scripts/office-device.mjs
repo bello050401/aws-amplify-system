@@ -169,6 +169,15 @@ export async function execute(job,signal,root=repo,renew){
  signal.throwIfAborted()
  return out
 }
+export function retryPoll(active,start,now=Date.now()){
+ return !!active&&!active.controller.signal.aborted&&now-start<65000
+}
+export function renewWatch(active,start,ttl=80000){
+ clearTimeout(active.timer)
+ active.last=start
+ active.timer=setTimeout(()=>active.controller.abort(),Math.max(0,start+ttl-Date.now()))
+ active.timer.unref()
+}
 async function loop(){
  const d=JSON.parse(protect(readFileSync(keyFile,'utf8'),false))
  const binding=JSON.parse(readFileSync(keyFile+'.paired','utf8'))
@@ -178,6 +187,7 @@ async function loop(){
   const start=Date.now()
   try{
    const info=await account(true).catch(()=>null),a=info?.digest
+   if(active&&(!info||a===d.account&&info.state==='busy')&&retryPoll(active,active.last))throw Error('retry health')
    let state=!a||a!==d.account?'auth':info.state
    if(binding.dev&&state==='ready'){
     try{
@@ -187,13 +197,18 @@ async function loop(){
    }
    if(state!=='ready'&&active)active.controller.abort()
    const r=await request(d,{state,account:a,attempt:active?.attempt,...active?.answer})
-   if(active?.ready&&r.continue){active.ready();delete active.ready}
-   if(r.stop||r.accepted){active?.controller.abort();active=null}
+   if(active&&r.continue&&!active.controller.signal.aborted&&state==='ready')renewWatch(active,start)
+   if(active?.ready&&r.continue&&state==='ready'&&!active.controller.signal.aborted){active.ready();delete active.ready}
+   if(r.stop||r.accepted){clearTimeout(active?.timer);active?.controller.abort();active=null}
    if(r.job&&!active&&state==='ready'&&(binding.dev||r.job.agent!=='dev')){
-    const current=active={controller:new AbortController(),attempt:r.job.attempt}
+    const current=active={last:start,controller:new AbortController(),attempt:r.job.attempt}
+    renewWatch(current,start)
     execute(r.job,current.controller.signal,repo,()=>new Promise((ok,no)=>{current.ready=ok;current.controller.signal.addEventListener('abort',()=>no(Error('lease')),{once:true})})).then(result=>current.answer={result},e=>current.answer={failed:true,result:/^release [a-f0-9-]{36}$/.test(e.message)?'本番反映未確認。指定PCのCodex履歴 '+e.message.slice(8):'実行を停止しました。端末と作業差分を確認してください。'})
    }
-  }catch{active?.controller.abort();active=null}
+  }catch{
+   if(retryPoll(active,active?.last)){await new Promise(ok=>setTimeout(ok,3000));continue}
+   active?.controller.abort();active=null
+  }
   await new Promise(ok=>setTimeout(ok,Math.max(1000,30000-Date.now())))
  }
 }
