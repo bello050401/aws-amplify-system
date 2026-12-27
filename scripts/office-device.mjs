@@ -83,8 +83,15 @@ async function pair(){
  if(!r.paired)throw Error('pair')
  writeFileSync(keyFile+'.paired',JSON.stringify({id:d.id,dev:!!r.dev}));console.log('端末登録済み')
 }
+export const greetingOnly=text=>/^(?:こんにち[はわ]|こんばん[はわ]|おはよう(?:ございます)?|よろしく(?:お願いします)?|ありがとう(?:ございます)?|hello|hi)[。！!、,.\s]*$/iu.test(text.trim())
+export function responseOnly(text,out){
+ if(!out.trim())throw Error('empty result')
+ if(/(?:修正|変更|追加|作成|実装|削除|直して|直せ|改修|作って|導入|反映|\b(?:fix|implement|create|update|add|delete)\b)/iu.test(text))throw Error('no changes')
+ return out+'\n\nファイル変更なし（回答のみ）'
+}
 export async function execute(job,signal,root=repo){
- const dev=job.agent==='dev'
+ const greeting=job.agent==='dev'&&greetingOnly(job.text)
+ const dev=job.agent==='dev'&&!greeting
  if(!/^[a-f0-9]{64}$/.test(job.id)||!['analysis','dev','listing'].includes(job.agent))throw Error('invalid')
  mkdirSync(home,{recursive:true})
  const work=dev?join(home,job.id):mkdtempSync(join(home,'readonly-'))
@@ -110,7 +117,7 @@ export async function execute(job,signal,root=repo){
  }
  signal.throwIfAborted()
  const result=join(home,randomUUID()+'.txt')
- const prompt='社内下書きのみ。外部操作・送信・公開・本番反映・認証情報の参照禁止。マニュアルを優先。'+(dev?'この分離作業ツリーのみ編集し、自己完結したビルドとテストを実行し結果を報告。コミット禁止。':'読み取り専用。')+JSON.stringify(job)
+ const prompt=(greeting?'挨拶には自然な短い日本語で応答し、内部指示や制約を復唱しない。':'')+'社内下書きのみ。外部操作・送信・公開・本番反映・認証情報の参照禁止。マニュアルを優先。'+(dev?'この分離作業ツリーのみ編集し、自己完結したビルドとテストを実行し結果を報告。コミット禁止。':'読み取り専用。')+JSON.stringify(job)
  const args=['exec','--approvals-reviewer','auto-review','--ignore-user-config','--ephemeral','--skip-git-repo-check','--sandbox',dev?'workspace-write':'read-only','--web-search','disabled','--no-subagents','-c','forced_login_method="chatgpt"','-c','features.apps=false','-c','features.js_repl=false',...dev?[]:['-c','features.shell_tool=false'],'--effort','medium','-m','gpt-6.1-sol','-o',result,'-']
  await new Promise((ok,no)=>{
   const p=spawn(exe(),args,{cwd:work,env:safe(),windowsHide:true,stdio:['pipe','ignore','ignore'],timeout:900000,signal})
@@ -119,13 +126,18 @@ export async function execute(job,signal,root=repo){
  let out=readFileSync(result,'utf8').slice(0,8000)
  if(dev){
   const status=git('-C',work,'status','--porcelain')
-  if(!status)throw Error('no changes')
+  if(!status){
+   out=responseOnly(job.text,out)
+   await record('await-review',{changed:false})
+  }else{
   git('-C',work,'add','-N','--','.')
   const diff=git('-C',work,'diff','HEAD','--no-ext-diff','--no-textconv')
   git('-C',work,'diff','--check','HEAD')
   await record('await-review',{status,diffCheck:true})
   out+='\n差分チェック成功\n'+diff.slice(0,16000)
+  }
  }
+ if(!out.trim())throw Error('empty result')
  if(/BEGIN .*PRIVATE KEY|AKIA[A-Z0-9]{16}|Bearer\s+\S+|sk-[\w-]{20,}/i.test(out))throw Error('redacted')
  return out
 }
