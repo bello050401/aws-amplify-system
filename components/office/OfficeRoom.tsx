@@ -3,6 +3,16 @@ import {useEffect,useRef,useState} from 'react';
 import {Studio,Friend} from './Studio';
 import type {OfficeAgent,OfficeTask} from './model';
 import {representativeTask,statusLabel} from './model';
+export function brief(a:OfficeAgent){
+ if(a.id==='dev')return '機能追加・不具合修正';
+ if(a.id==='analysis')return '売上・利益・資金の分析';
+ if(a.id==='listing')return '出品原稿・価格の提案';
+ const skills=a.profile?.skills??'';
+ if(a.name==='売却処理担当'||skills.startsWith('受注・入金・売却登録'))return '受注・入金・出品停止の確認';
+ if(a.name==='仕入れ担当'||skills.startsWith('仕入れ候補の比較'))return '仕入れ候補・落札原価の確認';
+ if(a.name==='在庫管理担当'||skills.startsWith('ZAICOと自社在庫'))return 'ZAICOとの在庫照合';
+ return skills.slice(0,28)||'個別の相談・下書き';
+}
 export function departments(agents:OfficeAgent[]){
  return ['開発部門','経営部門','販売管理部門','その他'].map((name,i)=>({name,members:agents.filter(a=>{
   if(a.id==='dev')return i===0;
@@ -29,7 +39,7 @@ export function OfficeRoom({agents,tasks,paused,select,selected}:{selected?:Offi
   return <button aria-pressed={selected===agent.id} data-motion={paused?'paused':running?'working':finished?'done':task?.status==='queued'?'ready':task&&['waiting_input','waiting_approval','waiting_dependency','failed'].includes(task.status)?'waiting':'idle'} key={agent.id} className={'office-seat office-seat-'+index} onClick={()=>select(agent.id)} aria-label={agent.name+'に依頼する'}>
    <span className="office-bubble">{paused?'一時停止中':finished?'できました！':task&&!['completed','cancelled'].includes(task.status)?statusLabel[task.status]:'いつでもどうぞ'}</span>
    <Friend i={index}/>
-   <strong>{agent.avatar && <span aria-hidden="true">{agent.avatar.slice(0,8)} </span>}<Name a={agent}/></strong><span className="office-seat-work">{task&&!['completed','cancelled'].includes(task.status)?task.text:'新しい仕事を待っています'}</span>
+   <strong>{agent.avatar && <span aria-hidden="true">{agent.avatar.slice(0,8)} </span>}<Name a={agent}/></strong><span className="office-duty">{brief(agent)}</span><span className="office-seat-work">{task&&!['completed','cancelled'].includes(task.status)?task.text:'新しい仕事を待っています'}</span>
   </button>;})}</div></section>)}</div>
  </div>;
 }

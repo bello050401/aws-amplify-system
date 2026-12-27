@@ -122,3 +122,19 @@
  .floor .desk-zone .office-seat svg{max-height:128px}
 }
 .floor .office-seat strong .device-tag{display:block;margin:2px 0 0}
+.office-app .office-duty{display:block;max-width:100%;color:#22493f;font-size:13px;line-height:1.5;font-weight:700;white-space:normal;overflow-wrap:anywhere;text-wrap:balance;margin-top:6px}
+.office-app .office-agent-link .office-duty{font-size:11px;font-weight:500;margin-top:3px}
+.floor .desk-zone .office-seat{align-self:start;margin:0 auto}
+@container (max-width:740px){.office-app .office-seat .office-duty{font-size:12px;min-height:3em}}
+.office-app .task-toggle{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;text-align:left;font:inherit;color:inherit}
+.office-app .task-toggle span{margin-left:auto;font-size:14px;color:#326459}
+#office-task-panel{scroll-margin:76px}
+.floor .desk-zone:nth-child(2){background:#ecf5f1cc}
+.floor .desk-zone:nth-child(2) h3{color:#255768}
+.floor .desk-zone.wide h3{color:#84461b}
+@container (min-width:741px){
+ .floor .desk-zone{padding:18px 12px}
+ .floor .desk-zone h3{font-size:18px;margin-bottom:18px}
+ .floor .desk-zone .office-seat svg{max-height:195px}
+ .floor .office-seat .office-duty{font-size:15px;margin-top:12px}
+}
