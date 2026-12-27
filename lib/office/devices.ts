@@ -1,3 +1,7 @@
+import {decision,assignChild} from './team';
+import {defaults} from './rules';
+import {readPiece} from './documents';
+import {rules} from './rules';
 import {randomUUID,verify,createPublicKey} from 'node:crypto';
 import {check,hash,allowed,ids,step,day,type Agent,type Task,type User,type Config} from './model';
 import {key,table,config,get,list,put,tx,changes,guardConfig,task,limit,type Op} from './store';
@@ -43,7 +47,7 @@ export async function present(data:Awaited<ReturnType<typeof import('./store').s
    const t=await task(e.id);
    if(t&&t.status==='queued'&&matches(data,d,t)&&!automatic(d,t)&&allowed(u,t.agent)&&!data.paused){
     await authorize(t);
-    inbox.push({id:t.id,text:t.text,agent:t.agent,updatedAt:t.updatedAt,manual:agents.find(a=>a.id===t.agent)?.manual});
+    inbox.push({id:t.id,text:t.text,agent:t.agent,updatedAt:t.updatedAt,manual:rules(data,t.agent).manualSnapshot});
    }
   }
  }
@@ -101,9 +105,21 @@ export async function manualResult(u:User,t:Task,result:string,ops:Op[]){
  check(d&&!c.paused&&d.owner===u.owner&&allowed(u,t.agent)&&matches(c,d,t)&&!automatic(d,t)&&t.status==='queued'&&result&&result.length<=16000);
  await authorize(t);await authorize({...t,actor:d.owner,role:d.role});
  const a=c.agents.find(x=>x.id===t.agent)!;
- ops.push(...await parentGuard(t),guardConfig(c),...changes(step(t,'completed','本人の回答を保存',{result,manualSnapshot:a.manual?.trim()}),t));
+ ops.push(...await parentGuard(t),guardConfig(c),...changes(step(t,'completed','本人の回答を保存',{result,...rules(c,t.agent)}),t));
 }
 
+async function candidates(c:Config,t:Task){
+ if(!c.cooperation||c.cooperation==='off'||t.readOnly||t.path.length>(c.depth??3))return []
+ const options=[]
+ for(const a of c.agents){
+  const r=c.routes?.[a.id]
+  if(!r||t.path.includes(a.id)||!allowed({owner:t.actor,role:t.role},a.id))continue
+  const dst=await device(r.id)
+  if(!dst||!consent(dst,a.id)||dst.owner!==t.actor||!automatic(dst,{...t,agent:a.id}))continue
+  options.push({id:a.id,name:a.name,profile:a.profile??{skills:defaults[a.id]},state:badge(dst,c.paused)})
+ }
+ return options
+}
 export async function poll(raw:string,sig:string){
  check(enabled()&&raw.length<=48000);
  const b=JSON.parse(raw);
@@ -143,9 +159,24 @@ export async function poll(raw:string,sig:string){
   if(t.lease!==b.attempt)return {stop:true};
   await authorize(t);await authorize({...t,actor:d.owner,role:d.role});
   if(t.parentId)check((await task(t.parentId))?.status==='waiting_dependency');
+  if(b.readPart!==undefined){check(t.agent==='dev'&&t.document&&t.document.id===t.id&&Number.isInteger(b.readPart)&&b.readPart>=0&&b.readPart<t.document.count);const piece=await readPiece(t.id,b.readPart);check(piece&&piece.digest===t.document.hash);return {part:piece.part}}
   if(b.result!==undefined){
    check(typeof b.result==='string'&&b.result.trim()&&b.result.length<=32000);
    delete n.active;
+   if(!b.failed&&b.decision&&c.cooperation&&c.cooperation!=='off'){
+    const ops=await parentGuard(t)
+    const plan=decision(b.decision,(await candidates(c,t)).map(a=>a.id))
+    if(c.cooperation==='active'&&plan.target){
+     const {child,ops:extra}=assignChild(c,t,plan,b.result)
+     await authorize(child)
+     // save already guards the same config; avoid duplicate transaction keys.
+     const checks:Op[]=[]
+     await route(child,c,checks)
+     await save([...ops,...extra,...changes(child)]);return {accepted:true}
+    }
+    const human=c.cooperation==='active'&&plan.action==='human'
+    await save([...ops,...changes(step(t,human?'waiting_input':'completed',human?plan.reason:'判断を記録・回答を保存',{decision:plan,result:b.result}),t)]);return {accepted:true}
+   }
    await save([...await parentGuard(t),...changes(step(t,b.failed?'failed':'completed',b.failed?'実行停止・差分要確認':'処理結果を保存',{result:b.result}),t)]);return {accepted:true};
   }
   await save([...await parentGuard(t),...changes({...t,expires:now+90000,updatedAt:new Date(Math.max(now,Date.parse(t.updatedAt)+1)).toISOString()},t)]);return {continue:true};
@@ -155,6 +186,7 @@ export async function poll(raw:string,sig:string){
  for(const row of await list<Task>('device#'+d.id,100)){
   const t=await task(row.id);
   if(!t||!matches(c,d,t)||!automatic(d,t)||t.status!=='queued'||t.tries>=4)continue;
+  if(t.document&&b.documents!==true)continue;
   if(t.parentId&&(await task(t.parentId))?.status!=='waiting_dependency')continue;
   await authorize(t);await authorize({...t,actor:d.owner,role:d.role});
   const a=c.agents.find(x=>x.id===t.agent)!;
@@ -165,9 +197,9 @@ export async function poll(raw:string,sig:string){
   }
   const attempt=randomUUID();
   n.active=t.id;
-  const next=step(t,'running',d.device+' で実行中',{manualSnapshot:a.manual?.trim(),delivery:{...t.delivery!,attempt,config:c.version},tries:t.tries+1,lease:attempt,expires:Date.now()+90000});
+  const next=step(t,'running',d.device+' で実行中',{...rules(c,t.agent),delivery:{...t.delivery!,attempt,config:c.version},tries:t.tries+1,lease:attempt,expires:Date.now()+90000});
   await save([...await parentGuard(t),...changes(next,t),limit(t.root,5,'calls'),limit(d.id+day(),50,'deviceUsage')]);
-  return {job:{directOwner:t.agent==='dev'&&!t.parentId&&t.actor===d.owner&&devOwner(d)&&t.role==='ADMIN',id:t.id,agent:t.agent,attempt,text:t.text,manual:a.manual,knowledge:a.knowledge,facts}};
+  return {job:{options:await candidates(c,t),cooperation:c.cooperation,reply:t.reply,readOnly:t.readOnly,document:t.document,directOwner:t.agent==='dev'&&!t.parentId&&!t.reply&&t.actor===d.owner&&devOwner(d)&&t.role==='ADMIN',id:t.id,agent:t.agent,attempt,text:t.text,manual:next.manualSnapshot,knowledge:a.knowledge,facts}};
  }
  await save();return {wait:true};
 }

@@ -1,3 +1,5 @@
+import {resume} from './team';
+import {rules,currentRules} from './rules';
 import {AdminGetUserCommand,AdminListGroupsForUserCommand,CognitoIdentityProviderClient} from '@aws-sdk/client-cognito-identity-provider';
 import {randomUUID} from 'node:crypto';
 import {list,task,tx,changes,recoveryPage,table,key,config,limit,guardConfig,get,type Op} from './store';
@@ -29,15 +31,24 @@ export async function run(id:string,infer?:(prompt:string)=>Promise<string>){
  const old=await task(id),cfg=await config(),now=Date.now();
  if(!old||old.delivery&&old.status!=='waiting_dependency'||(old.status!=='waiting_dependency'&&!!old.codex!==!!infer)||cfg.paused||old.due>now)return;
  if(old.status==='waiting_dependency'){
-  const child=await task(await get<string>(id,'child')??'');
+  const child=await task(old.childId??await get<string>(id,'child')??'');
   if(!child||child.parentId!==id||child.actor!==old.actor)return;
+  if(old.childId&&old.delivery&&old.decision){
+   if(child.deadline&&child.deadline<Date.now()&&child.status==='queued'){
+    await tx(changes(step(child,'cancelled','回答期限を超過しました'),child));return
+   }
+   if(!['completed','failed','cancelled'].includes(child.status))return
+   await authorize(old);await authorize(child)
+   const next=!currentRules(cfg,old)||!currentRules(cfg,child)?step(old,'waiting_input','マニュアルが変更されました。再開の指示を入力してください。'):child.status==='failed'?step(old,'waiting_input','依頼先の処理結果を確認してください。自動再実行停止'):resume(old,child)
+   await tx([...changes(next,old),guardConfig(cfg)]);return
+  }
   if(child.status==='completed'){
    if(child.role!==old.role){await tx(changes(step(old,'failed','引き継ぎ時の権限が一致しません。'),old));return}
    try{await authorize(old);await authorize(child)}catch(e){
     if(!(e instanceof OfficeError))throw e;
     await tx(changes(step(old,'failed','引き継ぎ権限を確認してください。',{error:e.message}),old));return;
    }
-   const current=(t:Task)=>(cfg.agents.find(a=>a.id===t.agent)?.manual?.trim()??'')===(t.manualSnapshot??'');
+   const current=(t:Task)=>currentRules(cfg,t);
    if(!current(old)||!current(child)){
     await tx([...changes(step(old,'failed','引き継ぎ中にマニュアルが変更されました。最新の内容で再依頼してください。'),old),guardConfig(cfg)]);
     return;
@@ -54,10 +65,10 @@ export async function run(id:string,infer?:(prompt:string)=>Promise<string>){
   if(parent?.status!=='waiting_dependency'){await tx(changes(step(old,'cancelled','親依頼が停止しました'),old));return}
  }
  const lease=randomUUID(),expires=now+210000;
- let t=step(old,'running','権限と参照元を確認中',{lease,expires,tries:old.tries+1});
+ let t=step(old,'running','権限と参照元を確認中',{...rules(cfg,old.agent),lease,expires,tries:old.tries+1});
  const lock:Op={Put:{TableName:table(),Item:{...key(t.agent,'locks'),lease,expires},ConditionExpression:'attribute_not_exists(pk) OR #exp<:now',ExpressionAttributeNames:{'#exp':'expires'},ExpressionAttributeValues:{':now':now}}};
  await tx([...changes(t,old),guardConfig(cfg),lock]);
- const finish=async(next:Task)=>tx([...changes(next,t),unlock(t)]);
+ const finish=async(next:Task)=>tx([...changes(next,t),unlock(t),guardConfig(cfg)]);
  const validate=async()=>{
   const live=await task(id);
   check(live?.lease===lease&&live.status==='running'&&Date.now()<expires&&(await config()).version===cfg.version,'処理の停止または設定変更を検知しました。');
@@ -67,7 +78,7 @@ export async function run(id:string,infer?:(prompt:string)=>Promise<string>){
   await authorize(t);await validate();
   if(t.agent==='listing'&&!t.inventoryId)return await finish(step(t,'waiting_input','対象商品の在庫詳細URLを回答してください。'));
   if(!infer&&/公開して|送信して|削除して|本番反映して|価格を変更して/.test(t.text))throw new OfficeError('外部操作は未接続です。下書き作成として依頼してください。');
-  const manual=cfg.agents.find(a=>a.id===t.agent)?.manual?.trim();
+  const manual=rules(cfg,t.agent).manualSnapshot;
   if(infer){
    check(t.codex&&t.role==='ADMIN'&&(t.agent==='dev'||t.agent==='analysis'));
    const facts=t.agent==='analysis'?(await business({agent:'analysis',role:t.role,text:t.text,inventoryId:t.inventoryId})).facts:'';

@@ -1,6 +1,6 @@
 import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
-export function develop({exe,env,cwd,signal,text,instructions,onStart,resume}){
+export function develop({exe,env,cwd,signal,text,instructions,onStart,resume,temporary=false}){
  return new Promise((ok,no)=>{
  const p=spawn(exe,['app-server','--forced-login-method','chatgpt'],{cwd,windowsHide:true,env,stdio:['pipe','pipe','ignore'],timeout:900000,signal})
  let threadId,answer='',name=('AIオフィス 開発担当 ｜ '+text.replace(/\s+/g,' ')).slice(0,80)
@@ -13,7 +13,7 @@ export function develop({exe,env,cwd,signal,text,instructions,onStart,resume}){
    if(m.error||m.method&&m.id!=null)throw Error('history '+m.id+' '+m.error?.code)
    if(m.id===1){
     send(undefined,'initialized')
-    send(2,resume?'thread/resume':'thread/start',{...resume?{threadId:resume}:{ephemeral:false},cwd,model:'gpt-6.1-sol',developerInstructions:instructions,
+    send(2,resume?'thread/resume':'thread/start',{...resume?{threadId:resume}:{ephemeral:temporary},cwd,model:'gpt-6.1-sol',developerInstructions:instructions,
      approvalPolicy:'never',sandbox:'read-only',
      config:{'sandbox_workspace_write.network_access':false,'features.apps':false,'features.js_repl':false,'features.shell_tool':false,'features.multi_agent':false,'web_search':'disabled','mcp_servers':{}}})
    }
@@ -22,7 +22,7 @@ export function develop({exe,env,cwd,signal,text,instructions,onStart,resume}){
     await onStart(threadId)
     send(3,'turn/start',{threadId,input:[{type:'text',text}],effort:'medium'})
    }
-   if(m.id===3&&!resume)send(4,'thread/name/set',{threadId,name})
+   if(m.id===3&&!resume&&!temporary)send(4,'thread/name/set',{threadId,name})
    if(m.params?.threadId!==threadId||!threadId)return
    if(m.method==='item/completed'&&m.params.item.type==='agentMessage')answer=m.params.item.text
    if(m.method==='turn/completed'){

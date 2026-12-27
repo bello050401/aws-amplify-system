@@ -1,3 +1,4 @@
+import {rules,currentRules} from '../lib/office/rules';
 import {execFileSync,spawn} from 'node:child_process';
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -32,7 +33,7 @@ async function deliver(m:PendingMail){
  if(!t||t.mailState!=='承認済み・送信待ち'||t.status!=='completed')return;
  let headers;
  try{
-  if(cfg.paused||signature(m.id,m.version,m.actor,cfg.agents.find(a=>a.id===t.agent)?.manual?.trim()||'',m.letter)!==m.digest)throw Error('changed');
+  if(cfg.paused||!currentRules(cfg,t)||signature(m.id,m.version,m.actor,rules(cfg,t.agent).manualSnapshot||'',m.letter)!==m.digest)throw Error('changed');
   await authorize({...t,actor:m.actor,role:'ADMIN',agent:'dev'});
   headers=await access();
  }catch{headers=null}

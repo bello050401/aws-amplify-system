@@ -1,3 +1,5 @@
+import {savePiece,documentFor} from '@/lib/office/documents';
+import {manualInfo,updateRules,currentRules,rules} from '@/lib/office/rules';
 import {enabled,present,manage,route,manualResult} from '@/lib/office/devices';
 import {inventoryVerifiedReadSession} from '@/lib/inventory/mutationSession';
 import {check,create,hash,ids,step,transition,OfficeError,visible,type Agent,type User} from '@/lib/office/model';
@@ -8,7 +10,7 @@ const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cach
 const login=async()=>await inventoryVerifiedReadSession() as User|null;
 export async function GET(){
  const u=await login();if(!u)return reply({error:'再ログインしてください。'},401);
- try{const data=await snapshot(u);return reply({...enabled()?await present(data,u):data,modelEnabled:process.env.OFFICE_AI_ENABLED==='true'})}
+ try{const data=await snapshot(u);return reply({...enabled()?await present(data,u):data,...await manualInfo(data,u.role==='ADMIN'),modelEnabled:process.env.OFFICE_AI_ENABLED==='true'})}
  catch{return reply({error:'オフィスに接続できません。'},503)}
 }
 export async function POST(req:Request){
@@ -17,25 +19,27 @@ export async function POST(req:Request){
   check(u.role==='ADMIN'||u.role==='EDITOR','閲覧専用です。');
   const origin=new URL(req.headers.get('origin')||'https://invalid.invalid');
   check(origin.host===req.headers.get('host')&&req.headers.get('content-type')?.startsWith('application/json'));
-  const raw=await req.text();check(raw.length<16000);const b=JSON.parse(raw);
+  const raw=await req.text();check(raw.length<=190000,'送信に失敗しました。最新版の画面で再送してください。');const b=JSON.parse(raw);
   const {action,agent,id,inventoryId,requestId}=b;
   check(typeof requestId==='string'&&/^[a-z0-9-]{12,80}$/i.test(requestId));
   check(!inventoryId||typeof inventoryId==='string');
   const text=typeof b.text==='string'?b.text.trim():'';
   const uid=hash(u.owner+':'+requestId),fingerprint=hash(raw),at=new Date().toISOString();
+  if(action==='documentPart'){check(enabled()&&agent==='dev'&&u.role==='ADMIN');await savePiece(uid,u.owner,b.index,b.part,b.hash);return reply({ok:true})}
   const prior=await get<string>(uid,'requests');
   if(prior){check(prior===fingerprint);return reply({ok:true,id:uid})}
   const ops:Op[]=[put(uid,fingerprint,undefined,'requests'),limit(u.owner+at.slice(0,16),25)];
   let wake='';
-  if(enabled()&&['pair','revoke','assign'].includes(action))await manage(u,b,ops);
+  if(['draftRules','publishRules','teamSettings'].includes(action)){check(u.role==='ADMIN');await updateRules(await config(),u.owner,b,ops);ops.push(put(at+uid,{action,actor:u.owner,at},undefined,'audit'))}
+  else if(enabled()&&['pair','revoke','assign'].includes(action))await manage(u,b,ops);
   else if(enabled()&&action==='manualResult'){
    check(typeof id==='string');const t=await task(id);check(t&&t.updatedAt===b.updatedAt);await manualResult(u,t,text,ops);
   }else if(action==='mailPreview'||action==='mailSend'){
    check(u.role==='ADMIN'&&typeof id==='string'&&/^[a-f0-9]{64}$/.test(id));
    const t=await task(id),cfg=await config(),health=await get<{at:number;mail:boolean}>('localHealth');
    check(t&&t.status==='completed'&&t.result&&!t.mailState&&t.updatedAt===b.updatedAt&&!cfg.paused);
-   const manual=cfg.agents.find(a=>a.id===t.agent)?.manual?.trim()||'';
-   check((t.manualSnapshot??'')===manual,'マニュアルが変更されました。最新のルールで作成し直してください。');
+   const manual=rules(cfg,t.agent).manualSnapshot||'';
+   check(currentRules(cfg,t),'マニュアルが変更されました。最新のルールで作成し直してください。');
    const m=letter(b),digest=signature(t.id,t.updatedAt,u.owner,manual,m);
    if(action==='mailPreview'){
     await tx([put(uid,{digest,expires:Date.now()+600000},undefined,'previews')]);
@@ -55,7 +59,7 @@ export async function POST(req:Request){
     const a=cfg.agents.find(x=>x.id===agent);
     check(a&&typeof b.manual==='string'&&b.manual.length<=3000);
     check(b.version===v,'設定が変更されました。下書きを控えてから開き直してください。');
-    a.manual=b.manual.trim();
+    a.manual=b.manual.trim();a.manualVersion=(a.manualVersion??0)+1;
    }else if(action==='pause'){check(typeof b.paused==='boolean');cfg.paused=b.paused}
    else{
     const a=cfg.agents.find(x=>x.id===agent);check(a);
@@ -71,7 +75,9 @@ export async function POST(req:Request){
   }else if(action==='task'){
    check(ids.includes(agent));const cfg=await config();check(!cfg.paused,'新規起動を停止中です。');
    check(cfg.agents.filter(a=>text.includes('@'+a.name)).length<=1,'主担当を1人選んでください。');
+   check(text.length<=24000,'最新版で指示書を分割送信してください。');
    const t=create(u,uid,agent,text,inventoryId||undefined);
+   if(b.document){check(enabled()&&agent==='dev'&&u.role==='ADMIN');t.document=await documentFor(uid,b.document,text)}
    if(enabled()&&(agent!=='listing'||cfg.routes?.listing||b.codex))await route(t,cfg,ops);else if(b.codex===true){
     check(u.role==='ADMIN'&&(agent==='dev'||agent==='analysis'));
     t.codex=true;t.progress='ChatGPT 接続PCでの処理待ち';

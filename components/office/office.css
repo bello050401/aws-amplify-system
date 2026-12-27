@@ -91,3 +91,15 @@
  .inventory-desktop:has(.office-app) .h-screen{height:100dvh}
  .office-app .office-home-link{display:inline-flex;align-items:center;min-height:44px;color:#205644;font-weight:700}
 }
+
+.office-app .common-open{background:#e4ede3;color:#234d40;border:1px solid #cdddcf;border-radius:12px;padding:11px;font-weight:650;width:100%;margin:6px 0}
+.team-dialog{max-width:min(640px,92vw);max-height:85dvh;padding:20px;border:1px solid #d5dfd5;border-radius:18px;background:#fffef9;color:#243e36;overflow:auto}
+.team-dialog::backdrop{background:#122d264d}
+.team-dialog header{display:flex;justify-content:space-between;align-items:center}
+.team-dialog pre,.office-detail h2,.office-task-card strong{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+.team-dialog textarea,.team-form input,.team-form select{width:100%;box-sizing:border-box;border:1px solid #abbeb3;padding:10px;border-radius:9px;background:white;font-size:16px}
+.team-dialog button,.team-form button{padding:10px;border-radius:9px;margin:5px;background:#dae9de;color:#173f34}
+.team-dialog button:disabled{opacity:.45}
+.team-form label{display:block;margin:.55rem 0}
+.office-app .office-detail h2{max-height:35dvh;overflow:auto;font-weight:bold}
+.office-task-section strong{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
