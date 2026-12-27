@@ -135,12 +135,13 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
   const enabledAt=config.enabledAt;
   async function seed(row:Record<string,any>){
      if(!shouldSeedAutomation(row as SaleCandidate,enabledAt))return;
-     await officeRefresh(row.id,true);
+
      const id='AUTO:'+row.id,old=await get(id);
      if(old){
       if(old.state==='SALE_AUTO_ACTIVE'&&old.candidateId===row.id&&(!old.nextAt||old.nextAt<=Date.now()))jobs.set(id,old as AutomationJob);
       return;
      }
+     await officeRefresh(row.id,true);
      const now=new Date().toISOString(),job:AutomationJob={id,candidateId:row.id,state:'SALE_AUTO_ACTIVE',phase:'IDENTIFY',createdAt:now,updatedAt:now,receivedAt:row.receivedAt,attempts:0,version:randomUUID()};
      try{await db.send(new PutCommand({TableName:table(),Item:job,ConditionExpression:'attribute_not_exists(id)'}));jobs.set(job.id,job);}catch(e){if((e as Error).name!=='ConditionalCheckFailedException')throw e;}
   }

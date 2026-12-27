@@ -13,7 +13,7 @@ export function createSaleOfficeOutbox(db:DynamoDBDocumentClient,table:string,in
  async function refresh(candidateId:string,seed=false,reopen=false){
   if(!/^[a-f0-9]{64}$/.test(candidateId))return;
   const old=await get(candidateId);
-  if(!old&&!seed||old?.state==='OFFICE_SALE_COMPLETE'&&!reopen)return;
+  if(!old&&!seed||old&&old.state!==SALE_OFFICE_ACTIVE&&!reopen)return;
   const c=await read<SaleCandidate>(table,{id:candidateId});if(!c||c.id!==candidateId)return;
   const [job,source,sold,plan]=await Promise.all([
    read<AutomationJob>(table,{id:'AUTO:'+candidateId}),
