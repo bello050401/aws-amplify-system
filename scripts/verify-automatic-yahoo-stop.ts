@@ -20,7 +20,7 @@ function fixture(){
 }
 test('exact owned zero-fee cancellation reserves once, sends hasCancelFee:false and confirms readback',async()=>{const f=fixture();assert.equal((await runAutomaticYahooStop(binding,f.ports)).status,'DONE');assert.equal(f.puts,1);assert.equal(f.receipt?.state,'DONE');f.freshSession();assert.equal((await runAutomaticYahooStop(binding,f.ports)).status,'DONE');assert.equal(f.puts,1);});
 test('absent fee is accepted only with explicit non-fee category',async()=>{const f=fixture();f.set({fee:{}});assert.equal((await runAutomaticYahooStop(binding,f.ports)).status,'DONE');assert.equal(f.puts,1);});
-test('bids, public ownership, unknown fee/category or changed fee hold without reservation or write',async()=>{for(const change of [{bids:1},{owned:false},{title:'x'.repeat(82)},{fee:{fee:550}},{fee:{other:0}},{fee:null},{category:true},{category:undefined}]){const f=fixture();f.set(change);assert.equal((await runAutomaticYahooStop(binding,f.ports)).status,'REVIEW');assert.equal(f.puts,0);assert.equal(f.receipt,null);}});
+test('bids, public ownership, unknown fee/category or changed fee hold without reservation or write',async()=>{for(const change of [{bids:1},{owned:false},{title:'x'.repeat(257)},{fee:{fee:550}},{fee:{other:0}},{fee:null},{category:true},{category:undefined}]){const f=fixture();f.set(change);assert.equal((await runAutomaticYahooStop(binding,f.ports)).status,'REVIEW');assert.equal(f.puts,0);assert.equal(f.receipt,null);}});
 test('bid arriving after preview prevents durable reservation and PUT',async()=>{const f=fixture();f.set({lateBid:true});assert.equal((await runAutomaticYahooStop(binding,f.ports)).status,'REVIEW');assert.equal(f.puts,0);assert.equal(f.receipt,null);});
 test('late-fee server refusal remains uncertain and never resends',async()=>{const f=fixture();f.set({lateFee:true});assert.equal((await runAutomaticYahooStop(binding,f.ports)).status,'VERIFY_REQUIRED');assert.equal(f.puts,1);f.freshSession();assert.equal((await runAutomaticYahooStop(binding,f.ports)).status,'VERIFY_REQUIRED');assert.equal(f.puts,1);f.set({state:'cancelled',bids:0});assert.equal((await runAutomaticYahooStop(binding,f.ports)).status,'DONE');assert.equal(f.puts,1);});
 test('lost PUT acknowledgement reconciles exact stopped ID without another write',async()=>{const f=fixture();f.set({lostAck:true,unreadableAfter:true});assert.equal((await runAutomaticYahooStop(binding,f.ports)).status,'VERIFY_REQUIRED');f.set({unreadableAfter:false});f.freshSession();assert.equal((await runAutomaticYahooStop(binding,f.ports)).status,'DONE');assert.equal(f.puts,1);});
@@ -33,4 +33,21 @@ test('new receipt namespace cannot write a foreign inventory or unrelated existi
 
 test('known account interval is retryable without reserving or sending',async()=>{const f=fixture();f.ports.commit=async()=>{throw Object.assign(Error('interval'),{code:'WAIT_INTERVAL',readyAt:Date.now()+30000});};const result=await runAutomaticYahooStop(binding,f.ports);assert.equal(result.status,'WAIT');assert(result.nextAt!>Date.now());assert.equal(f.receipt,null);assert.equal(f.puts,0);});
 
-test('observed numeric IDs pass the same automatic-stop gate, invalid or mismatched IDs remain held',async()=>{for(const externalId of ['1253323112','1253422614']){let reads=0;const b={...binding,externalId},ports={read:async()=>null,check:async()=>{},observe:async()=>{reads++;return {ok:true as const,value:{auctionId:externalId,title,priceYen:1000,quantity:1,status:'cancelled' as const,bids:0,bidders:0,highestBidders:0,owned:true as const,checkedAt:new Date().toISOString()}}},cancel:async()=>{throw Error('No cancellation needed')},commit:async(_old:unknown,next:any)=>next};assert.equal((await runAutomaticYahooStop(b,ports)).status,'DONE');assert.equal(reads,1);for(const invalid of ['125332311','12533231122','1253323112/']){reads=0;assert.equal((await runAutomaticYahooStop({...b,externalId:invalid},ports)).status,'REVIEW');assert.equal(reads,0)}}});
+test('observed numeric IDs pass the same automatic-stop gate, invalid or mismatched IDs remain held',async()=>{for(const externalId of ['1253323112','1253422614']){let reads=0;const b={...binding,externalId},ports={read:async()=>null,check:async()=>{},observe:async()=>{reads++;return {ok:true as const,value:{auctionId:externalId,title,priceYen:1000,quantity:1,status:'cancelled' as const,bids:0,bidders:0,highestBidders:0,owned:true as const,checkedAt:new Date().toISOString()}}},cancel:async()=>{throw Error('No cancellation needed')},commit:async(_old:unknown,next:AutomaticYahooStopReceipt)=>next};assert.equal((await runAutomaticYahooStop(b,ports)).status,'DONE');assert.equal(reads,1);for(const invalid of ['125332311','12533231122','1253323112/']){reads=0;assert.equal((await runAutomaticYahooStop({...b,externalId:invalid},ports)).status,'REVIEW');assert.equal(reads,0)}}});
+
+test('existing long titles are verified in full and cancelled only once',async()=>{
+ for(const title of ['大塚家具 展示品 ジークレ― アート 60×48 壁掛け 抽象画 絵画 絵 モダン ミニマル ホテルライク 検:アクタス ボーコンセプト ザラホーム','あ'.repeat(256)]){
+  const f=fixture();f.set({title});
+  assert.equal((await runAutomaticYahooStop(binding,f.ports)).status,'DONE');
+  assert.equal(f.receipt?.expected.title,title);
+  await runAutomaticYahooStop(binding,f.ports);assert.equal(f.puts,1);
+ }
+});
+
+test('hold reports the failing stage without echoing unknown provider text',async()=>{
+ const f=fixture();f.set({fee:{fee:500}});
+ assert.match((await runAutomaticYahooStop(binding,f.ports)).message,/無料取消/);
+ f.ports.observe=async()=>({ok:false,code:'secret'});
+ assert.doesNotMatch((await runAutomaticYahooStop(binding,f.ports)).message,/secret/);
+ assert.equal(f.puts,0);
+});
