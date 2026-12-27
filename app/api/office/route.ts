@@ -72,7 +72,7 @@ export async function POST(req:Request){
    check(ids.includes(agent));const cfg=await config();check(!cfg.paused,'新規起動を停止中です。');
    check(cfg.agents.filter(a=>text.includes('@'+a.name)).length<=1,'主担当を1人選んでください。');
    const t=create(u,uid,agent,text,inventoryId||undefined);
-   if(enabled())await route(t,cfg,ops);else if(b.codex===true){
+   if(enabled()&&(agent!=='listing'||cfg.routes?.listing||b.codex))await route(t,cfg,ops);else if(b.codex===true){
     check(u.role==='ADMIN'&&(agent==='dev'||agent==='analysis'));
     t.codex=true;t.progress='ChatGPT 接続PCでの処理待ち';
    }
@@ -83,7 +83,7 @@ export async function POST(req:Request){
    if(action==='handoff'){
     check(t.status==='completed'&&!t.parentId&&t.actor===u.owner&&t.role===u.role&&(!t.approved||!!t.manualSnapshot)&&ids.includes(agent));
     const child=create(u,uid,agent as Agent,text||t.text,inventoryId||t.inventoryId,t);
-    if(enabled())await route(child,await config(),ops);ops.push(...changes(child),...changes(step(t,'waiting_dependency','子タスクの回答待ち',{due:0,approved:undefined}),t),put(t.id,uid,undefined,'child'));
+    if(enabled()){const cfg=await config();if(agent!=='listing'||cfg.routes?.listing)await route(child,cfg,ops);}ops.push(...changes(child),...changes(step(t,'waiting_dependency','子タスクの回答待ち',{due:0,approved:undefined}),t),put(t.id,uid,undefined,'child'));
     if(!child.delivery)wake=uid;
    }else if(enabled()&&action==='reroute'){
     check(u.role==='ADMIN'&&t.delivery&&t.status==='queued'&&b.confirm===true);

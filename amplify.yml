@@ -29,7 +29,7 @@ frontend:
           fi
         - |
           if [ "$OFFICE_DEVICES" = "1" ]; then
-            node -e 'const e=process.env,o=require("./amplify_outputs.json");const dir=JSON.parse(e.OFFICE_DIRECTORY);if(!dir[e.OFFICE_DEV_OWNER]||!e.INVENTORY_TABLE_NAME)throw Error("Missing device configuration");for(const [k,v] of Object.entries({OFFICE_DEVICES:"1",OFFICE_DIRECTORY:JSON.stringify(dir),OFFICE_DEV_OWNER:e.OFFICE_DEV_OWNER,USER_POOL_ID:o.auth.user_pool_id,INVENTORY_TABLE_NAME:e.INVENTORY_TABLE_NAME})){if(/[\r\n$#]/.test(v))throw Error(k);console.log(k+"="+v)}' >> .env.production
+            node -e 'const e=process.env,o=require("./amplify_outputs.json");const dir=JSON.parse(e.OFFICE_DIRECTORY);if(!dir[e.OFFICE_DEV_OWNER]||!o.custom.inventoryEdits.inventoryTable)throw Error("Missing device configuration");for(const [k,v] of Object.entries({OFFICE_DEVICES:"1",OFFICE_DIRECTORY:JSON.stringify(dir),OFFICE_DEV_OWNER:e.OFFICE_DEV_OWNER,USER_POOL_ID:o.auth.user_pool_id,INVENTORY_TABLE_NAME:o.custom.inventoryEdits.inventoryTable})){if(/[\r\n$#]/.test(v))throw Error(k);console.log(k+"="+v)}' >> .env.production
           fi
         # Amplify build variables are not exposed to Next.js SSR by default.
         # This non-secret switch is enabled only on the staging branch; other
