@@ -1,6 +1,6 @@
 import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
-export function develop({exe,env,cwd,signal,text,instructions,edit,onStart}){
+export function develop({exe,env,cwd,signal,text,instructions,onStart,resume}){
  return new Promise((ok,no)=>{
  const p=spawn(exe,['app-server','--forced-login-method','chatgpt'],{cwd,windowsHide:true,env,stdio:['pipe','pipe','ignore'],timeout:900000,signal})
  let threadId,answer='',name=('AIオフィス 開発担当 ｜ '+text.replace(/\s+/g,' ')).slice(0,80)
@@ -13,16 +13,16 @@ export function develop({exe,env,cwd,signal,text,instructions,edit,onStart}){
    if(m.error||m.method&&m.id!=null)throw Error('history '+m.id+' '+m.error?.code)
    if(m.id===1){
     send(undefined,'initialized')
-    send(2,'thread/start',{cwd,model:'gpt-6.1-sol',ephemeral:false,developerInstructions:instructions,
-     approvalPolicy:'never',sandbox:edit?'workspace-write':'read-only',
-     config:{'sandbox_workspace_write.network_access':false,'features.apps':false,'features.js_repl':false,'features.shell_tool':edit,'features.multi_agent':false,'web_search':'disabled','mcp_servers':{}}})
+    send(2,resume?'thread/resume':'thread/start',{...resume?{threadId:resume}:{ephemeral:false},cwd,model:'gpt-6.1-sol',developerInstructions:instructions,
+     approvalPolicy:'never',sandbox:'read-only',
+     config:{'sandbox_workspace_write.network_access':false,'features.apps':false,'features.js_repl':false,'features.shell_tool':false,'features.multi_agent':false,'web_search':'disabled','mcp_servers':{}}})
    }
    if(m.id===2){
     threadId=m.result.thread.id
     await onStart(threadId)
     send(3,'turn/start',{threadId,input:[{type:'text',text}],effort:'medium'})
    }
-   if(m.id===3)send(4,'thread/name/set',{threadId,name})
+   if(m.id===3&&!resume)send(4,'thread/name/set',{threadId,name})
    if(m.params?.threadId!==threadId||!threadId)return
    if(m.method==='item/completed'&&m.params.item.type==='agentMessage')answer=m.params.item.text
    if(m.method==='turn/completed'){
