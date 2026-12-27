@@ -44,7 +44,7 @@ export async function present(data:Awaited<ReturnType<typeof import('./store').s
   const d=devices.find(x=>x.id===data.routes?.[a.id]?.id);
   return {...a,connection:{count:queue.filter(t=>t.agent===a.id&&t.status==='queued').length,name:d?person(d.owner)?.name||'':'' ,state:badge(d,data.paused),device:d?.device,last:d?.last,auto:d&&automatic(d,{agent:a.id,actor:d.owner} as Task)}};
  });
- const choices=devices.filter(d=>!d.revoked&&(d.owner===u.owner||u.role==='ADMIN')).map(d=>({id:d.id,device:d.device,name:person(d.owner)?.name,agents:d.agents.filter(a=>a!==secretaryId||devOwner(u)),canRevoke:!d.agents.includes('dev')||devOwner(u)}));
+ const choices=devices.filter(d=>!d.revoked&&(d.owner===u.owner||u.role==='ADMIN')).map(d=>({id:d.id,device:d.device,name:person(d.owner)?.name,agents:d.agents,canRevoke:!d.agents.includes('dev')||devOwner(u)}));
  const inbox=[];
  for(const d of devices.filter(d=>d.owner===u.owner&&!d.revoked)){
   for(const e of await list<Task>('device#'+d.id,100)){
@@ -98,10 +98,10 @@ export async function manage(u:User,b:Record<string,string>,ops:Op[]){
 }
 function matches(c:Config,d:Device,t:Task){
  const r=c.routes?.[t.agent];
- return (t.agent!==secretaryId||devOwner(d)&&d.owner===t.actor)&&r?.id===d.id&&t.delivery?.id===d.id&&t.delivery.version===r.version&&consent(d,t.agent)&&(d.owner===t.actor||adminAccess(d,t)||d.shared);
+ return (t.agent!==secretaryId||devOwner(d)&&t.role==='ADMIN')&&r?.id===d.id&&t.delivery?.id===d.id&&t.delivery.version===r.version&&consent(d,t.agent)&&(d.owner===t.actor||adminAccess(d,t)||d.shared);
 }
 export async function route(t:Task,c:Config,ops:Op[]){
- if(t.agent===secretaryId)check(devOwner({owner:t.actor,role:t.role})&&!t.parentId,'大原さんご本人から直接依頼してください。');
+ if(t.agent===secretaryId)check(t.role==='ADMIN'&&!t.parentId,'管理者から直接依頼してください。');
  const r=c.routes?.[t.agent],d=r&&await device(r.id);
  check(!c.paused);
  // A private owner listing connection must not take over other employees' drafts.

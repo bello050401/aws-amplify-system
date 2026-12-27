@@ -12,10 +12,7 @@ const login=async()=>await inventoryVerifiedReadSession() as User|null;
 export async function GET(){
  const u=await login();if(!u)return reply({error:'再ログインしてください。'},401);if(u.role!=='ADMIN')return reply({error:'管理者専用です。'},403);
  try{const data=await snapshot(u);
- if(u.owner!==process.env.OFFICE_DEV_OWNER){
-  data.agents=data.agents.filter(a=>a.id!==secretaryId);
-  if(data.routes)delete data.routes[secretaryId];
- }
+
  return reply({...enabled()?await present(data,u):data,...await manualInfo(data,u.role==='ADMIN'),modelEnabled:process.env.OFFICE_AI_ENABLED==='true'})}
  catch{return reply({error:'オフィスに接続できません。'},503)}
 }
@@ -27,7 +24,7 @@ export async function POST(req:Request){
   check(origin.host===req.headers.get('host')&&req.headers.get('content-type')?.startsWith('application/json'));
   const raw=await req.text();check(raw.length<=190000,'送信に失敗しました。最新版の画面で再送してください。');const b=JSON.parse(raw);
   const {action,agent,id,inventoryId,requestId}=b;
-  if(agent===secretaryId)check(u.owner===process.env.OFFICE_DEV_OWNER&&action!=='assign','大原直属の秘書です。');
+  if(agent===secretaryId)check(u.role==='ADMIN'&&action!=='assign','大原直属の秘書です。');
   check(typeof requestId==='string'&&/^[a-z0-9-]{12,80}$/i.test(requestId));
   check(!inventoryId||typeof inventoryId==='string');
   const text=typeof b.text==='string'?b.text.trim():'';
