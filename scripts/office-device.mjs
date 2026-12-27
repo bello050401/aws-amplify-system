@@ -224,10 +224,19 @@ async function loop(){
  const d=JSON.parse(protect(readFileSync(keyFile,'utf8'),false))
  const binding=JSON.parse(readFileSync(keyFile+'.paired','utf8'))
  if(binding.id!==d.id)throw Error('binding')
- let active,health
+ const running=new Map()
+ let health,tail=Promise.resolve()
+ // Serialize signed device updates only. Codex processes run independently.
+ const send=body=>{
+  const next=tail.then(()=>request(d,{...body,parallel:true}))
+  tail=next.catch(()=>{})
+  return next
+ }
  for(;;){
   const start=Date.now()
   let ready=false
+  const live=[...running.values()]
+  const active=live.find(x=>x.answer||x.ready||x.controller.signal.aborted||start-x.last>=15000)
   try{
    const reuse=!active&&cached(health,start)
    const info=reuse||await account(true).catch(()=>null),a=info?.digest
@@ -240,14 +249,17 @@ async function loop(){
      execFileSync('git',['-C',repo,'rev-parse','--verify','HEAD'],{windowsHide:true,timeout:5000,env:safe()})
     }catch{state='env';health=null}
    }
-   if(state!=='ready'&&active)active.controller.abort()
-   const r=await request(d,{state,documents:true,account:a,attempt:active?.attempt,...active?.answer})
+   if(state!=='ready')for(const x of live)x.controller.abort()
+   const r=await send({state,documents:true,account:a,attempt:active?.attempt,...active?.answer})
    ready=state==='ready'&&!r.stop
    if(active&&r.continue&&!active.controller.signal.aborted&&state==='ready')renewWatch(active,start)
    if(active?.ready&&r.continue&&state==='ready'&&!active.controller.signal.aborted){active.ready();delete active.ready}
-   if(r.stop||r.accepted){clearTimeout(active?.timer);active?.controller.abort();active=null}
+   if(active&&(r.stop||r.accepted||active.controller.signal.aborted)){
+    clearTimeout(active.timer);active.controller.abort();running.delete(active.attempt)
+   }
    if(r.job&&!active&&state==='ready'&&(binding.dev||r.job.agent!=='dev')){
-    const current=active={last:start,controller:new AbortController(),attempt:r.job.attempt}
+    const current={last:start,controller:new AbortController(),attempt:r.job.attempt}
+    running.set(current.attempt,current)
     renewWatch(current,start)
     current.finished=(async()=>{
      if(reuse){
@@ -255,16 +267,18 @@ async function loop(){
       if(check.digest!==d.account||check.state!=='ready')throw Error('account')
      }
      current.controller.signal.throwIfAborted()
-     return hydrate(r.job,readPart=>request(d,{state,account:a,attempt:r.job.attempt,readPart}))})().then(job=>execute(job,current.controller.signal,repo,()=>new Promise((ok,no)=>{current.ready=ok;current.controller.signal.addEventListener('abort',()=>no(Error('lease')),{once:true})}))).then(result=>current.answer=typeof result==='string'?{result}:result,e=>current.answer={failed:true,result:/^release [a-f0-9-]{36}$/.test(e.message)?'本番反映未確認。指定PCのCodex履歴 '+e.message.slice(8):'実行を停止しました。端末と作業差分を確認してください。'})
+     return hydrate(r.job,readPart=>send({state,account:a,attempt:r.job.attempt,readPart}))})().then(job=>execute(job,current.controller.signal,repo,()=>new Promise((ok,no)=>{current.ready=ok;current.controller.signal.addEventListener('abort',()=>no(Error('lease')),{once:true})}))).then(result=>current.answer=typeof result==='string'?{result}:result,e=>current.answer={failed:true,result:/^release [a-f0-9-]{36}$/.test(e.message)?'本番反映未確認。指定PCのCodex履歴 '+e.message.slice(8):'実行を停止しました。端末と作業差分を確認してください。'})
    }
   }catch{
-   if(retryPoll(active,active?.last)){await new Promise(ok=>setTimeout(ok,3000));continue}
-   active?.controller.abort();active=null
+   if(active&&!retryPoll(active,active.last)){
+    active.controller.abort();running.delete(active.attempt)
+   }
+   await new Promise(ok=>setTimeout(ok,1000))
+   continue
   }
-  const ms=Math.max(250,start+interval(!!active,ready)-Date.now())
-  const pause=new Promise(ok=>setTimeout(ok,ms))
-  if(active&&!active.answer)await Promise.race([active.finished,pause])
-  else await pause
+  if(active&&ready)continue
+  const ms=Math.max(100,start+interval(false,ready)-Date.now())
+  await new Promise(ok=>setTimeout(ok,ms))
  }
 }
 if(resolve(process.argv[1]||'.')===resolve(fileURLToPath(import.meta.url))){

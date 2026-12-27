@@ -15,7 +15,7 @@ export function person(owner:string):Person|undefined{
  if(p&&/^[^@\s【】]{1,12}$/u.test(p.name)&&/^[a-f0-9]{64}$/.test(p.account)&&Object.values(dir).filter(x=>x.name===p.name).length===1)return p;
 }
 type Pair={owner:string;role:User['role'];agents:Agent[];shared:boolean;until:number;version:number};
-type Device=Pair&{id:string;device:string;pub:string;account:string;last:number;seq:number;state:string;revoked?:number;active?:string};
+type Device=Pair&{id:string;device:string;pub:string;account:string;last:number;seq:number;state:string;revoked?:number;active?:string;runs?:Record<string,{id:string;agent:Agent;expires:number}>};
 const device=(id:string)=>get<Device>(id,'devices');
 const devOwner=(u:User)=>u.role==='ADMIN'&&u.owner===process.env.OFFICE_DEV_OWNER;
 function consent(d:Device,a:Agent){
@@ -66,7 +66,7 @@ export async function manage(u:User,b:Record<string,string>,ops:Op[]){
  const id=b.connection;
  if(b.action==='addSpecialist'){
   const ref=c.routes?.analysis,d=ref&&await device(ref.id)
-  check(u.role==='ADMIN'&&d&&d.owner===u.owner&&consent(d,'analysis')&&person(u.owner)?.automatic?.includes('analysis')&&!d.active&&badge(d,c.paused)==='接続中','本人の経営分析用接続が空いている時に登録してください。')
+  check(u.role==='ADMIN'&&d&&d.owner===u.owner&&consent(d,'analysis')&&person(u.owner)?.automatic?.includes('analysis')&&!d.active&&!Object.keys(d.runs??{}).length&&badge(d,c.paused)==='接続中','本人の経営分析用接続が空いている時に登録してください。')
   check(c.version===Number(b.version)&&typeof b.name==='string'&&typeof b.skills==='string')
   const name=b.name.trim(),skills=b.skills.trim()
   check(name&&name.length<=24&&skills&&skills.length<=300&&!c.agents.some(a=>a.name===name)&&c.agents.length<15,'名前の重複・専門分野・担当数を確認してください。')
@@ -159,12 +159,22 @@ export async function poll(raw:string,sig:string){
  const n={...d,version:d.version+1,last:now,seq:b.seq,state:b.account===d.account?String(b.state).slice(0,16):'auth'};
  const save=async(ops:Op[]=[])=>tx([guardConfig(c),put(n.id,n,d.version,'devices'),...ops]);
  if(c.paused||badge(n,false)!=='接続中'){await save();return {stop:true}}
- if(d.active){
-  const t=await task(d.active);
-  if(!t||t.status!=='running'||t.delivery?.id!==d.id){delete n.active;await save();return {stop:true}}
-  const valid=automatic(d,t)&&matches(c,d,t)&&t.delivery.config===c.version&&(t.expires??0)>now;
+ const parallel=b.parallel===true
+ const runs=n.runs={...d.runs}
+ const busy=Object.values(runs)
+ if(!parallel&&busy.length)return {stop:true}
+ const token=typeof b.attempt==='string'&&Object.hasOwn(runs,b.attempt)?b.attempt:undefined
+ const expired=!b.attempt&&parallel?Object.keys(runs).find(k=>runs[k].expires<=now):undefined
+ const slot=token??expired
+ const current=slot?runs[slot].id:d.active
+ const clear=()=>{if(slot)delete runs[slot];else delete n.active}
+ if(current){
+  const t=await task(current);
+  if(slot&&t?.status==='running'&&t.lease!==slot){clear();await save();return {stop:true}}
+  if(!t||t.status!=='running'||t.delivery?.id!==d.id){clear();await save();return {stop:true}}
+  const valid=!expired&&automatic(d,t)&&matches(c,d,t)&&t.delivery.config===c.version&&(t.expires??0)>now;
   if(!valid){
-   delete n.active;
+   clear();
    await save(changes(step(t,'failed','実行履歴と差分の確認が必要です。自動再送停止'),t));return {stop:true};
   }
   if(t.lease!==b.attempt)return {stop:true};
@@ -173,7 +183,7 @@ export async function poll(raw:string,sig:string){
   if(b.readPart!==undefined){check(t.agent==='dev'&&t.document&&t.document.id===t.id&&Number.isInteger(b.readPart)&&b.readPart>=0&&b.readPart<t.document.count);const piece=await readPiece(t.id,b.readPart);check(piece&&piece.digest===t.document.hash);return {part:piece.part}}
   if(b.result!==undefined){
    check(typeof b.result==='string'&&b.result.trim()&&b.result.length<=32000);
-   delete n.active;
+   clear();
    if(!b.failed&&b.decision&&c.cooperation&&c.cooperation!=='off'){
     const ops=await parentGuard(t)
     const plan=decision(b.decision,(await candidates(c,t)).map(a=>a.id))
@@ -190,13 +200,14 @@ export async function poll(raw:string,sig:string){
    }
    await save([...await parentGuard(t),...changes(step(t,b.failed?'failed':'completed',b.failed?'実行停止・差分要確認':'処理結果を保存',{result:b.result}),t)]);return {accepted:true};
   }
+  if(slot)runs[slot]={...runs[slot],expires:now+90000}
   await save([...await parentGuard(t),...changes({...t,expires:now+90000,updatedAt:new Date(Math.max(now,Date.parse(t.updatedAt)+1)).toISOString()},t)]);return {continue:true};
  }
- if(b.attempt||b.result!==undefined){await save();return {stop:true}}
+ if(b.attempt!==undefined||b.result!==undefined||b.readPart!==undefined){await save();return {stop:true}}
  for(const a of n.agents)await authorize({agent:a,actor:n.owner,role:n.role} as Task);
  for(const row of await list<Task>('device#'+d.id,100)){
   const t=await task(row.id);
-  if(!t||!matches(c,d,t)||!automatic(d,t)||t.status!=='queued'||t.tries>=4)continue;
+  if(!t||busy.some(run=>run.agent===t.agent)||!matches(c,d,t)||!automatic(d,t)||t.status!=='queued'||t.tries>=4)continue;
   if(t.deadline&&t.deadline<=now){
    await save(changes(step(t,'cancelled','回答期限を超過しました'),t));return {wait:true}
   }
@@ -210,7 +221,8 @@ export async function poll(raw:string,sig:string){
    catch{await save(changes(step(t,'waiting_input','対象の在庫番号や参照条件を確認してください。'),t));return {wait:true}}
   }
   const attempt=randomUUID();
-  n.active=t.id;
+  if(parallel)runs[attempt]={id:t.id,agent:t.agent,expires:now+90000}
+  else n.active=t.id;
   const next=step(t,'running',d.device+' で実行中',{...rules(c,t.agent),delivery:{...t.delivery!,attempt,config:c.version},tries:t.tries+1,lease:attempt,expires:Date.now()+90000});
   let guards:Op[]
   if(t.kind==='transfer'&&t.parentId&&!t.acceptedAt){
