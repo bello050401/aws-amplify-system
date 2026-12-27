@@ -7,7 +7,7 @@ import {development} from './development';
 import {NovaGatewayProvider,novaModelForTier} from '../ai/gateway/novaProvider';
 import {reservePaidAttempt,settlePaidAttempt} from '../ai/gateway/commonBudget';
 const users=new CognitoIdentityProviderClient({});
-async function authorize(t:Task){
+export async function authorize(t:Task){
  const args={UserPoolId:process.env.USER_POOL_ID!,Username:t.actor};
  const [user,groups]=await Promise.all([users.send(new AdminGetUserCommand(args)),users.send(new AdminListGroupsForUserCommand(args))]);
  const names=groups.Groups?.map(x=>x.GroupName)??[];
@@ -25,9 +25,9 @@ function describe(agent:string,facts:string){
  ...d.stagnant.shown.map((r:{name:string;days:number;inventoryId:string})=>r.days+'日 '+r.name+' '+r.inventoryId),
  ...d.limitations,d.source+' 取得 '+d.retrievedAt].join('\n');
 }
-async function run(id:string){
+export async function run(id:string,infer?:(prompt:string)=>Promise<string>){
  const old=await task(id),cfg=await config(),now=Date.now();
- if(!old||cfg.paused||old.due>now)return;
+ if(!old||(old.status!=='waiting_dependency'&&!!old.codex!==!!infer)||cfg.paused||old.due>now)return;
  if(old.status==='waiting_dependency'){
   const child=await task(await get<string>(id,'child')??'');
   if(!child||child.parentId!==id||child.actor!==old.actor)return;
@@ -62,12 +62,24 @@ async function run(id:string){
  try{
   await authorize(t);await validate();
   if(t.agent==='listing'&&!t.inventoryId)return await finish(step(t,'waiting_input','対象商品の在庫詳細URLを回答してください。'));
-  if(/公開して|送信して|削除して|本番反映して|価格を変更して/.test(t.text))throw new OfficeError('外部操作は未接続です。下書き作成として依頼してください。');
+  if(!infer&&/公開して|送信して|削除して|本番反映して|価格を変更して/.test(t.text))throw new OfficeError('外部操作は未接続です。下書き作成として依頼してください。');
   const manual=cfg.agents.find(a=>a.id===t.agent)?.manual?.trim();
+  if(infer){
+   check(t.codex&&t.role==='ADMIN'&&(t.agent==='dev'||t.agent==='analysis'));
+   const facts=t.agent==='analysis'?(await business({agent:'analysis',role:t.role,text:t.text,inventoryId:t.inventoryId})).facts:'';
+   await validate();
+   const pending=step(t,'running','ChatGPT で回答作成中',{lease,expires,modelPending:true});
+   await tx([...changes(pending,t),guardConfig(cfg)]);t=pending;
+   const output=await infer(JSON.stringify({担当:cfg.agents.find(a=>a.id===t.agent)?.name,マニュアル:manual,依頼:t.text,参考資料:facts.slice(0,14000)}));
+   await authorize(t);await validate();
+   check(output.trim()&&output.length<=30000,'回答を確認できませんでした。');
+   const next=step(t,manual?'waiting_approval':'completed',manual?'マニュアルに沿って承認してください':'ChatGPT 回答を保存',{result:output,manualSnapshot:manual,modelPending:false});
+   await tx([...changes(next,t),guardConfig(cfg),unlock(t)]);return;
+  }
   const data=t.agent==='dev'?await development(t.text.split('\n追加回答：').at(-1)!):await business({agent:t.agent,role:t.role,text:t.text,inventoryId:t.inventoryId});
   await validate();
   let result=t.agent==='dev'?data.artifact:describe(t.agent,data.facts);
-  if(cfg.dailyCalls>0&&process.env.OFFICE_AI_ENABLED==='true'&&t.agent!=='dev'){
+  if(cfg.dailyCalls>0&&process.env.OFFICE_AI_ENABLED==='true'&&t.agent!=='dev'&&!t.codex){
    const pending=step(t,'running','分析コメントを作成中',{lease,expires,modelPending:true,result});
    await tx([...changes(pending,t),guardConfig(cfg),limit(day(),cfg.dailyCalls,'usage'),limit(t.root,5,'calls')]);t=pending;
    const reserved=await reservePaidAttempt({providerId:'nova',modelId:novaModelForTier('STANDARD'),inputTokens:300000,maxOutputTokens:1000});

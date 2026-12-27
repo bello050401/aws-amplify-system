@@ -65,3 +65,15 @@
 .manual-dialog footer{display:flex;justify-content:flex-end;gap:10px}
 .manual-dialog [role=alert]{color:#ae302b}
 @media(max-width:600px){.office-to{flex-wrap:wrap}}
+
+.agent-card{border-radius:14px;margin-bottom:6px;min-width:0}
+.agent-card.chosen{background:#e4ebdf;padding-bottom:8px}
+.office-app .agent-card .manual-link{display:block;width:calc(100% - 16px);margin:0 8px;padding:7px 10px;background:#fffef8;color:#205a46;font-size:12px;border:1px solid #c8d7c8}
+.office-app .office-route{display:block;font-size:14px;padding:12px;background:#f1f5ee;border-radius:12px;margin:8px 0}
+.office-route small{display:block;margin-left:20px}
+.office-app .office-route input{width:auto;vertical-align:middle;accent-color:#215a49}
+.office-mail label{display:block;margin:10px 0}
+.office-mail input{display:block;width:100%;border:1px solid #afc4b9;border-radius:10px;padding:10px}
+.office-mail pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;border:1px solid #ddd;padding:12px;margin:14px 0;font:inherit}
+.office-mail footer{flex-wrap:wrap}
+@media(max-width:760px){.agent-card{flex:1}.agent-card .office-agent-link{width:100%!important}.agent-card strong{overflow-wrap:anywhere}}

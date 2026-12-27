@@ -1,0 +1,53 @@
+import {createServer} from 'node:http';
+import {createHash,randomBytes} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {join} from 'node:path';
+import {readFileSync,writeFileSync,existsSync,mkdirSync} from 'node:fs';
+import {getGmailCredentials} from '../lib/messaging/email/gmailSecretStore';
+import {sender,rawMail,type Letter} from '../lib/office/mail';
+const folder=join(process.env.LOCALAPPDATA!,'BELLO','office-mail');
+const file=join(folder,'sender.dpapi');
+const scope='https://www.googleapis.com/auth/gmail.send';
+export const configured=()=>existsSync(file);
+function protect(value:string,encrypt:boolean){
+ const ps=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',encrypt?
+ '[Console]::In.ReadToEnd() | ConvertTo-SecureString -AsPlainText -Force | ConvertFrom-SecureString':
+ '[System.Net.NetworkCredential]::new("",(ConvertTo-SecureString ([Console]::In.ReadToEnd()))).Password'],{input:value,encoding:'utf8',windowsHide:true});
+ if(ps.status||!ps.stdout.trim())throw Error('DPAPI');return ps.stdout.trim();
+}
+async function exchange(fields:Record<string,string>){
+ const c=await getGmailCredentials();if(!c)throw Error('client');
+ const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id:c.clientId,client_secret:c.clientSecret,...fields}),signal:AbortSignal.timeout(12000)});
+ if(!r.ok)throw Error('oauth');
+ const a=await r.json();if(!a.scope?.split(' ').includes(scope))throw Error('scope');
+ const headers={Authorization:'Bearer '+a.access_token};
+ const profile=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers,signal:AbortSignal.timeout(12000)});
+ const u=await profile.json();if(!profile.ok||!u.email_verified||u.email!==sender)throw Error('sender');
+ return {headers,refresh:a.refresh_token};
+}
+export async function access(){return (await exchange({refresh_token:protect(readFileSync(file,'utf8'),false),grant_type:'refresh_token'})).headers}
+export async function sendLetter(headers:{Authorization:string},m:Letter){
+ const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{headers:{...headers,'Content-Type':'application/json'},method:'POST',body:JSON.stringify({raw:rawMail(m)}),redirect:'error',signal:AbortSignal.timeout(20000)});
+ return r.ok&&!!(await r.json()).id;
+}
+export async function connect(){
+ const c=await getGmailCredentials();if(!c)throw Error('client');
+ const state=randomBytes(32).toString('hex'),verifier=randomBytes(48).toString('base64url');
+ const redirect='http://127.0.0.1:48173/';
+ const server=createServer(async(req,res)=>{
+  res.setHeader('Content-Type','text/plain; charset=utf-8');res.setHeader('Cache-Control','no-store');
+  const url=new URL(req.url!,redirect);
+  if(url.pathname==='/connect'){
+   res.writeHead(302,{Location:'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:c.clientId,redirect_uri:redirect,response_type:'code',access_type:'offline',prompt:'consent',scope:'openid email '+scope,login_hint:sender,state,code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')})});res.end();return;
+  }
+  if(url.searchParams.get('state')!==state||!url.searchParams.get('code')){res.writeHead(400);res.end('未接続');return}
+  try{
+   const a=await exchange({grant_type:'authorization_code',code_verifier:verifier,redirect_uri:redirect,code:url.searchParams.get('code')!});
+   if(!a.refresh)throw Error('refresh');
+   mkdirSync(folder,{recursive:true});writeFileSync(file,protect(a.refresh,true));res.end('BELLO 送信元を確認しました。送信は個別承認後のみです。');
+   server.close();
+  }catch{res.end('認証未完了。送信元と権限を確認してください。')}
+ });
+ server.listen(48173,'127.0.0.1',()=>console.log('http://127.0.0.1:48173/connect'));
+ const timer=setTimeout(()=>server.close(),1200000);server.on('close',()=>clearTimeout(timer));
+}

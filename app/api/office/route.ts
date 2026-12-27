@@ -1,6 +1,7 @@
 import {inventoryVerifiedReadSession} from '@/lib/inventory/mutationSession';
 import {check,create,hash,ids,step,transition,OfficeError,visible,type Agent,type User} from '@/lib/office/model';
-import {changes,config,get,limit,notify,put,snapshot,task,tx,type Op} from '@/lib/office/store';
+import {letter,signature} from '@/lib/office/mail';
+import {guardConfig,changes,config,get,limit,notify,put,snapshot,task,tx,type Op} from '@/lib/office/store';
 export const dynamic='force-dynamic';
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 const login=async()=>await inventoryVerifiedReadSession() as User|null;
@@ -25,7 +26,23 @@ export async function POST(req:Request){
   if(prior){check(prior===fingerprint);return reply({ok:true,id:uid})}
   const ops:Op[]=[put(uid,fingerprint,undefined,'requests'),limit(u.owner+at.slice(0,16),25)];
   let wake='';
-  if(action==='message'){
+  if(action==='mailPreview'||action==='mailSend'){
+   check(u.role==='ADMIN'&&typeof id==='string'&&/^[a-f0-9]{64}$/.test(id));
+   const t=await task(id),cfg=await config(),health=await get<{at:number;mail:boolean}>('localHealth');
+   check(t&&t.status==='completed'&&t.result&&!t.mailState&&t.updatedAt===b.updatedAt&&!cfg.paused);
+   const manual=cfg.agents.find(a=>a.id===t.agent)?.manual?.trim()||'';
+   check(!manual||t.manualSnapshot===manual&&t.approved,'最新マニュアルで承認された成果が必要です。');
+   const m=letter(b),digest=signature(t.id,t.updatedAt,u.owner,manual,m);
+   if(action==='mailPreview'){
+    await tx([put(uid,{digest,expires:Date.now()+600000},undefined,'previews')]);
+    return reply({ok:true,preview:uid});
+   }
+   const priorPreview=typeof b.preview==='string'&&/^[a-f0-9]{64}$/.test(b.preview)?await get<{digest:string;expires:number}>(b.preview,'previews'):null;
+   check(priorPreview?.digest===digest&&priorPreview.expires>Date.now()&&b.confirm===true,'送信内容を再確認してください。');
+   check(health?.mail&&Date.now()-health.at<180000,'送信接続を確認してください。');
+   const next=step(t,'completed','メール送信を個別承認',{mailState:'承認済み・送信待ち'});
+   ops.push(...changes(next,t),guardConfig(cfg),put(id,{id,actor:u.owner,version:t.updatedAt,digest,letter:m,expires:Date.now()+300000},undefined,'outbox'),put(at+uid,{actor:u.owner,id,digest,action},undefined,'audit'));
+  }else if(action==='message'){
    check(text&&text.length<=2500,'1〜2500文字で入力してください。');
    ops.push(put(at+'#'+uid,{id:uid,at,text,actor:u.owner},undefined,'chat'));
   }else if(action==='pause'||action==='settings'||action==='manual'){
@@ -51,10 +68,14 @@ export async function POST(req:Request){
    check(ids.includes(agent));const cfg=await config();check(!cfg.paused,'新規起動を停止中です。');
    check(cfg.agents.filter(a=>text.includes('@'+a.name)).length<=1,'主担当を1人選んでください。');
    const t=create(u,uid,agent,text,inventoryId||undefined);
-   ops.push(...changes(t));wake=uid;
+   if(b.codex===true){
+    check(u.role==='ADMIN'&&(agent==='dev'||agent==='analysis'));
+    t.codex=true;t.progress='ChatGPT 接続PCでの処理待ち';
+   }
+   ops.push(...changes(t));if(!t.codex)wake=uid;
   }else{
    check(typeof id==='string'&&/^[a-f0-9]{64}$/.test(id));
-   const t=await task(id);check(t&&visible(u,t)&&b.updatedAt===t.updatedAt,'権限または最新状態を確認してください。');
+   const t=await task(id);check(t&&!t.mailState&&visible(u,t)&&b.updatedAt===t.updatedAt,'権限または最新状態を確認してください。');
    if(action==='handoff'){
     check(t.status==='completed'&&!t.parentId&&t.actor===u.owner&&t.role===u.role&&(!t.approved||!!t.manualSnapshot)&&ids.includes(agent));
     const child=create(u,uid,agent as Agent,text||t.text,inventoryId||t.inventoryId,t);

@@ -20,7 +20,7 @@ export function put(sk:string,data:unknown,prev?:string|number,p='room'):Op{
 export const tx=(ops:Op[])=>db.send(new TransactWriteCommand({TransactItems:ops}));
 export function changes(t:Task,prev?:Task):Op[]{
  const ops=[put('task#'+t.id,t,prev?.updatedAt)];
- const index={id:t.id,agent:t.agent,role:t.role,parentId:t.parentId,actor:t.actor,status:t.status,at:t.at,due:t.status==='running'?t.expires:t.due};
+ const index={codex:t.codex,id:t.id,agent:t.agent,role:t.role,parentId:t.parentId,actor:t.actor,status:t.status,at:t.at,due:t.status==='running'?t.expires:t.due};
  const entry=(p:string,sk:string):Op=>({Put:{TableName:table(),Item:{...key(sk,p),data:index}}});
  ops.push(entry('recent',t.at+'#'+t.id));
  if(['queued','running','waiting_dependency'].includes(t.status))ops.push(entry('pending',t.id));
@@ -39,10 +39,11 @@ export async function recoveryPage(){
  return (page.Items??[]).map(row=>row.data as Pick<Task,'id'|'due'>);
 }
 export async function snapshot(u:User){
- const [cfg,messages,entries,active,usage]=await Promise.all([config(),list('chat',60),list<Task>('recent',40),list<Task>('pending',100),get<number>(day(),'usage')]);
+ const [cfg,messages,entries,active,usage,health]=await Promise.all([config(),list('chat',60),list<Task>('recent',40),list<Task>('pending',100),get<number>(day(),'usage'),get<{at:number;mail:boolean}>('localHealth')]);
  const filtered=[...new Map([...entries,...active].filter(t=>visible(u,t)).map(x=>[x.id,x])).values()];
  const tasks=(await Promise.all(filtered.map(t=>task(t.id)))).filter((t):t is Task=>!!t&&visible(u,t)).map(t=>{const rest={...t};delete rest.lease;delete rest.expires;delete rest.modelPending;return rest});
- return {...cfg,...u,messages:messages.reverse(),tasks,usedToday:u.role==='ADMIN'?usage??0:undefined,agents:cfg.agents.map(a=>u.role==='ADMIN'?a:{...a,knowledge:'',manager:''})};
+ const localOnline=!!health&&Date.now()-health.at<180000;
+ return {...cfg,...u,localOnline,mailReady:localOnline&&!!health?.mail,messages:messages.reverse(),tasks,usedToday:u.role==='ADMIN'?usage??0:undefined,agents:cfg.agents.map(a=>u.role==='ADMIN'?a:{...a,knowledge:'',manager:''})};
 }
 export async function notify(id:string){
  try{await queue.send(new SendMessageCommand({QueueUrl:runtimeConfig().queueUrl,MessageBody:JSON.stringify({action:'OFFICE',id})}))}catch{console.warn('OFFICE_OUTBOX_PENDING')}
