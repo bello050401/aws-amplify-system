@@ -1,9 +1,11 @@
+import {secretaryId} from '../../lib/office/secretary';
 import {Name} from './Connections';
 import {useEffect,useRef,useState} from 'react';
 import {Studio,Friend} from './Studio';
 import type {OfficeAgent,OfficeTask} from './model';
 import {representativeTask,statusLabel} from './model';
 export function brief(a:OfficeAgent){
+ if(a.id===secretaryId)return '予定・依頼の整理と文案作成';
  if(a.id==='dev')return '機能追加・不具合修正';
  if(a.id==='analysis')return '売上・利益・資金の分析';
  if(a.id==='listing')return '出品原稿・価格の提案';
@@ -14,7 +16,8 @@ export function brief(a:OfficeAgent){
  return skills.slice(0,28)||'個別の相談・下書き';
 }
 export function departments(agents:OfficeAgent[]){
- return ['開発部門','経営部門','販売管理部門','その他'].map((name,i)=>({name,members:agents.filter(a=>{
+ return ['開発部門','経営部門','販売管理部門','その他','大原直属'].map((name,i)=>({name,members:agents.filter(a=>{
+  if(a.id===secretaryId)return i===4;
   if(a.id==='dev')return i===0;
   if(a.id==='analysis')return i===1;
   const sales=a.id==='listing'||/^(売却処理|仕入れ|在庫管理)担当$/.test(a.name)||/^(受注・入金・売却登録|仕入れ候補の比較|ZAICOと自社在庫)/.test(a.profile?.skills??'');
@@ -33,7 +36,7 @@ export function OfficeRoom({agents,tasks,paused,select,selected}:{selected?:Offi
  useEffect(()=>{if(done.length){const timer=setTimeout(()=>setDone([]),1700);return ()=>clearTimeout(timer)}},[done]);
  return <div className="office-room floor" aria-label="BELLOのオフィス。担当を選んで相談できます">
   <Studio/>
-  <div className="office-desks">{departments(agents).map(({name,members})=><section className={'desk-zone'+(members.length>1?' wide':'')} key={name}><h3>{name}</h3><div>{members.map(agent=>{const index=agents.indexOf(agent)%3;const running=tasks.find(t=>t.agent===agent.id&&t.status==='running');
+  <div className="office-desks">{departments(agents).map(({name,members})=><section className={'desk-zone'+(members.length>1||name==='大原直属'?' wide':'')} key={name}><h3>{name}</h3><div>{members.map(agent=>{const index=agents.indexOf(agent)%3;const running=tasks.find(t=>t.agent===agent.id&&t.status==='running');
   const task=running??representativeTask(tasks,agent.id);
   const finished=!paused&&!running&&done.includes(agent.id);
   return <button aria-pressed={selected===agent.id} data-motion={paused?'paused':running?'working':finished?'done':task?.status==='queued'?'ready':task&&['waiting_input','waiting_approval','waiting_dependency','failed'].includes(task.status)?'waiting':'idle'} key={agent.id} className={'office-seat office-seat-'+index} onClick={()=>select(agent.id)} aria-label={agent.name+'に依頼する'}>
