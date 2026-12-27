@@ -1,3 +1,5 @@
+import {develop} from './office-history.mjs'
+import {branch as production,release,requested} from './office-release.mjs'
 import {execFileSync,spawn} from 'node:child_process'
 import {createHash,generateKeyPairSync,randomUUID,sign} from 'node:crypto'
 import {readFileSync,writeFileSync,mkdirSync,existsSync,mkdtempSync} from 'node:fs'
@@ -89,20 +91,22 @@ export function responseOnly(text,out){
  if(/(?:修正|変更|追加|作成|実装|削除|直して|直せ|改修|作って|導入|反映|\b(?:fix|implement|create|update|add|delete)\b)/iu.test(text))throw Error('no changes')
  return out+'\n\nファイル変更なし（回答のみ）'
 }
-export async function execute(job,signal,root=repo){
+export async function execute(job,signal,root=repo,renew){
  const greeting=job.agent==='dev'&&greetingOnly(job.text)
  const dev=job.agent==='dev'&&!greeting
  if(!/^[a-f0-9]{64}$/.test(job.id)||!['analysis','dev','listing'].includes(job.agent))throw Error('invalid')
  mkdirSync(home,{recursive:true})
  const work=dev?join(home,job.id):mkdtempSync(join(home,'readonly-'))
  const git=(...args)=>execFileSync('git',['-C',root,...args],{env:safe(),windowsHide:true,encoding:'utf8',timeout:60000})
- let record=()=>{}
+ let base,record=()=>{}
  if(dev){
   const {Store}=await import('../tools/bello-dev-orchestrator/src/store/db.mjs')
   const {Repo}=await import('../tools/bello-dev-orchestrator/src/store/repo.mjs')
   const db=join(home,'development.db')
   const log=async fn=>{const s=await Store.open(db);try{return fn(new Repo(s))}finally{s.close()}}
-  const base=git('rev-parse','HEAD').trim(),branch='office/'+job.id
+  git('fetch','-q','origin','refs/heads/'+production)
+  base=git('rev-parse','FETCH_HEAD').trim()
+  const branch='office/'+job.id
   const id=await log(r=>{
    const {task}=r.createTask({title:'AIオフィス '+job.id,instruction:job.text,source:'user_ui',explicitKey:job.id,repoPath:root,maxAttempts:1,maxRevisions:1})
    if(task.state!=='queued'||existsSync(work))throw Error('inspect')
@@ -116,15 +120,24 @@ export async function execute(job,signal,root=repo){
   git('worktree','add','-q','-b',branch,work,base)
  }
  signal.throwIfAborted()
+ let out,thread
+ if(job.agent==='dev'){
+  const instructions=(greeting?'挨拶には短い日本語で返答。':'分離した作業ツリー内だけで実装とテストを実行。コミット、外部操作、認証情報の参照、メール送信は禁止。本番反映は指定PC側が別途検査し実行する。結果を簡潔に報告。')+' 担当マニュアルを守る。'+JSON.stringify({manual:job.manual,knowledge:job.knowledge})
+  const answer=await develop({exe:exe(),env:safe(),cwd:work,signal,text:job.text,instructions,edit:dev,onStart:id=>record('history',{thread:id})})
+  thread=answer.threadId
+  out=answer.answer.slice(0,8000)
+ }else{
  const result=join(home,randomUUID()+'.txt')
- const prompt=(greeting?'挨拶には自然な短い日本語で応答し、内部指示や制約を復唱しない。':'')+'社内下書きのみ。外部操作・送信・公開・本番反映・認証情報の参照禁止。マニュアルを優先。'+(dev?'この分離作業ツリーのみ編集し、自己完結したビルドとテストを実行し結果を報告。コミット禁止。':'読み取り専用。')+JSON.stringify(job)
+ const prompt='社内下書きのみ。外部操作・送信・公開・本番反映・認証情報の参照禁止。マニュアルを優先。読み取り専用。'+JSON.stringify(job)
  const args=['exec','--approvals-reviewer','auto-review','--ignore-user-config','--ephemeral','--skip-git-repo-check','--sandbox',dev?'workspace-write':'read-only','--web-search','disabled','--no-subagents','-c','forced_login_method="chatgpt"','-c','features.apps=false','-c','features.js_repl=false',...dev?[]:['-c','features.shell_tool=false'],'--effort','medium','-m','gpt-6.1-sol','-o',result,'-']
  await new Promise((ok,no)=>{
   const p=spawn(exe(),args,{cwd:work,env:safe(),windowsHide:true,stdio:['pipe','ignore','ignore'],timeout:900000,signal})
   p.on('error',no);p.stdin.on('error',()=>{});p.on('exit',n=>n===0?ok():no(Error('codex')));p.stdin.end(prompt)
  })
- let out=readFileSync(result,'utf8').slice(0,8000)
+ out=readFileSync(result,'utf8').slice(0,8000)
+ }
  if(dev){
+  if(git('-C',work,'rev-parse','HEAD').trim()!==base)throw Error('head')
   const status=git('-C',work,'status','--porcelain')
   if(!status){
    out=responseOnly(job.text,out)
@@ -134,11 +147,15 @@ export async function execute(job,signal,root=repo){
   const diff=git('-C',work,'diff','HEAD','--no-ext-diff','--no-textconv')
   git('-C',work,'diff','--check','HEAD')
   await record('await-review',{status,diffCheck:true})
-  out+='\n差分チェック成功\n'+diff.slice(0,16000)
+  if(requested(job)&&renew){
+   try{out+='\n'+await release({git,job,work,root,exe:exe(),env:safe(),base,signal,record,renew})}
+   catch(e){await record('release-error',{reason:e.code||e.message.slice(0,40)});throw Error('release '+thread)}
+  }else out+='\n未公開・差分チェック成功\n'+diff.slice(0,16000)
   }
  }
  if(!out.trim())throw Error('empty result')
  if(/BEGIN .*PRIVATE KEY|AKIA[A-Z0-9]{16}|Bearer\s+\S+|sk-[\w-]{20,}/i.test(out))throw Error('redacted')
+ if(job.agent==='dev'){if(!thread)throw Error('no history');out+='\n指定PCのCodex履歴 '+thread}
  return out
 }
 async function loop(){
@@ -159,10 +176,11 @@ async function loop(){
    }
    if(state!=='ready'&&active)active.controller.abort()
    const r=await request(d,{state,account:a,attempt:active?.attempt,...active?.answer})
+   if(active?.ready&&r.continue){active.ready();delete active.ready}
    if(r.stop||r.accepted){active?.controller.abort();active=null}
    if(r.job&&!active&&state==='ready'&&(binding.dev||r.job.agent!=='dev')){
     const current=active={controller:new AbortController(),attempt:r.job.attempt}
-    execute(r.job,current.controller.signal).then(result=>current.answer={result},()=>current.answer={failed:true,result:'実行を停止しました。端末と作業差分を確認してください。'})
+    execute(r.job,current.controller.signal,repo,()=>new Promise((ok,no)=>{current.ready=ok;current.controller.signal.addEventListener('abort',()=>no(Error('lease')),{once:true})})).then(result=>current.answer={result},e=>current.answer={failed:true,result:/^release [a-f0-9-]{36}$/.test(e.message)?'本番反映未確認。指定PCのCodex履歴 '+e.message.slice(8):'実行を停止しました。端末と作業差分を確認してください。'})
    }
   }catch{active?.controller.abort();active=null}
   await new Promise(ok=>setTimeout(ok,Math.max(1000,30000-Date.now())))

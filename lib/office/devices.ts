@@ -146,7 +146,7 @@ export async function poll(raw:string,sig:string){
   if(b.result!==undefined){
    check(typeof b.result==='string'&&b.result.trim()&&b.result.length<=32000);
    delete n.active;
-   await save([...await parentGuard(t),...changes(step(t,b.failed?'failed':'completed',b.failed?'実行停止・差分要確認':'回答を保存（外部操作なし）',{result:b.result}),t)]);return {accepted:true};
+   await save([...await parentGuard(t),...changes(step(t,b.failed?'failed':'completed',b.failed?'実行停止・差分要確認':'処理結果を保存',{result:b.result}),t)]);return {accepted:true};
   }
   await save([...await parentGuard(t),...changes({...t,expires:now+90000,updatedAt:new Date(Math.max(now,Date.parse(t.updatedAt)+1)).toISOString()},t)]);return {continue:true};
  }
@@ -167,7 +167,7 @@ export async function poll(raw:string,sig:string){
   n.active=t.id;
   const next=step(t,'running',d.device+' で実行中',{manualSnapshot:a.manual?.trim(),delivery:{...t.delivery!,attempt,config:c.version},tries:t.tries+1,lease:attempt,expires:Date.now()+90000});
   await save([...await parentGuard(t),...changes(next,t),limit(t.root,5,'calls'),limit(d.id+day(),50,'deviceUsage')]);
-  return {job:{id:t.id,agent:t.agent,attempt,text:t.text,manual:a.manual,knowledge:a.knowledge,facts}};
+  return {job:{directOwner:t.agent==='dev'&&!t.parentId&&t.actor===d.owner&&devOwner(d)&&t.role==='ADMIN',id:t.id,agent:t.agent,attempt,text:t.text,manual:a.manual,knowledge:a.knowledge,facts}};
  }
  await save();return {wait:true};
 }
