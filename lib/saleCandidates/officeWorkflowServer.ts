@@ -40,7 +40,7 @@ export function createSaleOfficeOutbox(db:DynamoDBDocumentClient,table:string,in
      if(!state||state.status!=='OK'||state.sourceId!==String(item.sourceInventoryId)||!state.remoteBase)continue;
      const remote=state.remoteBase as Record<string,unknown>;
      const nameMatches=typeof item.name==='string'&&!!item.name.trim()&&item.name===remote.name;
-     facts.zaicoComparison.push({inventoryId:String(item.id),localQuantity:typeof item.quantity==='number'?item.quantity:null,zaicoQuantity:typeof remote.quantity==='number'?remote.quantity:null,nameMatches,categoryMatches:equal(inventoryCategoryIds(item),remote.categoryIds),quantityMatches:equal(item.quantity,remote.quantity)});
+     facts.zaicoComparison.push({inventoryId:String(item.id),localQuantity:typeof item.quantity==='number'?item.quantity:null,zaicoQuantity:typeof remote.quantity==='number'?remote.quantity:null,nameMatches,categoryMatches:equal(inventoryCategoryIds(item),remote.categoryIds),quantityMatches:equal(item.quantity??null,remote.quantity??null)});
      if(!nameMatches&&!facts.issues.includes('ZAICO_NAME_UNCONFIRMED'))facts.issues.push('ZAICO_NAME_UNCONFIRMED');
     }
     if(check.status==='REVIEW')facts.issues.push('ZAICO_SALE_REVIEW_REQUIRED');

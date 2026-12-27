@@ -9,7 +9,7 @@ export const saleOfficeKey=(id:string)=>'OFFICE_SALE:'+id;
 export const fingerprint=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 type Row=Record<string,unknown>;
 /** Deliberately excludes names, mail, addresses, free text and external URLs. */
-export type SaleOfficeFacts={candidateId:string;channel:SaleCandidate['channel'];candidateState:SaleCandidate['state'];saleComplete:boolean;waitingPayment:boolean;unresolvedFees?:boolean;sourceId?:string;soldId?:string;soldQuantity?:number;remainingQuantity?:number;saleDate?:string;total?:number|null;commission?:number|null;inventoryVersion?:string;ecState?:PostSalePlan['state'];zaicoComparison?:{inventoryId:string;localQuantity:number|null;zaicoQuantity:number|null;nameMatches:boolean;categoryMatches:boolean;quantityMatches:boolean}[];zaicoState?:'VERIFIED'|'PENDING'|'REVIEW';issues:string[];pending:string[]};
+export type SaleOfficeFacts={candidateId:string;channel:SaleCandidate['channel'];candidateState:SaleCandidate['state'];saleComplete:boolean;waitingPayment:boolean;unresolvedFees?:boolean;sourceId?:string;soldId?:string;soldQuantity?:number;remainingQuantity?:number;saleDate?:string;total?:number|null;commission?:number|null;inventoryVersion?:string;ecState?:PostSalePlan['state'];receipt?:{itemTotal:number;shipping:number;paidTotal:number;quantity:number};zaicoComparison?:{inventoryId:string;localQuantity:number|null;zaicoQuantity:number|null;nameMatches:boolean;categoryMatches:boolean;quantityMatches:boolean}[];zaicoState?:'VERIFIED'|'PENDING'|'REVIEW';issues:string[];pending:string[]};
 export type SaleOfficeRecord={id:string;state:typeof SALE_OFFICE_ACTIVE|'OFFICE_SALE_COMPLETE';candidateId:string;receivedAt:string;updatedAt:string;version:string;nextAt:number;pendingSince?:string;guards?:{table:'candidate'|'inventory'|'zaico'|'ec';id:string;field:'updatedAt'|'version';version:string}[];facts:SaleOfficeFacts;factsHash:string};
 const gone=(r:Row)=>!!(r.deletedAt||r.isDeleted||r.mergedIntoId||r.mergedIntoInventoryId||r.listingPartition==='MERGED');
 export function verifySaleOffice(c:SaleCandidate,job:AutomationJob|undefined,source:Row|undefined,sold:Row|undefined,plan:PostSalePlan|undefined):SaleOfficeFacts{
@@ -25,16 +25,25 @@ export function verifySaleOffice(c:SaleCandidate,job:AutomationJob|undefined,sou
  if(!source||gone(source))issues.push('SOURCE_INVENTORY_UNAVAILABLE');
  if(!sold||gone(sold))issues.push('SOLD_INVENTORY_UNAVAILABLE');
  if(sold&&!gone(sold)){
-  if(sold.quantity!==r.soldQuantity)issues.push('SOLD_QUANTITY_MISMATCH');
+
   if(typeof sold.saleEndDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(sold.saleEndDate)||!Number.isFinite(Date.parse(sold.saleEndDate))||new Date(sold.saleEndDate).toISOString().slice(0,10)!==sold.saleEndDate)issues.push('SALE_DATE_MISSING');
   else f.saleDate=sold.saleEndDate;
   f.inventoryVersion=typeof sold.updatedAt==='string'?sold.updatedAt:undefined;
-  const sale=parseCustomFields(sold.customFields)?.__belloSale as {physicalQuantity?:unknown;total?:unknown;commissionTotal?:unknown;sourceInventoryId?:unknown}|undefined;
+  const sale=parseCustomFields(sold.customFields)?.__belloSale as {physicalQuantity?:unknown;total?:unknown;commissionTotal?:unknown;sourceInventoryId?:unknown;shippingReceived?:number;yahooReceipt?:{source:string;quantity:number;auctionId:string;itemTotal:number;paidTotal:number}}|undefined;
+  const receipt=sale?.yahooReceipt;
+  if(receipt&&sale&&c.channel==='YAHOO'&&receipt.source==='YAHOO_TRANSACTION_PAGE'&&receipt.auctionId===c.orderId&&sold.externalProductId===c.orderId&&
+    receipt.quantity===r.soldQuantity&&receipt.quantity===c.quantity&&Number.isSafeInteger(c.unitPrice)&&c.unitPrice!==null&&c.unitPrice>=0&&
+    receipt.itemTotal===c.unitPrice*c.quantity&&receipt.itemTotal===sale.total&&receipt.paidTotal===sold.salePrice&&Number.isSafeInteger(sale.shippingReceived)&&
+    sale.shippingReceived!>=0&&receipt.paidTotal===receipt.itemTotal+sale.shippingReceived!){
+   f.receipt={itemTotal:receipt.itemTotal,shipping:sale.shippingReceived!,paidTotal:receipt.paidTotal,quantity:receipt.quantity};
+  }
+  if(receipt&&!f.receipt)issues.push('YAHOO_RECEIPT_UNCONFIRMED');
+  if((sold.quantity??f.receipt?.quantity)!==r.soldQuantity)issues.push('SOLD_QUANTITY_MISMATCH');
   if(sale&&(sale.physicalQuantity!==r.soldQuantity||sale.sourceInventoryId!==r.sourceId))issues.push('SALE_PROVENANCE_MISMATCH');
   if(c.completedSale){
    const expected=c.completedSale;
    if(expected.quantity!==r.soldQuantity||sold.salePrice!==expected.total||(sold.saleCommission??null)!==(expected.commission??null))issues.push('SALE_AMOUNTS_MISMATCH');
-  }else if(sale){if(sale.total!==sold.salePrice||(sale.commissionTotal??null)!==(sold.saleCommission??null))issues.push('SALE_AMOUNTS_MISMATCH');}
+  }else if(sale){if((f.receipt?.paidTotal??sale.total)!==sold.salePrice||(sale.commissionTotal??null)!==(sold.saleCommission??null))issues.push('SALE_AMOUNTS_MISMATCH');}
   else issues.push('SALE_AMOUNTS_UNCONFIRMED');
   f.total=typeof sold.salePrice==='number'&&Number.isSafeInteger(sold.salePrice)?sold.salePrice:null;
   f.commission=typeof sold.saleCommission==='number'&&Number.isSafeInteger(sold.saleCommission)?sold.saleCommission:null;
