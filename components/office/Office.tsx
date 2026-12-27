@@ -28,8 +28,8 @@ export function Office(){
  }
  const choose=(id:AgentId)=>{setUseChat(false);setRoomOpen(false);setSelected(id);setAgentOpen(false);setTaskId(null);setSettings(false);setMode('task');setTab('office');requestAnimationFrame(()=>{input.current?.focus({preventScroll:true});input.current?.closest('form')?.scrollIntoView({block:'nearest'})});};
  const detail=(!!agent&&agentOpen)||!!task||settings;
- if(!data)return <main className="office-app"><div className="office-loading" role="status">{error||'オフィスの扉を開いています…'}</div></main>;
- return <div className="office-app"><dialog className="manual-dialog" aria-labelledby="manual-title" ref={dialog} onCancel={e=>{if(busy)e.preventDefault()}}>{manual&&<>
+ if(!data)return <main className="office-app"><a className="office-home-link" href="/staff-app/index.html">‹ ホームに戻る</a><div className="office-loading" role="status">{error||'オフィスの扉を開いています…'}</div></main>;
+ return <div className="office-app"><a className="office-home-link" href="/staff-app/index.html">‹ ホームに戻る</a><dialog className="manual-dialog" aria-labelledby="manual-title" ref={dialog} onCancel={e=>{if(busy)e.preventDefault()}}>{manual&&<>
  <h2 id="manual-title">{manual.name}のマニュアル</h2>
  <p>担当ごとにルールを1行ずつ記入します。社内で共有されるため、パスワードや個人情報は入れないでください。</p>
  <textarea aria-label="担当のルール" placeholder="例：メールを送信する前に必ず確認を取る" maxLength={3000} rows={9} value={manual.value} readOnly={data.role!=='ADMIN'||busy} onChange={e=>setManual({...manual,value:e.target.value})}/>

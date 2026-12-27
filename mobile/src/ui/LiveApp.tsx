@@ -119,6 +119,7 @@ export function LiveApp() {
     };
     return {
     snapshot,searchCatalogStore,listPhotoCache,
+    openOffice:async()=>{if(Platform.OS==='web'){window.location.assign('/inventory/messages');return}await Linking.openURL(API_ORIGIN+'/inventory/messages')},
     openTurnoverDetails:async()=>{await Linking.openURL(API_ORIGIN+"/inventory/sales?view=turnover");},
     openSaleOperation:async operation=>{await Linking.openURL(API_ORIGIN+(operation==='purchases'?'/inventory/sale-candidates':'/inventory/documents'));},
     openEcListings:async page=>{await Linking.openURL(API_ORIGIN+'/inventory/listings'+(page==='markdown'?'/markdown':''));},

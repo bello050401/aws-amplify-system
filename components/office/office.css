@@ -82,3 +82,11 @@
 .office-app .device-tag{display:inline-block;white-space:nowrap;font-size:max(10px,.78em);color:#a32e23;background:#fff9ed;border-radius:12px;vertical-align:middle}.device-tag:is([data-state="未設定"],[data-state="オフライン"]){color:#555}.device-tag[data-state="接続中"]{color:#136442;background:#eef9eb}.device-tag[data-state="確認中"]{color:#855600}
 .office-app .office-seat strong:has(.device-tag){white-space:normal;max-width:100%;height:auto;overflow:visible}.office-agent-link strong{white-space:normal}
 @media(max-width:500px){.office-app .office-seat strong:has(.device-tag){padding:4px 0}.office-app .office-seat .device-tag{font-size:9px}.office-seat:has(.device-tag) strong>span[aria-hidden]{display:none}.office-app .office-room:has(.device-tag){min-height:310px}}
+
+.office-home-link{display:none}
+@media(max-width:900px){
+ .inventory-desktop:has(.office-app){min-width:0!important;width:100%}
+ .inventory-desktop:has(.office-app) nav[aria-label="PC版主要ナビゲーション"]{display:none}
+ .inventory-desktop:has(.office-app) .h-screen{height:100dvh}
+ .office-app .office-home-link{display:inline-flex;align-items:center;min-height:44px;color:#205644;font-weight:700}
+}

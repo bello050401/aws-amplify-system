@@ -2,9 +2,10 @@ import React from "react";
 import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {Image} from "expo-image";
-interface Props{offline:boolean;creating:boolean;writesEnabled:boolean;onInventory:()=>void;onCreate:()=>void;onScan:()=>void;onPriceEntry:()=>void;onMessages?:()=>void;onPartnerCatalog?:()=>void;onProcurement?:()=>void;onWholesale?:()=>void;onMarkdown?:()=>void;onSaleManagement?:()=>void;onInvoice?:()=>void;}
-export function HomeScreen({offline,creating,writesEnabled,onInventory,onCreate,onScan,onPriceEntry,onMessages,onPartnerCatalog,onProcurement,onWholesale,onMarkdown,onSaleManagement,onInvoice}:Props){
+interface Props{offline:boolean;creating:boolean;writesEnabled:boolean;onInventory:()=>void;onCreate:()=>void;onScan:()=>void;onPriceEntry:()=>void;onOffice?:()=>void;onMessages?:()=>void;onPartnerCatalog?:()=>void;onProcurement?:()=>void;onWholesale?:()=>void;onMarkdown?:()=>void;onSaleManagement?:()=>void;onInvoice?:()=>void;}
+export function HomeScreen({offline,creating,writesEnabled,onInventory,onCreate,onScan,onPriceEntry,onOffice,onMessages,onPartnerCatalog,onProcurement,onWholesale,onMarkdown,onSaleManagement,onInvoice}:Props){
  const actions:Array<{title:string;hint:string;icon:React.ComponentProps<typeof Ionicons>['name'];onPress:()=>void;disabled?:boolean;loading?:boolean}>=[
+ ...(onOffice?[{title:'AIオフィス',hint:'担当に依頼・結果を確認',icon:'people-outline' as const,onPress:onOffice,disabled:offline}]:[]),
  ...(writesEnabled?[{title:'新規登録',hint:'商品を追加',icon:'add-circle-outline' as const,onPress:onCreate,disabled:creating,loading:creating}]:[]),
  ...(writesEnabled&&onProcurement?[{title:'仕入れ取込',hint:'仕入れ先を選んで取り込む',icon:'download-outline' as const,onPress:onProcurement,disabled:offline}]:[]),
  ...(onMarkdown?[{title:'値下げ',hint:'販売価格を確認して変更',icon:'trending-down-outline' as const,onPress:onMarkdown}]:[]),
