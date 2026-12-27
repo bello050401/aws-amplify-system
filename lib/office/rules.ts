@@ -2,7 +2,7 @@ import {check,type Config,type Task,type Agent} from './model';
 import {get,put,list,guardConfig,type Op} from './store';
 export type Edition={version:number;body:string;by:string;at:string};
 export type Specialty={skills:string;operations:string;exclude:string;inputs:string;outputs:string;scope:string};
-export const defaults:Record<Agent,string>={dev:'障害原因の調査・コード修正・検証',analysis:'在庫・販売実績と価格の分析',listing:'商品情報の確認・出品原稿の作成'};
+export const defaults:Partial<Record<Agent,string>>={dev:'障害原因の調査・コード修正・検証',analysis:'在庫・販売実績と価格の分析',listing:'商品情報の確認・出品原稿の作成'};
 export function rules(c:Config,id:Agent){
  const a=c.agents.find(x=>x.id===id);check(a);
  const common=c.common;

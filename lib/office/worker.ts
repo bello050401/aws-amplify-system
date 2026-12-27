@@ -3,7 +3,7 @@ import {rules,currentRules} from './rules';
 import {AdminGetUserCommand,AdminListGroupsForUserCommand,CognitoIdentityProviderClient} from '@aws-sdk/client-cognito-identity-provider';
 import {randomUUID} from 'node:crypto';
 import {list,task,tx,changes,recoveryPage,table,key,config,limit,guardConfig,get,type Op} from './store';
-import {allowed,day,step,OfficeError,check,type Task,type Role} from './model';
+import {specialist,allowed,day,step,OfficeError,check,type Task,type Role} from './model';
 import {business} from './business';
 import {development} from './development';
 import {NovaGatewayProvider,novaModelForTier} from '../ai/gateway/novaProvider';
@@ -29,7 +29,7 @@ function describe(agent:string,facts:string){
 }
 export async function run(id:string,infer?:(prompt:string)=>Promise<string>){
  const old=await task(id),cfg=await config(),now=Date.now();
- if(!old||old.delivery&&old.status!=='waiting_dependency'||(old.status!=='waiting_dependency'&&!!old.codex!==!!infer)||cfg.paused||old.due>now)return;
+ if(!old||specialist(old.agent)&&!old.delivery||old.delivery&&old.status!=='waiting_dependency'||(old.status!=='waiting_dependency'&&!!old.codex!==!!infer)||cfg.paused||old.due>now)return;
  if(old.status==='waiting_dependency'){
   const child=await task(old.childId??await get<string>(id,'child')??'');
   if(!child||child.parentId!==id||child.actor!==old.actor)return;
@@ -91,6 +91,7 @@ export async function run(id:string,infer?:(prompt:string)=>Promise<string>){
    const next=step(t,'completed','ChatGPT 回答を保存',{result:output,manualSnapshot:manual,modelPending:false});
    await tx([...changes(next,t),guardConfig(cfg),unlock(t)]);return;
   }
+  check(!specialist(t.agent));
   const data=t.agent==='dev'?await development(t.text.split('\n追加回答：').at(-1)!):await business({agent:t.agent,role:t.role,text:t.text,inventoryId:t.inventoryId});
   await validate();
   let result=t.agent==='dev'?data.artifact:describe(t.agent,data.facts);

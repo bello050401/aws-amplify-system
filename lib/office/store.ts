@@ -20,13 +20,22 @@ export function put(sk:string,data:unknown,prev?:string|number,p='room'):Op{
 export const tx=(ops:Op[])=>db.send(new TransactWriteCommand({TransactItems:ops}));
 export function changes(t:Task,prev?:Task):Op[]{
  const ops=[put('task#'+t.id,t,prev?.updatedAt)];
- const index={codex:t.codex,id:t.id,agent:t.agent,role:t.role,parentId:t.parentId,actor:t.actor,status:t.status,at:t.at,due:t.status==='running'?t.expires:t.due};
+ const index={privateOwner:t.privateOwner,codex:t.codex,id:t.id,agent:t.agent,role:t.role,parentId:t.parentId,actor:t.actor,status:t.status,at:t.at,due:t.status==='running'?t.expires:t.due};
  const entry=(p:string,sk:string):Op=>({Put:{TableName:table(),Item:{...key(sk,p),data:index}}});
  ops.push(entry('recent',t.at+'#'+t.id));
  if(t.delivery){
    if(t.status==='running')ops.push(entry('deviceLeases',t.id));
    else if(prev?.status==='running')ops.push({Delete:{TableName:table(),Key:key(t.id,'deviceLeases')}});
  }
+ if(!prev||prev.status!==t.status){
+  const kind=!prev?(t.parentId?'assignment':'employee'):t.status==='completed'?'result':t.status==='failed'?'failure':t.status
+  const eventId=t.id+'#'+t.updatedAt
+  ops.push(put(eventId,{eventId,kind,source:'office',target:t.inventoryId??t.agent,at:t.updatedAt,change:t.progress,objective:t.root,actor:t.actor,role:t.role,related:t.parentId,task:t.id},undefined,'officeEvents'))
+ }
+ if(t.delivery&&t.status==='waiting_dependency'&&prev?.status!=='waiting_dependency')
+  ops.push({Delete:{TableName:table(),Key:key(t.id,'device#'+t.delivery.id)}})
+ if(prev?.delivery&&prev.status==='waiting_dependency'&&t.delivery&&t.status!=='waiting_dependency')
+  ops.push({Delete:{TableName:table(),Key:key(t.id,'pending')}})
  if(t.delivery&&t.status!=='waiting_dependency'){
   const p='device#'+t.delivery.id;
   if(['queued','running'].includes(t.status))ops.push(entry(p,t.id));

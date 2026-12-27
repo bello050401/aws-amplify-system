@@ -3,13 +3,13 @@ import {defaults} from './rules';
 import {readPiece} from './documents';
 import {rules} from './rules';
 import {randomUUID,verify,createPublicKey} from 'node:crypto';
-import {check,hash,allowed,ids,step,day,type Agent,type Task,type User,type Config} from './model';
+import {check,hash,allowed,specialist,step,day,type Agent,type Task,type User,type Config} from './model';
 import {key,table,config,get,list,put,tx,changes,guardConfig,task,limit,type Op} from './store';
 import {authorize} from './worker';
 import {business} from './business';
 export const enabled=()=>process.env.OFFICE_DEVICES==='1';
 type Person={name:string;account:string;devKey?:string;automatic?:Agent[];shared?:Agent[]};
-function person(owner:string):Person|undefined{
+export function person(owner:string):Person|undefined{
  const dir=JSON.parse(process.env.OFFICE_DIRECTORY||'{}') as Record<string,Person>;
  const p=dir[owner];
  if(p&&/^[^@\s【】]{1,12}$/u.test(p.name)&&/^[a-f0-9]{64}$/.test(p.account)&&Object.values(dir).filter(x=>x.name===p.name).length===1)return p;
@@ -23,6 +23,7 @@ function consent(d:Device,a:Agent){
 }
 function automatic(d:Device,t:Task){
  const p=person(d.owner);
+ if(specialist(t.agent))return d.owner===t.actor&&d.role==="ADMIN"&&consent(d,"analysis")&&!!p?.automatic?.includes("analysis");
  return p?.automatic?.includes(t.agent)&&(d.owner===t.actor||d.shared&&p.shared?.includes(t.agent));
 }
 export function badge(d:Device|undefined,paused:boolean,now=Date.now()){
@@ -38,7 +39,7 @@ export async function present(data:Awaited<ReturnType<typeof import('./store').s
  const queue=(await Promise.all(devices.filter(d=>!d.revoked&&Object.values(data.routes??{}).some(r=>r?.id===d.id)).map(d=>list<Task>('device#'+d.id,200)))).flat();
  const agents=data.agents.map(a=>{
   const d=devices.find(x=>x.id===data.routes?.[a.id]?.id);
-  return {...a,connection:{count:queue.filter(t=>t.agent===a.id&&t.status==='queued').length,name:d?person(d.owner)?.name||'':'' ,state:badge(d,data.paused),device:d?.device,last:d?.last,auto:d&&person(d.owner)?.automatic?.includes(a.id)}};
+  return {...a,connection:{count:queue.filter(t=>t.agent===a.id&&t.status==='queued').length,name:d?person(d.owner)?.name||'':'' ,state:badge(d,data.paused),device:d?.device,last:d?.last,auto:d&&automatic(d,{agent:a.id,actor:d.owner} as Task)}};
  });
  const choices=devices.filter(d=>!d.revoked&&(d.owner===u.owner||u.role==='ADMIN')).map(d=>({id:d.id,device:d.device,name:person(d.owner)?.name,agents:d.agents,canRevoke:!d.agents.includes('dev')||devOwner(u)}));
  const inbox=[];
@@ -63,8 +64,18 @@ export async function present(data:Awaited<ReturnType<typeof import('./store').s
 export async function manage(u:User,b:Record<string,string>,ops:Op[]){
  const c=await config(),v=c.version;
  const id=b.connection;
- if(b.action==='pair'){
-  check(person(u.owner)&&/^[a-f0-9-]{36}$/.test(b.code)&&Array.isArray(b.agents)&&b.agents.length&&b.agents.every(a=>allowed(u,a)&&(a!=='dev'||devOwner(u))),'社員台帳・担当権限を確認してください。');
+ if(b.action==='addSpecialist'){
+  const ref=c.routes?.analysis,d=ref&&await device(ref.id)
+  check(u.role==='ADMIN'&&d&&d.owner===u.owner&&consent(d,'analysis')&&person(u.owner)?.automatic?.includes('analysis')&&!d.active&&badge(d,c.paused)==='接続中','本人の経営分析用接続が空いている時に登録してください。')
+  check(c.version===Number(b.version)&&typeof b.name==='string'&&typeof b.skills==='string')
+  const name=b.name.trim(),skills=b.skills.trim()
+  check(name&&name.length<=24&&skills&&skills.length<=300&&!c.agents.some(a=>a.name===name)&&c.agents.length<15,'名前の重複・専門分野・担当数を確認してください。')
+  const agent:Agent=`specialist-${hash(randomUUID()).slice(0,16)}`
+  c.agents.push({id:agent,name,avatar:'📝',manager:u.owner,knowledge:skills,profile:{skills,operations:'回答・下書き',inputs:'依頼文',outputs:'回答',scope:'本人のみ',exclude:'更新・外部操作'}})
+  c.routes={...c.routes,[agent]:{id:d.id,version:++c.version}}
+  ops.push(put('config',c,v||undefined),put(d.id,{...d,agents:[...d.agents,agent],version:d.version+1},d.version,'devices'))
+ }else if(b.action==='pair'){
+  check(person(u.owner)&&/^[a-f0-9-]{36}$/.test(b.code)&&Array.isArray(b.agents)&&b.agents.length&&b.agents.every(a=>!specialist(a)&&allowed(u,a)&&(a!=='dev'||devOwner(u))),'社員台帳・担当権限を確認してください。');
   ops.push(put(hash(b.code),{...u,agents:b.agents,shared:b.scope==='team',until:Date.now()+300000,version:1},undefined,'pairs'));
  }else{
   check(typeof id==='string');
@@ -74,7 +85,7 @@ export async function manage(u:User,b:Record<string,string>,ops:Op[]){
    ops.push(put(id,{...d,revoked:Date.now(),version:d.version+1},d.version,'devices'));
   }else{
    const a=b.agent as Agent;
-   check(u.role==='ADMIN'&&a!=='dev'&&ids.includes(a)&&consent(d,a)&&badge(d,false)==='接続中'&&Number(b.version)===v);
+   check(u.role==='ADMIN'&&a!=='dev'&&c.agents.some(x=>x.id===a)&&consent(d,a)&&badge(d,false)==='接続中'&&Number(b.version)===v);
    c.routes={...c.routes,[a]:{id,version:v+1}};
    ops.push(put(id,{...d,version:d.version+1},d.version,'devices'));
   }
@@ -89,6 +100,7 @@ function matches(c:Config,d:Device,t:Task){
 export async function route(t:Task,c:Config,ops:Op[]){
  const r=c.routes?.[t.agent],d=r&&await device(r.id);
  check(!c.paused);
+ if(specialist(t.agent)){check(d?.owner===t.actor&&d.role==="ADMIN"&&consent(d,"analysis"));t.readOnly=true}
  check(r&&d&&consent(d,t.agent)&&(d.owner===t.actor||d.shared),'担当の接続と依頼者範囲を確認してください。');
  ops.push(guardConfig(c));
  t.delivery={...r,name:person(d.owner)!.name,device:d.device};
@@ -112,7 +124,7 @@ async function candidates(c:Config,t:Task){
  const options=[]
  for(const a of c.agents){
   const r=c.routes?.[a.id]
-  if(!r||t.path.includes(a.id)||!allowed({owner:t.actor,role:t.role},a.id))continue
+  if(!r||specialist(a.id)&&!!t.parentId||t.path.includes(a.id)||!allowed({owner:t.actor,role:t.role},a.id))continue
   const dst=await device(r.id)
   if(!dst||!consent(dst,a.id)||dst.owner!==t.actor||!automatic(dst,{...t,agent:a.id}))continue
   options.push({id:a.id,name:a.name,profile:a.profile??{skills:defaults[a.id]},state:badge(dst,c.paused)})
@@ -174,7 +186,7 @@ export async function poll(raw:string,sig:string){
      await save([...ops,...extra,...changes(child)]);return {accepted:true}
     }
     const human=c.cooperation==='active'&&plan.action==='human'
-    await save([...ops,...changes(step(t,human?'waiting_input':'completed',human?plan.reason:'判断を記録・回答を保存',{decision:plan,result:b.result}),t)]);return {accepted:true}
+    await save([...ops,...changes(step(t,human?'waiting_input':'completed',human?plan.reason:'判断を記録・回答を保存',{decision:t.childId?t.decision:plan,finalDecision:plan,result:b.result}),t)]);return {accepted:true}
    }
    await save([...await parentGuard(t),...changes(step(t,b.failed?'failed':'completed',b.failed?'実行停止・差分要確認':'処理結果を保存',{result:b.result}),t)]);return {accepted:true};
   }
@@ -185,20 +197,31 @@ export async function poll(raw:string,sig:string){
  for(const row of await list<Task>('device#'+d.id,100)){
   const t=await task(row.id);
   if(!t||!matches(c,d,t)||!automatic(d,t)||t.status!=='queued'||t.tries>=4)continue;
+  if(t.deadline&&t.deadline<=now){
+   await save(changes(step(t,'cancelled','回答期限を超過しました'),t));return {wait:true}
+  }
   if(t.document&&b.documents!==true)continue;
   if(t.parentId&&(await task(t.parentId))?.status!=='waiting_dependency')continue;
   await authorize(t);await authorize({...t,actor:d.owner,role:d.role});
   const a=c.agents.find(x=>x.id===t.agent)!;
   let facts='';
-  if(t.agent!=='dev'){
+  if(t.agent!=='dev'&&!specialist(t.agent)){
    try{facts=(await business({...t,agent:t.agent})).facts}
    catch{await save(changes(step(t,'waiting_input','対象の在庫番号や参照条件を確認してください。'),t));return {wait:true}}
   }
   const attempt=randomUUID();
   n.active=t.id;
   const next=step(t,'running',d.device+' で実行中',{...rules(c,t.agent),delivery:{...t.delivery!,attempt,config:c.version},tries:t.tries+1,lease:attempt,expires:Date.now()+90000});
-  await save([...await parentGuard(t),...changes(next,t),limit(t.root,5,'calls'),limit(d.id+day(),50,'deviceUsage')]);
-  return {job:{options:await candidates(c,t),cooperation:c.cooperation,reply:t.reply,readOnly:t.readOnly,document:t.document,directOwner:t.agent==='dev'&&!t.parentId&&!t.reply&&t.actor===d.owner&&devOwner(d)&&t.role==='ADMIN',id:t.id,agent:t.agent,attempt,text:t.text,manual:next.manualSnapshot,knowledge:a.knowledge,facts}};
+  let guards:Op[]
+  if(t.kind==='transfer'&&t.parentId&&!t.acceptedAt){
+   const parent=await task(t.parentId)
+   check(parent?.childId===t.id&&parent.actor===t.actor&&parent.status==='waiting_dependency')
+   next.acceptedAt=next.updatedAt
+   next.responsible=t.agent
+   guards=changes(step(parent,'waiting_dependency',a.name+'が担当移管を受諾・対応中',{responsible:t.agent}),parent)
+  }else guards=await parentGuard(t)
+  await save([...guards,...changes(next,t),limit(t.root,5,'calls'),limit(d.id+day(),50,'deviceUsage')]);
+  return {job:{options:await candidates(c,t),cooperation:c.cooperation,reply:t.reply,readOnly:specialist(t.agent)||t.readOnly,document:t.document,directOwner:t.agent==='dev'&&!t.parentId&&!t.reply&&t.actor===d.owner&&devOwner(d)&&t.role==='ADMIN',id:t.id,agent:specialist(t.agent)?'analysis':t.agent,roleName:a.name,attempt,text:t.text,manual:next.manualSnapshot,knowledge:a.knowledge,facts}};
  }
  await save();return {wait:true};
 }

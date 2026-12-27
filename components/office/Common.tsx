@@ -30,6 +30,7 @@ export function Common({data,busy,send,error}:Props&{error:string}){
  <h3>変更前</h3><pre>{live||'なし'}</pre><h3>変更後</h3><pre>{body||'なし'}</pre>
  <button className="office-primary" disabled={busy||stale||body!==draft?.body} onClick={()=>save(true)}>全担当に公開</button></section>}
  <p role="status">{error||notice}</p></>}
+ {admin&&<details><summary>専門担当を追加</summary><form onSubmit={async e=>{e.preventDefault();const form=e.currentTarget;if(await send('addSpecialist',{version:data.version,...Object.fromEntries(new FormData(form))})){form.reset();say('担当を追加しました。')}}}><p>本人の経営分析用PCで、回答・下書きのみを行います。共通マニュアルも適用されます。</p><label>担当名<input name="name" required maxLength={24}/></label><label>得意な業務<textarea name="skills" required maxLength={300}/></label><button disabled={busy}>担当を追加</button></form></details>}
  <h3>公開履歴</h3>{data.history?.map(h=><details key={h.version}><summary>v{h.version}　{date(h.at)}　{h.by}</summary><pre>{h.body}</pre>{admin&&<button onClick={()=>{change(h.body);say('旧版を編集欄に戻しました。保存・確認・公開すると新版になります。')}}>この版を復元</button>}</details>)}
  </dialog></>
 }
