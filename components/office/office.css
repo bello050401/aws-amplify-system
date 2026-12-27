@@ -197,3 +197,9 @@
  .floor .desk-zone .office-seat svg{height:clamp(40px,calc(20dvh - 56px),60px)}
  .office-room-section>.office-section-heading{min-height:34px}
 }
+.office-health{font-size:12px;line-height:1.65;background:#fffdf7;padding:10px;border:1px solid #dbdfd4;border-radius:14px;overflow-wrap:anywhere}
+.office-health summary{font-weight:700;cursor:pointer}
+.office-health[open]{max-height:55dvh;overflow:auto}
+.office-health article{border-top:1px solid #deddd4;margin-top:10px;padding-top:8px}
+.office-health button{width:100%;margin:6px 0}
+@media screen and (min-width:701px){.office-sidebar:has(.office-health[open]){position:static}}
