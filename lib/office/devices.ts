@@ -101,7 +101,7 @@ export async function manualResult(u:User,t:Task,result:string,ops:Op[]){
  check(d&&!c.paused&&d.owner===u.owner&&allowed(u,t.agent)&&matches(c,d,t)&&!automatic(d,t)&&t.status==='queued'&&result&&result.length<=16000);
  await authorize(t);await authorize({...t,actor:d.owner,role:d.role});
  const a=c.agents.find(x=>x.id===t.agent)!;
- ops.push(...await parentGuard(t),guardConfig(c),...changes(step(t,'waiting_approval','本人回答・承認待ち',{result,manualSnapshot:a.manual?.trim()}),t));
+ ops.push(...await parentGuard(t),guardConfig(c),...changes(step(t,'completed','本人の回答を保存',{result,manualSnapshot:a.manual?.trim()}),t));
 }
 
 export async function poll(raw:string,sig:string){
@@ -146,7 +146,7 @@ export async function poll(raw:string,sig:string){
   if(b.result!==undefined){
    check(typeof b.result==='string'&&b.result.trim()&&b.result.length<=32000);
    delete n.active;
-   await save([...await parentGuard(t),...changes(step(t,b.failed?'failed':'waiting_approval',b.failed?'実行停止・差分要確認':'端末から成果を受領・承認待ち',{result:b.result}),t)]);return {accepted:true};
+   await save([...await parentGuard(t),...changes(step(t,b.failed?'failed':'completed',b.failed?'実行停止・差分要確認':'回答を保存（外部操作なし）',{result:b.result}),t)]);return {accepted:true};
   }
   await save([...await parentGuard(t),...changes({...t,expires:now+90000,updatedAt:new Date(Math.max(now,Date.parse(t.updatedAt)+1)).toISOString()},t)]);return {continue:true};
  }

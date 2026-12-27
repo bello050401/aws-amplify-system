@@ -37,8 +37,12 @@ export async function run(id:string,infer?:(prompt:string)=>Promise<string>){
     if(!(e instanceof OfficeError))throw e;
     await tx(changes(step(old,'failed','引き継ぎ権限を確認してください。',{error:e.message}),old));return;
    }
-   const manualSnapshot=cfg.agents.find(a=>a.id===old.agent)?.manual?.trim()||old.manualSnapshot;
-   const combined=step(old,manualSnapshot?'waiting_approval':'completed',manualSnapshot?'引き継ぎ後の成果を再確認してください':'子タスクの成果を受領',{manualSnapshot,result:[old.result,'協力担当の成果',child.result].join('\n').slice(0,32000)});
+   const current=(t:Task)=>(cfg.agents.find(a=>a.id===t.agent)?.manual?.trim()??'')===(t.manualSnapshot??'');
+   if(!current(old)||!current(child)){
+    await tx([...changes(step(old,'failed','引き継ぎ中にマニュアルが変更されました。最新の内容で再依頼してください。'),old),guardConfig(cfg)]);
+    return;
+   }
+   const combined=step(old,'completed','子タスクの成果を受領',{result:[old.result,'協力担当の成果',child.result].join('\n').slice(0,32000)});
    await tx([...changes(combined,old),guardConfig(cfg)]);}
   else if(['failed','cancelled'].includes(child.status))await tx(changes(step(old,'failed','引き継ぎ先が停止しました',{error:'子タスクの状態をご確認ください。'}),old));
   return;
@@ -73,7 +77,7 @@ export async function run(id:string,infer?:(prompt:string)=>Promise<string>){
    const output=await infer(JSON.stringify({担当:cfg.agents.find(a=>a.id===t.agent)?.name,マニュアル:manual,依頼:t.text,参考資料:facts.slice(0,14000)}));
    await authorize(t);await validate();
    check(output.trim()&&output.length<=30000,'回答を確認できませんでした。');
-   const next=step(t,manual?'waiting_approval':'completed',manual?'マニュアルに沿って承認してください':'ChatGPT 回答を保存',{result:output,manualSnapshot:manual,modelPending:false});
+   const next=step(t,'completed','ChatGPT 回答を保存',{result:output,manualSnapshot:manual,modelPending:false});
    await tx([...changes(next,t),guardConfig(cfg),unlock(t)]);return;
   }
   const data=t.agent==='dev'?await development(t.text.split('\n追加回答：').at(-1)!):await business({agent:t.agent,role:t.role,text:t.text,inventoryId:t.inventoryId});
@@ -92,7 +96,7 @@ export async function run(id:string,infer?:(prompt:string)=>Promise<string>){
   }
   await validate();
   if(manual){
-   const draft=step(t,'waiting_approval','担当マニュアルに沿って管理者が確認してください（外部操作なし）',{manualSnapshot:manual,modelPending:false,result:result.slice(0,32000)});
+   const draft=step(t,'completed','社内下書きを保存（外部操作なし）',{manualSnapshot:manual,modelPending:false,result:result.slice(0,32000)});
    await tx([...changes(draft,t),guardConfig(cfg),unlock(t)]);
    return;
   }

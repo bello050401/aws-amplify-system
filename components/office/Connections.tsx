@@ -20,7 +20,7 @@ export function Connections({data,send}:{data:OfficeData;send:(action:string,fie
  {data.choices.map(d=><p key={d.id}>{d.name}／{d.device}
  {data.role==='ADMIN'&&d.agents.filter(a=>a!=='dev').map(a=><button key={a} onClick={()=>void send('assign',{connection:d.id,version:data.version,agent:a})}>{data.agents.find(x=>x.id===a)?.name}に割り当て</button>)}
  {d.canRevoke&&<button onClick={()=>{if(confirm(d.device+' を失効しますか？'))void send('revoke',{connection:d.id})}}>失効</button>}</p>)}
- {data.inbox?.map(t=><form key={t.id} onSubmit={e=>{e.preventDefault();void send('manualResult',{id:t.id,updatedAt:t.updatedAt,text:new FormData(e.currentTarget).get('answer')})}}><p>{t.text}</p><p>マニュアル　{t.manual}</p><textarea required name="answer" aria-label="本人回答"/><button>承認に回す</button></form>)}
+ {data.inbox?.map(t=><form key={t.id} onSubmit={e=>{e.preventDefault();void send('manualResult',{id:t.id,updatedAt:t.updatedAt,text:new FormData(e.currentTarget).get('answer')})}}><p>{t.text}</p><p>マニュアル　{t.manual}</p><textarea required name="answer" aria-label="本人回答"/><button>回答を返す</button></form>)}
  {data.role==='ADMIN'&&data.tasks.filter(t=>t.status==='queued'&&t.delivery&&data.routes?.[t.agent]?.version!==t.delivery.version).map(t=><button key={t.id} onClick={()=>{if(confirm(t.text+' を現在の担当に変更しますか？'))void send('reroute',{id:t.id,updatedAt:t.updatedAt,connection:data.routes?.[t.agent]?.id,confirm:true})}}>{t.text.slice(0,30)} → {data.agents.find(a=>a.id===t.agent)?.connection?.name}へ再割り当て</button>)}
  </details>
 }

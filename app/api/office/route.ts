@@ -35,7 +35,7 @@ export async function POST(req:Request){
    const t=await task(id),cfg=await config(),health=await get<{at:number;mail:boolean}>('localHealth');
    check(t&&t.status==='completed'&&t.result&&!t.mailState&&t.updatedAt===b.updatedAt&&!cfg.paused);
    const manual=cfg.agents.find(a=>a.id===t.agent)?.manual?.trim()||'';
-   check(!manual||t.manualSnapshot===manual&&t.approved,'最新マニュアルで承認された成果が必要です。');
+   check((t.manualSnapshot??'')===manual,'マニュアルが変更されました。最新のルールで作成し直してください。');
    const m=letter(b),digest=signature(t.id,t.updatedAt,u.owner,manual,m);
    if(action==='mailPreview'){
     await tx([put(uid,{digest,expires:Date.now()+600000},undefined,'previews')]);
@@ -89,10 +89,8 @@ export async function POST(req:Request){
     check(u.role==='ADMIN'&&t.delivery&&t.status==='queued'&&b.confirm===true);
     const next=step(t,'queued','再割り当て');await route(next,await config(),ops);
     check(next.delivery?.id===b.connection);ops.push(...changes(next,t));
-   }else if(action==='review'){
-    check(t.status==='completed'&&t.result&&!t.approved);
-    ops.push(...changes(step(t,'waiting_approval','内部成果の承認待ち（外部操作なし）'),t));
    }else{
+    check(action!=='review','回答の承認は不要です。');
     const next=transition(t,u,action,text,b.updatedAt,inventoryId);
     ops.push(...changes(next,t),put(at+uid,{actor:u.owner,action,id,version:t.updatedAt,approved:next.approved},undefined,'audit'));
     if(next.status==='queued'&&!next.delivery)wake=t.id;
