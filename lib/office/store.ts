@@ -36,6 +36,11 @@ export function changes(t:Task,prev?:Task):Op[]{
  const index={privateOwner:t.privateOwner,codex:t.codex,id:t.id,agent:t.agent,role:t.role,parentId:t.parentId,actor:t.actor,status:t.status,at:t.at,due:t.status==='running'?t.expires:t.due};
  const entry=(p:string,sk:string):Op=>({Put:{TableName:table(),Item:{...key(sk,p),data:index}}});
  ops.push(entry('recent',t.at+'#'+t.id));
+ if(t.text.startsWith('【広告分析レポート】')&&t.agent.startsWith('specialist-')&&t.privateOwner===t.actor&&!t.parentId){
+  const scope=adPartition(t.actor,t.agent)
+  if(!prev)ops.push(entry(scope,t.at+'#'+t.id))
+  if(t.status==='completed'&&prev?.status!=='completed'&&t.result?.trim())ops.push(entry(scope+'#done',t.updatedAt+'#'+t.id))
+ }
  if(t.delivery){
    if(t.status==='running')ops.push(entry('deviceLeases',t.id));
    else if(prev?.status==='running')ops.push({Delete:{TableName:table(),Key:key(t.id,'deviceLeases')}});
@@ -69,9 +74,13 @@ export async function recoveryPage(){
  if(cursor||page.LastEvaluatedKey)await db.send(new PutCommand({TableName:table(),Item:{...key('recoveryCursor'),data:page.LastEvaluatedKey?.sk??''}}));
  return (page.Items??[]).map(row=>row.data as Pick<Task,'id'|'due'>);
 }
+export const adPartition=(owner:string,agent:string)=>'adReports#'+owner+'#'+agent
 export async function snapshot(u:User){
  const [cfg,messages,entries,active,usage,health]=await Promise.all([config(),list('chat',60),list<Task>('recent',40),list<Task>('pending',100),get<number>(day(),'usage'),get<{at:number;mail:boolean}>('localHealth')]);
- const filtered=[...new Map([...entries,...active].filter(t=>visible(u,t)).map(x=>[x.id,x])).values()];
+ const ads=cfg.agents.find(a=>a.name==='広告管理担当'&&a.id.startsWith('specialist-'))
+ const scope=ads&&adPartition(u.owner,ads.id)
+ const reports=scope&&u.role==='ADMIN'?(await Promise.all([list<Task>(scope,1),list<Task>(scope+'#done',1)])).flat().filter(r=>r.agent===ads?.id&&r.actor===u.owner):[]
+ const filtered=[...new Map([...entries,...active,...reports].filter(t=>visible(u,t)).map(x=>[x.id,x])).values()];
  const tasks=(await Promise.all(filtered.map(t=>task(t.id)))).filter((t):t is Task=>!!t&&visible(u,t)).map(t=>{const rest={...t};delete rest.lease;delete rest.expires;delete rest.modelPending;return rest});
  const localOnline=!!health&&Date.now()-health.at<180000;
  return {...cfg,...u,localOnline,mailReady:localOnline&&!!health?.mail,messages:messages.reverse(),tasks,usedToday:u.role==='ADMIN'?usage??0:undefined,agents:cfg.agents.map(a=>u.role==='ADMIN'?a:{...a,knowledge:'',manager:''})};

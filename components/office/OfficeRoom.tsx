@@ -5,6 +5,7 @@ import {Studio,Friend} from './Studio';
 import type {OfficeAgent,OfficeTask} from './model';
 import {representativeTask,statusLabel} from './model';
 export function brief(a:OfficeAgent){
+ if(a.name==='広告管理担当')return '広告効果の分析・改善提案';
  if(a.id===secretaryId)return '予定・依頼の整理と文案作成';
  if(a.id==='dev')return '機能追加・不具合修正';
  if(a.id==='analysis')return '売上・利益・資金の分析';
@@ -16,12 +17,13 @@ export function brief(a:OfficeAgent){
  return skills.slice(0,28)||'個別の相談・下書き';
 }
 export function departments(agents:OfficeAgent[]){
- return ['開発部門','経営部門','販売管理部門','その他','大原直属'].map((name,i)=>({name,members:agents.filter(a=>{
-  if(a.id===secretaryId)return i===4;
+ return ['開発部門','経営部門','販売管理部門','広告管理部門','その他','大原直属'].map((name,i)=>({name,members:agents.filter(a=>{
+  if(a.id===secretaryId)return i===5;
+  if(a.name==='広告管理担当')return i===3;
   if(a.id==='dev')return i===0;
   if(a.id==='analysis')return i===1;
   const sales=a.id==='listing'||/^(売却処理|仕入れ|在庫管理)担当$/.test(a.name)||/^(受注・入金・売却登録|仕入れ候補の比較|ZAICOと自社在庫)/.test(a.profile?.skills??'');
-  return sales?i===2:i===3;
+  return sales?i===2:i===4;
  })})).filter(group=>group.members.length);
 }
 export function OfficeRoom({agents,tasks,paused,select,selected}:{selected?:OfficeAgent["id"]|null;agents:OfficeAgent[];tasks:OfficeTask[];paused:boolean;select:(id:OfficeAgent['id'])=>void}){
