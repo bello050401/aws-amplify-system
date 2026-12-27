@@ -7,7 +7,18 @@ import {getGmailCredentials} from '../lib/messaging/email/gmailSecretStore';
 import {sender,rawMail,type Letter} from '../lib/office/mail';
 const folder=join(process.env.LOCALAPPDATA!,'BELLO','office-mail');
 const file=join(folder,'sender.dpapi');
-const scope='https://www.googleapis.com/auth/gmail.send';
+export const scope='https://www.googleapis.com/auth/gmail.send';
+export function consentError(reason:unknown){
+ const code=reason instanceof Error?reason.message:'';
+ switch(code){
+  case 'scope':return 'Gmailの送信権限が未選択です。認証をやり直し「メールの送信」のチェックを入れてください。';
+  case 'sender':return '送信元を確認できません。'+sender+' を選んでください。';
+  case 'oauth':return 'Googleの認証コードを交換できませんでした。新しい認証画面からやり直してください。';
+  case 'refresh':return '継続接続に必要な権限を取得できませんでした。再認証してください。';
+  case 'DPAPI':return 'PCへの暗号化保存に失敗しました。';
+  default:return '接続中にエラーが発生しました。メールは送信していません。';
+ }
+}
 export const configured=()=>existsSync(file);
 function protect(value:string,encrypt:boolean){
  const ps=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',encrypt?
@@ -35,7 +46,7 @@ export async function connect(){
  const state=randomBytes(32).toString('hex'),verifier=randomBytes(48).toString('base64url');
  const redirect='http://127.0.0.1:48173/';
  const server=createServer(async(req,res)=>{
-  res.setHeader('Content-Type','text/plain; charset=utf-8');res.setHeader('Cache-Control','no-store');
+  res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Type','text/plain; charset=utf-8');res.setHeader('Cache-Control','no-store');
   const url=new URL(req.url!,redirect);
   if(url.pathname==='/connect'){
    res.writeHead(302,{Location:'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:c.clientId,redirect_uri:redirect,response_type:'code',access_type:'offline',prompt:'consent',scope:'openid email '+scope,login_hint:sender,state,code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')})});res.end();return;
@@ -46,8 +57,8 @@ export async function connect(){
    if(!a.refresh)throw Error('refresh');
    mkdirSync(folder,{recursive:true});writeFileSync(file,protect(a.refresh,true));res.end('BELLO 送信元を確認しました。送信は個別承認後のみです。');
    server.close();
-  }catch{res.end('認証未完了。送信元と権限を確認してください。')}
+  }catch(e){const message=consentError(e);console.warn(message);res.end(message)}
  });
  server.listen(48173,'127.0.0.1',()=>console.log('http://127.0.0.1:48173/connect'));
- const timer=setTimeout(()=>server.close(),1200000);server.on('close',()=>clearTimeout(timer));
+ const timer=setTimeout(()=>server.close(),7200000);server.on('close',()=>clearTimeout(timer));
 }
