@@ -8,6 +8,7 @@ import {check,hash,allowed,specialist,step,day,type Agent,type Task,type User,ty
 import {key,table,config,get,list,put,tx,changes,guardConfig,task,limit,type Op} from './store';
 import {authorize} from './worker';
 import {business} from './business';
+import {dispatchSaleOffice} from './saleAutomationServer';
 export const enabled=()=>process.env.OFFICE_DEVICES==='1';
 type Person={name:string;account:string;devKey?:string;automatic?:Agent[];shared?:Agent[]};
 export function person(owner:string):Person|undefined{
@@ -167,6 +168,9 @@ export async function poll(raw:string,sig:string){
  }
  check(!d.revoked&&b.seq>d.seq&&d.role==='ADMIN');
  const n={...d,version:d.version+1,last:now,seq:b.seq,state:b.account===d.account?String(b.state).slice(0,16):'auth'};
+ // Queue durable work even while this signed device reports offline/busy/auth.
+ // Execution still passes the normal account, consent and lease gates below.
+ if(devOwner(n))try{await dispatchSaleOffice(c,route)}catch{console.warn('OFFICE_SALE_RECHECK_REQUIRED')}
  const save=async(ops:Op[]=[])=>tx([guardConfig(c),put(n.id,n,d.version,'devices'),...ops]);
  if(c.paused||badge(n,false)!=='接続中'){await save();return {stop:true}}
  const parallel=b.parallel===true
@@ -245,7 +249,7 @@ export async function poll(raw:string,sig:string){
    guards=changes(step(parent,'waiting_dependency',a.name+'が担当移管を受諾・対応中',{responsible:t.agent}),parent)
   }else guards=await parentGuard(t)
   await save([...guards,...changes(next,t),limit(t.root,5,'calls'),limit(d.id+day(),50,'deviceUsage')]);
-  return {job:{options:await candidates(c,t),cooperation:c.cooperation,reply:t.reply,readOnly:specialist(t.agent)||t.readOnly,document:t.document,directOwner:t.agent==='dev'&&!t.parentId&&!t.reply&&t.actor===d.owner&&devOwner(d)&&t.role==='ADMIN',id:t.id,agent:specialist(t.agent)?'analysis':t.agent,roleName:a.name,attempt,text:t.text,manual:next.manualSnapshot,knowledge:a.knowledge,facts}};
+  return {job:{options:await candidates(c,t),cooperation:c.cooperation,reply:t.reply,readOnly:specialist(t.agent)||t.readOnly,document:t.document,directOwner:t.agent==='dev'&&!t.readOnly&&!t.parentId&&!t.reply&&t.actor===d.owner&&devOwner(d)&&t.role==='ADMIN',id:t.id,agent:specialist(t.agent)?'analysis':t.agent,roleName:a.name,attempt,text:t.text,manual:next.manualSnapshot,knowledge:a.knowledge,facts}};
  }
  await save();return {wait:true};
 }

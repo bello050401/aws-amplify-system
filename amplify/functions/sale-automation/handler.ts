@@ -40,6 +40,7 @@ import {probeDesktopWake} from '../../../lib/saleCandidates/desktopWakeProbe';
 import {createDesktopWakePublisher} from '../../../lib/saleCandidates/desktopWakePublisher';
 
 import {createRecordedChannelSaleGuard,CHANNEL_RECORDED_SALE_REASON} from '../../../lib/saleCandidates/recordedChannelSale';
+import {createSaleOfficeOutbox} from '../../../lib/saleCandidates/officeWorkflowServer';
 
 const required=(name:string)=>{const v=process.env[name];if(!v)throw Error('SALE_CONFIGURATION_MISSING');return v;};
 const table=()=>required('SALE_CANDIDATES_TABLE');
@@ -65,6 +66,13 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
  if(event?.mode==='DESKTOP_WAKE_PROBE')return probeDesktopWake(createDesktopWakePublisher(required('DESKTOP_WAKE_GRAPHQL_URL'),process.env.AWS_REGION||'us-west-2'));
  if(event?.mode==='CATALOG_MAINTENANCE')return runCatalogMaintenance();
  const started=Date.now(),config=await get('AUTOMATION_CONFIG');
+ const office=createSaleOfficeOutbox(db,table(),inventoryTable('Inventory'),ECONVENI_WORKFLOW_TABLE,process.env.ZAICO_TRANSITION_TABLE_NAME);
+ const officeRefresh=async(id:string,seed=false)=>{try{await office.refresh(id,seed)}catch{console.warn('SALE_OFFICE_RECHECK_REQUIRED')}};
+ if(event?.mode==='OFFICE_SALE_RECONCILE'){
+  const ids=Array.isArray(event.ids)?[...new Set(event.ids)].filter((id):id is string=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id)).slice(0,20):[];
+  for(const id of ids)await office.refresh(id,true,true);
+  return {mode:'OFFICE_SALE_RECONCILE',requested:ids.length};
+ }
  const recordedMercariSale=createRecordedMercariSaleGuard(db,inventoryTable('Inventory'));
  const recordedChannelSale=createRecordedChannelSaleGuard(db,inventoryTable('Inventory'),table());
  const recordedSale=async(c:SaleCandidate,beforeMutation=false)=>{
@@ -89,6 +97,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
  let processed=0,complete=0,attention=0;
  try{
   const direct=event?.mode==='NEW_MAIL';
+  if(!direct)try{await office.recover(started+10000)}catch{console.warn('SALE_OFFICE_RECHECK_REQUIRED')}
   let queuedProcessed=0;
   if(!direct){
   if(event?.mode==='EC_MARKDOWN')return {markdownProcessed:await processMarkdownQueue(started+40000)};
@@ -109,7 +118,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
     now:Date.now,
     read:async()=> (await db.send(new GetCommand({TableName:ECONVENI_WORKFLOW_TABLE,Key:{pk:'SALE_EC#'+job.candidateId},ConsistentRead:true}))).Item as PostSalePlan|undefined,
     execute:p=>executePostSaleCore(confirmedEc,p.candidateId,job.actor,job.token,true,job.terms),
-    complete:async p=>{const c=await createCandidateStore(db,table()).get(p.candidateId);if(c?.result&&!c.result.quantityDeferred)await releaseAutomationStock(db,table(),p.sourceId,p.candidateId);},
+    complete:async p=>{const c=await createCandidateStore(db,table()).get(p.candidateId);if(c?.result&&!c.result.quantityDeferred)await releaseAutomationStock(db,table(),p.sourceId,p.candidateId);await officeRefresh(p.candidateId,true);},
     save:async value=>{const write=postSaleJobSaveRequest(table(),value,{token:job.token,version:manualVersion});await db.send(new PutCommand(write));manualVersion=write.Item!.version as string;value.version=manualVersion;},
     attention:async(p,reason)=>{await db.send(new UpdateCommand({TableName:ECONVENI_WORKFLOW_TABLE,Key:{pk:'SALE_EC#'+p.id},UpdateExpression:'SET #s=:attention,#e=:reason,updatedAt=:now',ConditionExpression:'#t=:t AND #s=:old',ExpressionAttributeNames:{'#t':'token','#s':'state','#e':'error'},ExpressionAttributeValues:{':t':job.token,':old':p.state,':attention':'ATTENTION',':reason':reason,':now':new Date().toISOString()}}));},
    });queuedProcessed++;}catch(e){console.error('POST_SALE_WORKER_FAILED',{code:safeCode(e)});}
@@ -126,6 +135,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
   const enabledAt=config.enabledAt;
   async function seed(row:Record<string,any>){
      if(!shouldSeedAutomation(row as SaleCandidate,enabledAt))return;
+     await officeRefresh(row.id,true);
      const id='AUTO:'+row.id,old=await get(id);
      if(old){
       if(old.state==='SALE_AUTO_ACTIVE'&&old.candidateId===row.id&&(!old.nextAt||old.nextAt<=Date.now()))jobs.set(id,old as AutomationJob);
@@ -184,6 +194,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
    if(Date.now()-started>140000)break;
    // Recheck kill switch before every candidate, not just at the start of a long invocation.
    if(!(await get('AUTOMATION_CONFIG'))?.enabled)break;
+   await officeRefresh(job.candidateId,true);
    let version=job.version;
    const save=async(j:AutomationJob)=>{const next=randomUUID();await db.send(new PutCommand({TableName:table(),Item:{...j,version:next},ConditionExpression:'#v=:v',ExpressionAttributeNames:{'#v':'version'},ExpressionAttributeValues:{':v':version}}));version=next;j.version=next;};
    try{
@@ -252,11 +263,12 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
     },sell:async(c,request)=>{if(await recordedSale(c,true))throw Error(c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON);return createSoldOutService({db,table:inventoryTable,...stock,yahooPayment:yahooPaymentPlan(c),saleCommit:(result,now)=>[...automationStockGuard(table(),request.inventoryId,c.id),...store.commit(c,actor,result,now)]})(request,actor);},review:id=>reviewPostSaleCore(ec,id,actor),execute:p=>executePostSaleCore(ec,p.candidateId,actor,p.token,true,config.yahooRelistTerms===true)});
     if(result.state==='SALE_AUTO_COMPLETE'&&result.inventoryId)await releaseAutomationStock(db,table(),result.inventoryId,result.candidateId);
     if(result.state==='SALE_AUTO_ATTENTION'&&result.reason)await reportSaleAutomationFailure(result.candidateId,result.phase,result.reason);
+    await officeRefresh(result.candidateId,true);
     processed++;if(result.state==='SALE_AUTO_COMPLETE')complete++;if(result.state==='SALE_AUTO_ATTENTION')attention++;
    }catch(e){
     job.attempts++;job.reason=safeCode(e);job.updatedAt=new Date().toISOString();
     job.state=[MERCARI_RECORDED_SALE_REASON,CHANNEL_RECORDED_SALE_REASON].includes(job.reason)||job.attempts>=3?'SALE_AUTO_ATTENTION':'SALE_AUTO_ACTIVE';if([MERCARI_RECORDED_SALE_REASON,CHANNEL_RECORDED_SALE_REASON].includes(job.reason))job.phase='REVIEW';job.nextAt=Date.now()+300000;
-    await save(job);await reportSaleAutomationFailure(job.candidateId,job.phase,job.reason);attention++;
+    await save(job);await reportSaleAutomationFailure(job.candidateId,job.phase,job.reason);await officeRefresh(job.candidateId,true);attention++;
    }
   }
   await db.send(new PutCommand({TableName:table(),Item:{id:'AUTOMATION_STATUS',lastRunAt:new Date().toISOString(),processed,complete,attention,durationMs:Date.now()-started}}));

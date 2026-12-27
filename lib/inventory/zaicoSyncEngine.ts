@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import {assertNoAmbiguousSaleSplit,saleLikeCategoryNames} from '../zaico/transition/saleSplitGuard';
 import { InventorySaveError } from "./conditionalUpdate";
 import { initialOptionalFields } from "../zaico/transition/initialOptionalFields";
 import { mapZaicoCoreFields, mapZaicoOptionalAttributes } from "./zaicoMapping";
@@ -316,6 +317,11 @@ export async function syncOneZaicoItem(
     }
     let existing = prefetched ? (prefetched.get(sourceInventoryId) ?? null) : await port.findExistingBySourceId(sourceInventoryId);
     let isNewRecord = existing === null;
+    if(isNewRecord&&saleLikeCategoryNames(splitCategoryNames(zaicoItem.category??''))){
+      if(!port.saleImportInventories)throw Error('売却分割の照合読取が未設定のため、ZAICOの売却在庫の取込を保留します。');
+      const core=mapZaicoCoreFields(zaicoItem).fields,optional=mapZaicoOptionalAttributes(zaicoItem.optional_attributes,true);
+      assertNoAmbiguousSaleSplit(await port.saleImportInventories(),{name:zaicoItem.title??'',barcode:core.barcode??null,...optional.coreFields,...optional.extendedFields},sourceInventoryId,true);
+    }
 
     // 不具合修正・ZAICO同期重複根絶指示書(2026-08-30) §11.7:
     // 「検索して無ければcreate」というアプリ側の判定だけでは、直前の

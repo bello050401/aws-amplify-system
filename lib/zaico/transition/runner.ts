@@ -1,4 +1,5 @@
 import {unpaidSaleMatch} from './unpaidSaleMatch';
+import {assertNoAmbiguousSaleSplit,saleLikeCategoryNames,SaleSplitHoldError} from './saleSplitGuard';
 import {findCreateIdentityCollision} from './createIdentityGuard';
 import {randomUUID} from 'node:crypto';
 import {applyFields,localFields,normalizeSharedFields,outgoingPatch,remoteFields,type Masters,type Row} from './mapping';
@@ -7,6 +8,7 @@ import {ITEM_PREFIX,type Control} from './store';
 import type {V2Inventory} from './v2Client';
 import {sourceDatePatch} from './sourceDates';
 import {needsPhoto,procurementPhoto} from './images';
+import {splitCategoryNames} from '../../inventory/categories';
 
 export interface SyncWindow {remote:V2Inventory[];end:string;start?:string;full:boolean;initial:boolean}
 export interface TransitionPort{
@@ -84,11 +86,30 @@ export async function runTransition(p:TransitionPort){
     bySource.set(String(row.sourceInventoryId),row);
   }
   const stateById=new Map(states.map(s=>[s.inventoryId,s]));
+  let refreshedSaleSnapshot=false;
   const save=async(s:Row)=>{
     // An undated response must not discard a previously established ordering.
     const remoteUpdatedAt=observedRemoteDate(s,stateById.get(s.inventoryId));
     const result=await p.saveState(remoteUpdatedAt?{...s,remoteUpdatedAt}:s);
     stateById.set(s.inventoryId,result);return result;
+  };
+  const markSaleHolds=async(inventoryIds:string[],sourceId:string)=>{
+    // Write reverse evidence BEFORE the orphan error. A timeout may leave a
+    // conservative hold, but must never leave office's bounded reads unaware.
+    for(const inventoryId of inventoryIds){
+      const state=stateById.get(inventoryId);
+      const saleSplitHolds=[...new Set([...(state?.saleSplitHolds??[]),sourceId])].sort();
+      if(!equal(state?.saleSplitHolds,saleSplitHolds))await save({...state,id:ITEM_PREFIX+inventoryId,inventoryId,
+        ...(!state?{status:'SALE_SPLIT_HOLD'}:{}),saleSplitHolds});
+    }
+  };
+  const clearResolvedSaleHolds=async()=>{
+    const resolved=new Set([...stateById.values()].filter(state=>state.sourceId&&['OK','DELETED'].includes(state.status)).map(state=>String(state.sourceId)));
+    for(const state of stateById.values())if(state.status==='ERROR'&&state.saleSplitHoldInventoryIds?.length)resolved.delete(String(state.sourceId));
+    for(const state of stateById.values())if(Array.isArray(state.saleSplitHolds)&&state.saleSplitHolds.some((id:string)=>resolved.has(id))){
+      const saleSplitHolds=state.saleSplitHolds.filter((id:string)=>!resolved.has(id));
+      await save({...state,saleSplitHolds,...(!saleSplitHolds.length&&state.status==='SALE_SPLIT_HOLD'?{status:'PENDING'}:{})});
+    }
   };
   const statusSummary=()=>({
     rawCount:[...stateById.values()].filter(s=>s.status!=='DELETED'&&s.rawValues&&Object.keys(s.rawValues).length).length,
@@ -142,12 +163,36 @@ export async function runTransition(p:TransitionPort){
     const proposed=await remoteFields(remote,masters);
     let adoptedSale=false;
     if(!active(local)){
-      const matched=unpaidSaleMatch([...byId.values()],proposed.fields,sourceId);
-      if(!matched&&state?.status==='ERROR'&&String(state.error).includes('同じオークションの入金待ち売却在庫'))throw Error(state.error);
-      if(matched){
-        local=await p.inventory(matched.id);
-        if(!local||unpaidSaleMatch([local],proposed.fields,sourceId)?.id!==matched.id)throw Error('同じオークションの入金待ち売却在庫があります。数量・カテゴリ・出品IDの対応を確認するまでZAICO同期を保留します。');
-        state=stateById.get(matched.id)??state;adoptedSale=true;
+      // resolve() may create a master without mutating the run's category
+      // array. Classify the incoming labels, not the potentially older cache.
+      const saleLike=saleLikeCategoryNames(splitCategoryNames(remote.category??''));
+      // The run's initial inventory scan may predate the frozen remote-window
+      // fetch by minutes. Refresh once, only when a new sale-like item appears.
+      // A still-active parent also fences import-before-sale, without waiting
+      // for the automated split's child to exist.
+      if(saleLike&&!refreshedSaleSnapshot){
+        const latest=await p.inventories(),latestSources=new Map<string,Row>();
+        for(const row of latest)if(active(row)&&row.sourceInventoryId){
+          const id=String(row.sourceInventoryId);
+          if(latestSources.has(id))throw Error('同一ZAICO在庫IDの重複があるため同期を停止しました。');
+          latestSources.set(id,row);
+        }
+        byId.clear();bySource.clear();
+        for(const row of latest)byId.set(row.id,row);
+        for(const [id,row] of latestSources)bySource.set(id,row);
+        refreshedSaleSnapshot=true;
+        const newlyLinked=bySource.get(sourceId);
+        if(newlyLinked){local=await p.inventory(newlyLinked.id);state=stateById.get(newlyLinked.id)??state;}
+      }
+      if(!active(local)){
+        const matched=unpaidSaleMatch([...byId.values()],proposed.fields,sourceId);
+        if(!matched&&state?.status==='ERROR'&&String(state.error).includes('同じオークションの入金待ち売却在庫'))throw Error(state.error);
+        if(matched){
+          local=await p.inventory(matched.id);
+          if(!local||unpaidSaleMatch([local],proposed.fields,sourceId)?.id!==matched.id)throw Error('同じオークションの入金待ち売却在庫があります。数量・カテゴリ・出品IDの対応を確認するまでZAICO同期を保留します。');
+          state=stateById.get(matched.id)??state;adoptedSale=true;
+        }
+        if(!matched)assertNoAmbiguousSaleSplit([...byId.values()],proposed.fields,sourceId,saleLike);
       }
     }
     // Recover older creates where ZAICO's generated code was misclassified as
@@ -268,7 +313,9 @@ export async function runTransition(p:TransitionPort){
       // Keep failed payload evidence without replacing the confirmed source
       // snapshot or advancing its ordering watermark from an unapplied item.
       const remoteErrorBackup=await p.archive('remote-error',{remote,error:message(e)});
-      await save({...state,id:ITEM_PREFIX+id,inventoryId:id,sourceId:String(remote.id),remoteErrorBackup,status:'ERROR',error:message(e)});
+      if(e instanceof SaleSplitHoldError)await markSaleHolds(e.inventoryIds,String(remote.id));
+      await save({...state,id:ITEM_PREFIX+id,inventoryId:id,sourceId:String(remote.id),remoteErrorBackup,status:'ERROR',error:message(e),
+        ...(e instanceof SaleSplitHoldError?{saleSplitHoldInventoryIds:e.inventoryIds}:{})});
     }
     // Item baselines make replay safe; avoid thousands of control writes.
     if((index+1)%25===0||index+1===window.remote.length)
@@ -289,6 +336,7 @@ export async function runTransition(p:TransitionPort){
       control=await p.saveControl({...control,work:{...control.work,missingAfter:String(state.sourceId)}});
     }
   }
+  await clearResolvedSaleHolds();
   // An ambiguous sale split must fence new outbound creates, but must not
   // freeze unrelated linked products or the inbound polling watermark.
   const ambiguousSale=()=>[...stateById.values()].some(s=>s.sourceId&&s.status==='ERROR'&&String(s.error).includes('同じオークションの入金待ち売却在庫'));
@@ -333,6 +381,7 @@ export async function runTransition(p:TransitionPort){
     try{
       if(!state?.sourceId){
         if(!local)continue;
+        if(state?.saleSplitHolds?.length||[...stateById.values()].some(s=>s.status==='ERROR'&&Array.isArray(s.saleSplitHoldInventoryIds)&&s.saleSplitHoldInventoryIds.includes(id))){pending++;await checkpoint();continue;}
         if(ambiguousSale()){pending++;await checkpoint();continue;}
         // An explicit local sale hold is scoped to that page. Other uniquely
         // unmatched purchases can proceed once orphan remote guards resolve.

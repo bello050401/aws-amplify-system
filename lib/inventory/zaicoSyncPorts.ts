@@ -1,5 +1,6 @@
 import "server-only";
-import {persistInventoryWithCategories,getInventoryRaw} from "./categoryPersistence";
+import {persistInventoryWithCategories,getInventoryRaw,inventoryDdb,inventoryTable} from "./categoryPersistence";
+import {ScanCommand,type ScanCommandOutput} from '@aws-sdk/lib-dynamodb';
 import type { Schema } from "@/amplify/data/resource";
 import { inventoryAuthMode, serverDataClient } from "@/lib/amplify/dataClient";
 import { clearInventoryCountCache } from "./inventoryCountCache";
@@ -178,6 +179,8 @@ export interface ClaimSourceLinkResult {
 }
 
 export interface ZaicoSyncPort {
+  /** Authoritative parent + sale read before importing an unlinked sale-like source. */
+  saleImportInventories?():Promise<Record<string,unknown>[]>;
   /** Required for ZAICO_BASELINE. Must fail unless the full before-image is durable.
    * The production adapter must also retain image bytes needed for restoration
    * before the normal image-replacement path removes an old storage object.
@@ -247,7 +250,16 @@ async function serverFetchAllZaicoManaged(): Promise<Map<string, InventoryModel>
  * unchanged.
  */
 export function createServerSyncPort(): ZaicoSyncPort {
+  let saleInventoryRead:Promise<Record<string,unknown>[]>|undefined;
   return {
+    async saleImportInventories(){
+      return saleInventoryRead??= (async()=>{
+        const rows:Record<string,unknown>[]=[];let cursor;
+        do{const page:ScanCommandOutput=await inventoryDdb.send(new ScanCommand({TableName:inventoryTable('Inventory'),ExclusiveStartKey:cursor,ConsistentRead:true,
+          ProjectionExpression:'id, #n, sourceInventoryId, externalProductId, market, barcode, customFields, deletedAt, isDeleted, listingPartition',ExpressionAttributeNames:{'#n':'name'}}));rows.push(...page.Items??[]);cursor=page.LastEvaluatedKey;}while(cursor);
+        return rows;
+      })();
+    },
     async findExistingBySourceId(sourceInventoryId) {
       // 不具合修正・ZAICO同期重複根絶指示書(2026-08-30) §11.3/§11.4:
       // 実データで確認されたZAICO在庫ID重複("50666071"等)の根本原因

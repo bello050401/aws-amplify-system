@@ -200,6 +200,9 @@ saleAutomation.addEnvironment('DESKTOP_WAKE_GRAPHQL_URL',backend.data.resources.
 backend.addOutput({custom:{desktopWake:{subscriberFields:desktopWakeSubscriberFields,probeFunctionName:saleAutomation.functionName}}});
 backend.purchaseNotifications.addEnvironment('SALE_AUTOMATION_FUNCTION',saleAutomation.functionName);
 purchaseTable.grantReadWriteData(saleAutomation);
+// Read-only post-sale office evidence; the ZAICO worker remains the sole remote sync writer.
+backend.data.resources.tables.ZaicoTransitionRecord.grantReadData(saleAutomation);
+saleAutomation.addEnvironment('ZAICO_TRANSITION_TABLE_NAME',backend.data.resources.tables.ZaicoTransitionRecord.tableName);
 saleAutomation.addToRolePolicy(new PolicyStatement({actions:['cognito-idp:AdminGetUser','cognito-idp:AdminListGroupsForUser'],resources:[backend.auth.resources.userPool.userPoolArn]}));
 grantInventoryHistoryReferences(saleAutomation);
 backend.generateSku.resources.lambda.grantInvoke(saleAutomation);
@@ -222,7 +225,7 @@ if(process.env.PHOTO_REGISTRATION_TABLE_NAME&&process.env.PHOTO_REGISTRATION_BUC
 new Rule(saleStack,'AutomaticSalesPoll',{schedule:Schedule.rate(Duration.minutes(1)),targets:[new LambdaFunction(saleAutomation,{retryAttempts:0})]});
 new Rule(saleStack,'CatalogMaintenance12Hours',{schedule:Schedule.rate(Duration.hours(12)),targets:[new LambdaFunction(saleAutomation,{retryAttempts:0,event:RuleTargetInput.fromObject({mode:'CATALOG_MAINTENANCE'})})]});
 if(process.env.AWS_APP_ID==='d4hkkg7dty2du'&&process.env.AWS_BRANCH==='claude/inventory-management-system-5vbvc7'){
- new ManagedPolicy(saleStack,'ConfirmedSaleQueueWebInvoke',{roles:[Role.fromRoleName(saleStack,'ConfirmedSaleWebRuntime','BelloAmplifyStagingComputeRole')],statements:[new PolicyStatement({actions:['lambda:InvokeFunction'],resources:[saleAutomation.functionArn]}),new PolicyStatement({actions:['dynamodb:BatchGetItem'],resources:[purchaseTable.tableArn,`arn:aws:dynamodb:${purchaseStack.region}:${purchaseStack.account}:table/BelloEconveniWorkflow`]})]});
+ new ManagedPolicy(saleStack,'ConfirmedSaleQueueWebInvoke',{roles:[Role.fromRoleName(saleStack,'ConfirmedSaleWebRuntime','BelloAmplifyStagingComputeRole')],statements:[new PolicyStatement({actions:['lambda:InvokeFunction'],resources:[saleAutomation.functionArn]}),new PolicyStatement({actions:['dynamodb:BatchGetItem'],resources:[purchaseTable.tableArn,`arn:aws:dynamodb:${purchaseStack.region}:${purchaseStack.account}:table/BelloEconveniWorkflow`]}),new PolicyStatement({actions:['dynamodb:ConditionCheckItem'],resources:[purchaseTable.tableArn,backend.data.resources.tables.Inventory.tableArn,backend.data.resources.tables.ZaicoTransitionRecord.tableArn,`arn:aws:dynamodb:${purchaseStack.region}:${purchaseStack.account}:table/BelloEconveniWorkflow`]})]});
 }
 new Alarm(saleStack,'AutomaticSalesErrors',{metric:saleAutomation.metricErrors({period:Duration.minutes(5)}),threshold:1,evaluationPeriods:1,treatMissingData:TreatMissingData.NOT_BREACHING});
 backend.addOutput({custom:{saleAutomation:{functionName:saleAutomation.functionName}}});

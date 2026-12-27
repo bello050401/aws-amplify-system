@@ -1,6 +1,6 @@
 import {createInventoryPersistence} from '@/lib/inventory/categoryPersistenceCore';
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, PutCommand, UpdateCommand, ScanCommand, GetCommand, DeleteCommand } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBDocumentClient, PutCommand, UpdateCommand, ScanCommand, GetCommand, DeleteCommand,type ScanCommandOutput } from "@aws-sdk/lib-dynamodb";
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { LambdaClient, InvokeCommand } from "@aws-sdk/client-lambda";
 import { randomUUID, createHash } from "node:crypto";
@@ -233,7 +233,16 @@ async function removeImage(path: string): Promise<void> {
 }
 
 export function createLambdaSyncPort(): ZaicoSyncPort {
+  let saleInventoryRead:Promise<Record<string,unknown>[]>|undefined;
   return {
+    async saleImportInventories(){
+      return saleInventoryRead??= (async()=>{
+        const rows:Record<string,unknown>[]=[];let cursor;
+        do{const page:ScanCommandOutput=await ddb.send(new ScanCommand({TableName:INVENTORY_TABLE,ExclusiveStartKey:cursor,ConsistentRead:true,
+          ProjectionExpression:'id, #n, sourceInventoryId, externalProductId, market, barcode, customFields, deletedAt, isDeleted, listingPartition',ExpressionAttributeNames:{'#n':'name'}}));rows.push(...page.Items??[]);cursor=page.LastEvaluatedKey;}while(cursor);
+        return rows;
+      })();
+    },
     findExistingBySourceId,
     fetchAllZaicoManaged,
     findOrCreateCategory: (name) => findOrCreateMasterEntry(CATEGORY_TABLE, name),
