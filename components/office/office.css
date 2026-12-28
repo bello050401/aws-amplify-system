@@ -208,12 +208,13 @@
 .office-room .seat-wrap>button.report-tag{position:absolute;z-index:3;top:0;left:50%;transform:translateX(-50%);white-space:nowrap;background:#a9471b;color:white;border:2px solid white;border-radius:18px;font-size:12px;font-weight:700;line-height:1.3;padding:5px 10px;box-shadow:0 2px 5px #51341126}
 .office-room .seat-wrap>button.report-tag.completed{background:#126550}
 .office-room .report-tag:after{content:"";position:absolute;inset:-7px -3px}
+.office-detail .office-close{position:sticky;top:0;background:#fffef9!important;z-index:2;min-width:40px;min-height:40px}
 @media screen and (max-width:800px){
  .office-app,.office-app .office-layout,.office-app .office-main,.office-app .office-mobile-tabs{min-width:0;max-width:100%;box-sizing:border-box}
  .office-app .office-mobile-tabs button{min-width:0;width:auto;flex:1 1 0;padding-inline:2px}
  .office-app aside.office-detail{box-sizing:border-box;position:fixed;inset:auto 10px max(10px,env(safe-area-inset-bottom));width:calc(100vw - 20px);max-width:calc(100vw - 20px);max-height:82dvh;margin:0;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:12px 14px 20px;z-index:100}
  .office-detail h2{font-size:16px;line-height:1.5}
- .office-detail .office-close{position:sticky;top:0;background:#fffef9!important;z-index:2;min-width:40px;min-height:40px}
+
  .office-detail :is(input,textarea,select,pre){box-sizing:border-box;max-width:100%;min-width:0;white-space:pre-wrap}
  .office-app .floor .seat-wrap>button.report-tag{font-size:11px;padding:3px 7px}
 }
