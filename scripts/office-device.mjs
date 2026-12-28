@@ -109,6 +109,11 @@ export async function hydrate(job,fetchPart){
  if(text.length!==size||!text.startsWith(job.text)||createHash('sha256').update(text).digest('hex')!==hash)throw Error('document integrity')
  return {...job,text}
 }
+// Inline answers extend text, while document and team answers are delivered separately.
+export function workKey(job){
+ if(!job.reply&&!job.text.includes('\n追加回答：'))return job.id
+ return createHash('sha256').update(JSON.stringify([job.id,job.text,job.reply])).digest('hex')
+}
 export async function execute(job,signal,root=repo,renew){
  const greeting=job.agent==='dev'&&greetingOnly(job.text)
  const dev=job.agent==='dev'&&!greeting
@@ -118,7 +123,7 @@ export async function execute(job,signal,root=repo,renew){
   const r=await desktop(job,signal,renew)
   return {failed:!r.success,result:r.body}
  }
- const workId=job.reply?createHash('sha256').update(job.id+job.attempt).digest('hex'):job.id
+ const workId=workKey(job)
  if(dev)mkdirSync(workHome,{recursive:true})
  const work=dev?join(workHome,workId):mkdtempSync(join(home,'readonly-'))
  const git=(...args)=>execFileSync('git',['-C',root,...args],{env:safe(),windowsHide:true,encoding:'utf8',timeout:60000})
@@ -269,7 +274,7 @@ async function loop(){
       if(check.digest!==d.account||check.state!=='ready')throw Error('account')
      }
      current.controller.signal.throwIfAborted()
-     return hydrate(r.job,readPart=>send({state,account:a,attempt:r.job.attempt,readPart}))})().then(job=>execute(job,current.controller.signal,repo,()=>new Promise((ok,no)=>{current.ready=ok;current.controller.signal.addEventListener('abort',()=>no(Error('lease')),{once:true})}))).then(result=>current.answer=typeof result==='string'?{result}:result,e=>current.answer={failed:true,result:/^release [a-f0-9-]{36}$/.test(e.message)?'本番反映未確認。指定PCのCodex履歴 '+e.message.slice(8):'実行を停止しました。端末と作業差分を確認してください。'})
+     return hydrate(r.job,readPart=>send({state,account:a,attempt:r.job.attempt,readPart}))})().then(job=>execute(job,current.controller.signal,repo,()=>new Promise((ok,no)=>{current.ready=ok;current.controller.signal.addEventListener('abort',()=>no(Error('lease')),{once:true})}))).then(result=>current.answer=typeof result==='string'?{result}:result,e=>current.answer={failed:true,result:/^release [a-f0-9-]{36}$/.test(e.message)?'本番反映未確認。指定PCのCodex履歴 '+e.message.slice(8):e.message==='inspect'?'同じ依頼の作業記録があるため重複実行を停止しました。前回の作業結果を確認してください。':'指定PCで処理を完了できませんでした。再実行前に履歴と作業差分を確認してください。'})
    }
   }catch{
    if(active&&!retryPoll(active,active.last)){

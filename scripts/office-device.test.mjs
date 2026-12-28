@@ -54,3 +54,13 @@ test('stalled renewal cancels independently of polling',async()=>{
  await new Promise(resolve=>setTimeout(resolve,35))
  assert(active.controller.signal.aborted)
 })
+
+import {workKey} from './office-device.mjs'
+test('new inline answer gets an isolated worktree, retries reuse the same key',()=>{
+ const first={id:'a'.repeat(64),text:'質問'}
+ const next={...first,text:first.text+'\n追加回答：改善してください'}
+ assert.equal(workKey(first),first.id)
+ assert.notEqual(workKey(next),first.id)
+ assert.equal(workKey(next),workKey({...next,attempt:'retry'}))
+ assert.notEqual(workKey({...next,text:next.text+'\n追加回答：続き'}),workKey(next))
+})

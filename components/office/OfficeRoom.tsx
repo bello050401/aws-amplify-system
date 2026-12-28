@@ -26,7 +26,7 @@ export function departments(agents:OfficeAgent[]){
   return sales?i===2:i===4;
  })})).filter(group=>group.members.length);
 }
-export function OfficeRoom({agents,tasks,paused,select,selected}:{selected?:OfficeAgent["id"]|null;agents:OfficeAgent[];tasks:OfficeTask[];paused:boolean;select:(id:OfficeAgent['id'])=>void}){
+export function OfficeRoom({openReport,viewer,seen,agents,tasks,paused,select,selected}:{openReport:(id:string)=>void;viewer:string;seen:Record<string,string>;selected?:OfficeAgent["id"]|null;agents:OfficeAgent[];tasks:OfficeTask[];paused:boolean;select:(id:OfficeAgent['id'])=>void}){
  const prior=useRef(tasks);
  const [done,setDone]=useState<string[]>([]);
  useEffect(()=>{
@@ -41,10 +41,19 @@ export function OfficeRoom({agents,tasks,paused,select,selected}:{selected?:Offi
   <div className="office-desks">{departments(agents).map(({name,members})=><section className={'desk-zone'+(members.length>1||name==='大原直属'?' wide':'')} key={name}><h3>{name}</h3><div>{members.map(agent=>{const index=agents.indexOf(agent)%3;const running=tasks.find(t=>t.agent===agent.id&&t.status==='running');
   const task=running??representativeTask(tasks,agent.id);
   const finished=!paused&&!running&&done.includes(agent.id);
-  return <button aria-pressed={selected===agent.id} data-motion={paused?'paused':running?'working':finished?'done':task?.status==='queued'?'ready':task&&['waiting_input','waiting_approval','waiting_dependency','failed'].includes(task.status)?'waiting':'idle'} key={agent.id} className={'office-seat office-seat-'+index} onClick={()=>select(agent.id)} aria-label={agent.name+'に依頼する'}>
-   <span className="office-bubble">{paused?'一時停止中':finished?'できました！':task&&!['completed','cancelled'].includes(task.status)?statusLabel[task.status]:'いつでもどうぞ'}</span>
+  const reports=tasks.filter(t=>{
+   if(t.agent!==agent.id||!['completed','failed','waiting_input','waiting_approval'].includes(t.status)||t.status==='completed'&&!t.result?.trim())return false
+   const key='bello:report:'+viewer+':'+t.id
+   try{return (seen[key]??localStorage.getItem(key))!==t.updatedAt}catch{return seen[key]!==t.updatedAt}
+  }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))
+  const latest=reports[0]
+  const notice=latest?.status==='completed'||latest?.status==='waiting_input'&&latest.result?.trim()?'報告あり':'要確認'
+  return <div className="seat-wrap" key={agent.id}>
+   {latest&&<button type="button" className={'report-tag '+latest.status} aria-label={agent.name+'の'+notice+' '+reports.length+'件'} onClick={()=>openReport(latest.id)}>{notice} {reports.length}</button>}
+   <button aria-pressed={selected===agent.id} data-motion={paused?'paused':running?'working':finished?'done':task?.status==='queued'?'ready':task&&['waiting_input','waiting_approval','waiting_dependency','failed'].includes(task.status)?'waiting':'idle'} key={agent.id} className={'office-seat office-seat-'+index} onClick={()=>select(agent.id)} aria-label={agent.name+'に依頼する'}>
+   <span style={latest?{visibility:"hidden"}:undefined} className="office-bubble">{paused?'一時停止中':finished?'できました！':task&&!['completed','cancelled'].includes(task.status)?statusLabel[task.status]:'いつでもどうぞ'}</span>
    <Friend i={index} variant={agents.indexOf(agent)>=3?1:0}/>
    <strong>{agent.avatar && <span aria-hidden="true">{agent.avatar.slice(0,8)} </span>}<Name a={agent}/></strong><span className="office-duty">{brief(agent)}</span><span className="office-seat-work">{task&&!['completed','cancelled'].includes(task.status)?task.text:'新しい仕事を待っています'}</span>
-  </button>;})}</div></section>)}</div>
+  </button></div>;})}</div></section>)}</div>
  </div>;
 }
