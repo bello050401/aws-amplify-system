@@ -49,7 +49,7 @@ export function OfficeRoom({openReport,viewer,seen,agents,tasks,paused,select,se
   const latest=reports[0]
   const notice=latest?.status==='completed'||latest?.status==='waiting_input'&&latest.result?.trim()?'報告あり':'要確認'
   return <div className="seat-wrap" key={agent.id}>
-   {latest&&<button type="button" className={'report-tag '+latest.status} aria-label={agent.name+'の'+notice+' '+reports.length+'件'} onClick={()=>openReport(latest.id)}>{notice} {reports.length}</button>}
+   {latest&&<button type="button" className={'report-tag '+latest.status} aria-label={agent.name+'の'+notice+' '+reports.length+'件'} onClick={()=>openReport(latest.id)}>{notice} {reports.length}件</button>}
    <button aria-pressed={selected===agent.id} data-motion={paused?'paused':running?'working':finished?'done':task?.status==='queued'?'ready':task&&['waiting_input','waiting_approval','waiting_dependency','failed'].includes(task.status)?'waiting':'idle'} key={agent.id} className={'office-seat office-seat-'+index} onClick={()=>select(agent.id)} aria-label={agent.name+'に依頼する'}>
    <span style={latest?{visibility:"hidden"}:undefined} className="office-bubble">{paused?'一時停止中':finished?'できました！':task&&!['completed','cancelled'].includes(task.status)?statusLabel[task.status]:'いつでもどうぞ'}</span>
    <Friend i={index} variant={agents.indexOf(agent)>=3?1:0}/>
