@@ -26,6 +26,7 @@ test('only authenticated missing links can request normal revalidation once',()=
 })
 test('never process non-stop or outstanding secondary listing',async()=>{
  process.env.CONVERSATION_TABLE_NAME='Conversation-test'
+ if(!require('node:fs').existsSync(require('node:path').join(__dirname,'office-sale-reconcile.cjs')))require('node:child_process').execFileSync(process.execPath,['scripts/build-office-sale.cjs'],{cwd:require('node:path').resolve(__dirname,'..')})
  const {reconcile}=require('./office-sale-reconcile.cjs')
  const p={remaining:0,availableQuantity:0,state:'ATTENTION',soldChannel:'YAHOO',listingIds:{BASE:'123'},rows:[{channel:'BASE',externalId:'123',operation:'STOP'},{channel:'MERCARI_SHOPS',state:'READY'}]}
  assert.equal(await reconcile(p),undefined)
