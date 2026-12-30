@@ -268,7 +268,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
     processed++;if(result.state==='SALE_AUTO_COMPLETE')complete++;if(result.state==='SALE_AUTO_ATTENTION')attention++;
    }catch(e){
     job.attempts++;job.reason=safeCode(e);job.updatedAt=new Date().toISOString();
-    job.state=[MERCARI_RECORDED_SALE_REASON,CHANNEL_RECORDED_SALE_REASON].includes(job.reason)||job.attempts>=3?'SALE_AUTO_ATTENTION':'SALE_AUTO_ACTIVE';if([MERCARI_RECORDED_SALE_REASON,CHANNEL_RECORDED_SALE_REASON].includes(job.reason))job.phase='REVIEW';job.nextAt=Date.now()+300000;
+    job.state=[MERCARI_RECORDED_SALE_REASON,CHANNEL_RECORDED_SALE_REASON].includes(job.reason)||job.attempts>=3?'SALE_AUTO_ATTENTION':'SALE_AUTO_ACTIVE';if([MERCARI_RECORDED_SALE_REASON,CHANNEL_RECORDED_SALE_REASON].includes(job.reason))job.phase='REVIEW';job.nextAt=Date.now()+60000;
     await save(job);await reportSaleAutomationFailure(job.candidateId,job.phase,job.reason);await officeRefresh(job.candidateId,true);attention++;
    }
   }

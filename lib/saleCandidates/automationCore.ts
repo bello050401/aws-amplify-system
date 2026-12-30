@@ -31,14 +31,14 @@ export async function runAutomaticSale(job:AutomationJob,p:AutomationPorts):Prom
    c=refreshed;d=await p.decide(c);
   }
   if(d.kind==='REVIEW')return attention(d.reason);
-  if(d.kind==='WAIT'){job.phase='WAITING';job.reason=d.reason;job.nextAt=p.now()+300000;await save();return job;}
+  if(d.kind==='WAIT'){job.phase='WAITING';job.reason=d.reason;job.nextAt=p.now()+60000;await save();return job;}
   // A read-only corroboration adapter may CAS-enrich facts while deciding.
   const current=await p.candidate();
   if(!current||current.state!=='PENDING')return attention('STOCK_CHANGED');
-  if(current.updatedAt!==c.updatedAt){c=current;d=await p.decide(c);if(d.kind==='REVIEW')return attention(d.reason);if(d.kind==='WAIT'){job.phase='WAITING';job.reason=d.reason;job.nextAt=p.now()+300000;await save();return job;}}
+  if(current.updatedAt!==c.updatedAt){c=current;d=await p.decide(c);if(d.kind==='REVIEW')return attention(d.reason);if(d.kind==='WAIT'){job.phase='WAITING';job.reason=d.reason;job.nextAt=p.now()+60000;await save();return job;}}
   const prepared=await p.prepare(c,d.request);
   if(prepared.status==='REVIEW')return attention(prepared.reason??'PRE_SALE_REVIEW_REQUIRED');
-  if(prepared.status==='WAIT'){job.phase='WAITING';job.reason=prepared.reason??'PRE_SALE_WAITING';job.nextAt=prepared.nextAt??p.now()+300000;await save();return job;}
+  if(prepared.status==='WAIT'){job.phase='WAITING';job.reason=prepared.reason??'PRE_SALE_WAITING';job.nextAt=prepared.nextAt??p.now()+60000;await save();return job;}
   job.phase='SALE';delete job.reason;await save();
   await p.sell(c,d.request);
   c=await p.candidate();if(c?.state!=='DONE'||!c.result)throw Error('SALE_RESULT_UNCONFIRMED');
@@ -50,7 +50,7 @@ export async function runAutomaticSale(job:AutomationJob,p:AutomationPorts):Prom
  if(plan.state==='EXECUTING'){job.nextAt=plan.executionLeaseUntil??plan.expiresAt;await save();return job;}
  if(plan.rows.some(r=>r.channel===plan.soldChannel&&!((plan.availableQuantity??plan.remaining)>0&&(r.channel==='YAHOO'&&r.operation==='RELIST'||r.channel==='MERCARI_SHOPS'&&r.operation==='STOCK'))&&!((saleResult.quantityDeferred||c.yahooPaymentState==='WAITING')&&r.operation==='MANUAL')))return attention('SOLD_CHANNEL_PROTECTED');
  if(plan.state==='REVIEW'&&(plan.rows.every(r=>r.state==='DONE')||plan.rows.some(r=>r.state==='READY')))plan=await p.execute(plan);
- if(c.result.quantityDeferred||c.yahooPaymentState==='WAITING'){job.phase='WAITING';job.reason='WAITING_PAYMENT';job.nextAt=p.now()+300000;await save();return job;}
+ if(c.result.quantityDeferred||c.yahooPaymentState==='WAITING'){job.phase='WAITING';job.reason='WAITING_PAYMENT';job.nextAt=p.now()+60000;await save();return job;}
  // Bounded server recovery re-reads the durable unknown BASE STOP. The planner
  // preserves VERIFY_REQUIRED and cannot generate another external approval.
  if(plan.rows.some(r=>r.channel==='BASE'&&r.operation==='STOP'&&r.state==='VERIFY_REQUIRED')&&plan.rows.every(r=>r.state==='DONE'||r.channel==='BASE'&&r.operation==='STOP'&&r.state==='VERIFY_REQUIRED')&&(job.baseStopChecks??0)<3){

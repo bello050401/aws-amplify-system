@@ -115,6 +115,13 @@ export function workKey(job){
  return createHash('sha256').update(JSON.stringify([job.id,job.text,job.reply])).digest('hex')
 }
 export async function execute(job,signal,root=repo,renew){
+ let saleReceipt=''
+ if(job.agent==='analysis'&&job.readOnly===true&&job.text.startsWith('自動売却業務の売却処理担当への検知通知')&&job.attempt){
+  try{
+   const role=await import('./office-sale-role.cjs')
+   saleReceipt=await role.default.assign(job,signal)
+  }catch{signal.throwIfAborted();saleReceipt='売却担当の実行記録を作成できません。標準処理の結果を要確認。'}
+ }
  const greeting=job.agent==='dev'&&greetingOnly(job.text)
  const dev=job.agent==='dev'&&!greeting
  if(!/^[a-f0-9]{64}$/.test(job.id)||!['analysis','dev','listing'].includes(job.agent))throw Error('invalid')
@@ -215,6 +222,7 @@ export async function execute(job,signal,root=repo,renew){
  }
  if(job.agent==='dev'){if(!thread)throw Error('no history');out+='\n指定PCのCodex履歴 '+thread}
  signal.throwIfAborted()
+ if(saleReceipt)out=saleReceipt+'\n'+out.slice(0,7600)
  return failed?{failed:true,result:out}:decision?{decision,result:out}:out
  }
 }
@@ -231,6 +239,15 @@ async function loop(){
  const d=JSON.parse(protect(readFileSync(keyFile,'utf8'),false))
  const binding=JSON.parse(readFileSync(keyFile+'.paired','utf8'))
  if(binding.id!==d.id)throw Error('binding')
+ let saleBusy=false,nextSale=0
+ function tickSale(){
+  if(saleBusy||Date.now()<nextSale)return
+  saleBusy=true
+  nextSale=Date.now()+60000
+  const child=spawn(process.execPath,[join(repo,'scripts','office-sale-tick.cjs')],{cwd:repo,env:safe(),windowsHide:true,stdio:'ignore',timeout:110000})
+  child.once('error',()=>{saleBusy=false})
+  child.once('close',()=>{saleBusy=false})
+ }
  const running=new Map()
  let health,tail=Promise.resolve()
  // Serialize signed device updates only. Codex processes run independently.
@@ -259,6 +276,7 @@ async function loop(){
    if(state!=='ready')for(const x of live)x.controller.abort()
    const r=await send({state,desktopV2:true,documents:true,account:a,attempt:active?.attempt,...active?.answer})
    ready=state==='ready'&&!r.stop
+   if(ready&&binding.dev)tickSale()
    if(active&&r.continue&&!active.controller.signal.aborted&&state==='ready')renewWatch(active,start)
    if(active?.ready&&r.continue&&state==='ready'&&!active.controller.signal.aborted){active.ready();delete active.ready}
    if(active&&(r.stop||r.accepted||active.controller.signal.aborted)){
