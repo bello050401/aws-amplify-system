@@ -126,7 +126,7 @@ test('another location keeps sold-channel stock continuation authorized when sou
  await runAutomaticSale(f.job,f.p);assert.equal(f.counts().saleWrites,0);assert.equal(f.counts().stopWrites,1);
 });
 
-test('paid Yahoo automation keeps unknown fee blank instead of a percentage estimate',()=>{
- const d=decide({channel:'YAHOO',source:'GMAIL',senderAuthenticated:true,verifiedSaleFacts:true,yahooStatus:'AWAITING_SHIPMENT',yahooAuthenticatedWonAt:now,yahooPaymentNotice:{gmailId:'paid',receivedAt:now},quantity:1,shipping:0,identifierType:'AUCTION',orderId:'r1240092475',externalListingId:'r1240092475'});
- assert.equal(d.kind,'SELL');if(d.kind==='SELL'){assert.equal(d.request.saleCommission,null);assert.equal(d.request.awaitingYahooPayment,undefined);assert.equal(d.request.saleEndDate,'2026-11-08');}
+test('paid Yahoo calculates the fee on hammer price only',()=>{
+ const d=decide({channel:'YAHOO',source:'GMAIL',senderAuthenticated:true,verifiedSaleFacts:true,yahooStatus:'AWAITING_SHIPMENT',yahooAuthenticatedWonAt:now,yahooPaymentNotice:{gmailId:'paid',receivedAt:now},quantity:1,shipping:11000,orderTotal:21000,identifierType:'AUCTION',orderId:'r1240092475',externalListingId:'r1240092475'});
+ assert.equal(d.kind,'SELL');if(d.kind==='SELL'){assert.equal(d.request.saleCommission,999);assert.equal(d.request.awaitingYahooPayment,undefined);assert.equal(d.request.saleEndDate,'2026-11-08');}
 });

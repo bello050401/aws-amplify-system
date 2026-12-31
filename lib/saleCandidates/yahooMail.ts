@@ -30,7 +30,7 @@ export function parseYahooMail(mail:PurchaseMail,text:string):SaleCandidate[]{
  // Start price, remaining stock, shipping and payment total must never become the sale unit price.
  const price=stage==='WON'?(yen(field(text,'落札価格'))??yen(field(text,'落札金額'))):null;
  const shipping=yen(field(text,'送料'))??yen(field(text,'配送料'));
- const orderTotal=yen(field(text,'合計金額'))??yen(field(text,'支払い金額'));
+ const orderTotal=yen(field(text,'合計金額'))??yen(field(text,'支払い金額'))??yen(field(text,'決済金額'))??yen(field(text,'お支払い金額'));
  const rawCount=stage==='WON'?field(text,'落札数量'):'';
  const count=rawCount.match(/^(\d+)(?:\s*(?:個|点|台|脚|セット))?$/)?.[1];
  const quantity=count&&Number.isSafeInteger(Number(count))&&Number(count)>0?Number(count):null;

@@ -13,7 +13,7 @@ import {isWholesaleMarket} from './wholesaleAmounts';
 import {stockCountTitle} from './stockCountTitle';
 import {withSoldChannelTitle} from './soldChannelTitle';
 import {managedStockTitleChange,hasManagedStockTitle,managedTitleBase} from './managedStockTitle';
-import {paymentDate,type YahooPaymentPlan,type YahooStockReservation} from '../saleCandidates/yahooPaymentModel';
+import {yahooPaidFields,paymentDate,type YahooPaymentPlan,type YahooStockReservation} from '../saleCandidates/yahooPaymentModel';
 
 type Row = Record<string, unknown>;
 export interface SoldOutPorts {
@@ -79,7 +79,8 @@ export function createSoldOutService(ports: SoldOutPorts) {
     if(payment?.waiting&&!unpaid)throw new SoldOutError('INVALID','未入金のカテゴリを確認してください。');
     if(request.sourceCandidateId&&!masters.some(c=>['販売中','出品中','出品待ち','撮影待ち','補修待ち'].includes(c.name)&&before.includes(c.id)))throw new SoldOutError('INVALID','この商品は売却候補の対象カテゴリから外れています。商品を選び直してください。');
     const unlistedIntent=request.withoutEconveniListing===true?{withoutEconveniListing:true as const}:{};
-    const saleCustom={...(isWholesaleMarket(request.market)?{__belloWholesaleAmounts:{version:1,saleBasis:'total',costBasis:'total',soldQuantity:request.quantity}}:{}),...(request.pricing||request.saleShippingReceived!==undefined||request.sourceCandidateId||payment||request.withoutEconveniListing===true?{__belloSale:{...request.pricing,physicalQuantity:request.quantity,total:request.salePrice,commissionTotal:request.saleCommission,sourceInventoryId:source.id,...unlistedIntent,...(request.saleShippingReceived!==undefined?{shippingReceived:request.saleShippingReceived}:{})}}:{}),...(payment?{__belloYahooPayment:{candidateId:payment.candidateId,auctionId:payment.auctionId,state:payment.waiting?'WAITING':'APPLIED',...(payment.waiting?{unpaidCategoryId:unpaid!.id}:{paidAt:payment.paidAt})}}:{})};
+    const paid=payment&&!payment.waiting?yahooPaidFields(payment.amounts,request.salePrice,request.saleCommission,request.saleShippingReceived):undefined;
+    const saleCustom={...(paid?.saleShippingCost!==undefined?{saleShippingCost:paid.saleShippingCost}:{}),...(isWholesaleMarket(request.market)?{__belloWholesaleAmounts:{version:1,saleBasis:'total',costBasis:'total',soldQuantity:request.quantity}}:{}),...(request.pricing||request.saleShippingReceived!==undefined||request.sourceCandidateId||payment||request.withoutEconveniListing===true?{__belloSale:{...request.pricing,physicalQuantity:request.quantity,total:paid?.salePrice??request.salePrice,commissionTotal:paid?.saleCommission??request.saleCommission,sourceInventoryId:source.id,...unlistedIntent,...(request.saleShippingReceived!==undefined?{shippingReceived:request.saleShippingReceived}:{}),...paid?.metadata,...(paid&&request.pricing?{unitCommission:paid.saleCommission/request.pricing.units}:{})}}:{}),...(payment?{__belloYahooPayment:{candidateId:payment.candidateId,auctionId:payment.auctionId,state:payment.waiting?'WAITING':'APPLIED',...(payment.waiting?{unpaidCategoryId:unpaid!.id}:{paidAt:payment.paidAt})}}:{})};
     if (before.includes(soldMaster[0].id)) throw new SoldOutError('INVALID','この商品はすでに売り切れです。');
     const activeIds=masters.filter(c=>['販売中','出品中'].includes(c.name)).map(c=>c.id);
     const after = [...before.filter(id=>!activeIds.includes(id)&&(!payment||!unpaidMasters.some(c=>c.id===id))),soldMaster[0].id,...(payment?.waiting?[unpaid!.id]:[])];
@@ -107,6 +108,7 @@ export function createSoldOutService(ports: SoldOutPorts) {
     const soldId = split ? randomUUID() : source.id;
     const changes: Row = {name:saleTitle(hasManagedStockTitle(source)?managedTitleBase(request.name,source):stockCountTitle(request.name,request.quantity),request.pricing),quantity:request.quantity,categoryId:after[0],categoryIds:after,saleEndDate:payment?.waiting?null:request.saleEndDate,externalProductId:request.externalProductId.trim(),market:request.market,salePrice:request.salePrice,purchasePrice:cost.purchasePrice,updatedAt:now,listUpdatedAt:now,updatedBy:actor};
     if(request.saleCommission!==undefined)changes.saleCommission=request.saleCommission;
+    if(paid){changes.salePrice=paid.salePrice;changes.saleCommission=paid.saleCommission;}
     const result: SoldOutResult = {sourceId:source.id,soldId,remainingQuantity:source.quantity-request.quantity,soldQuantity:request.quantity,updatedAt:now,...unlistedIntent};
     let images: unknown[] = [];
     const writes: InventoryTransaction = [...unlistedChecks,...directChecks];
@@ -141,7 +143,7 @@ export function createSoldOutService(ports: SoldOutPorts) {
       writes.push(...persistence.categoryLinkChanges(source.id,currentCategories,after,now));
     }
     const oldValue=JSON.stringify({quantity:source.quantity,name:source.name,categoryIds:before,saleEndDate:source.saleEndDate,externalProductId:source.externalProductId,market:source.market,salePrice:source.salePrice,purchasePrice:source.purchasePrice});
-    const history = {inventoryId:source.id,fieldName:'売却登録',oldValue,newValue:JSON.stringify({requestHash:digest,result,changes:{...changes,name:soldValues(changes).name},...(request.saleShippingReceived!==undefined?{shippingReceived:request.saleShippingReceived}:{}),...(split?{remainingName:hasManagedStockTitle(source)?managedStockTitleChange({quantity:result.remainingQuantity},source).name:stockCountTitle(source.name,result.remainingQuantity)}:{})}),changedBy:actor,changedAt:now,createdAt:now,updatedAt:now,__typename:'InventoryHistory'};
+    const history = {inventoryId:source.id,fieldName:'売却登録',oldValue,newValue:JSON.stringify({requestHash:digest,result,changes:{...changes,name:soldValues(changes).name},...(paid?paid.metadata:request.saleShippingReceived!==undefined?{shippingReceived:request.saleShippingReceived}:{}),...(split?{remainingName:hasManagedStockTitle(source)?managedStockTitleChange({quantity:result.remainingQuantity},source).name:stockCountTitle(source.name,result.remainingQuantity)}:{})}),changedBy:actor,changedAt:now,createdAt:now,updatedAt:now,__typename:'InventoryHistory'};
     writes.push({Put:{TableName:table('InventoryHistory'),Item:{...history,id:receiptId},ConditionExpression:'attribute_not_exists(id)'}});
     if(split) writes.push({Put:{TableName:table('InventoryHistory'),Item:{...history,id:`${receiptId}:SPLIT`,inventoryId:soldId,fieldName:'売却分を分割'}}});
     if(ports.saleCommit)writes.push(...ports.saleCommit(result,now));

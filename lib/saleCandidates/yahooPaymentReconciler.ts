@@ -5,7 +5,7 @@ import {inventoryCategoryIds} from '../inventory/categories';
 import {parseCustomFields,stringifyCustomFields} from '../inventory/customFieldsCodecCore';
 import {withHumanEdits} from '../inventory/humanEdits';
 import type {SaleCandidate} from './model';
-import {yahooPaymentPlan,paymentDate,yahooPaymentKey,YAHOO_PAYMENT_QUEUE_STATE,type YahooStockReservation} from './yahooPaymentModel';
+import {yahooPaidFields,yahooPaymentPlan,paymentDate,yahooPaymentKey,YAHOO_PAYMENT_QUEUE_STATE,type YahooStockReservation} from './yahooPaymentModel';
 import {createSoldOutService,type SoldOutPorts} from '../inventory/soldOutCore';
 import type {SoldOutRequest} from '../inventory/soldOutInput';
 
@@ -43,8 +43,10 @@ export function createYahooPaymentReconciler(db:DynamoDBDocumentClient,candidate
   if(!categories.every(Boolean)||categories.some(c=>['販売中','出品中'].includes(c!.name))||!categories.some(c=>c!.name==='売り切れ')||!categories.some(c=>c!.id===marker.unpaidCategoryId&&['入金待ち','未入金'].includes(c!.name)))throw conflict();
   const after=before.filter(id=>id!==marker.unpaidCategoryId);
   const now=new Date(Math.max(Date.now(),Date.parse(item.updatedAt)+1,Date.parse(candidate.updatedAt)+1)).toISOString();
-  const changes={categoryId:after[0],categoryIds:after,saleEndDate:paymentDate(payment.paidAt!),updatedAt:now,listUpdatedAt:now,updatedBy:'ヤフオク入金確認'};
-  const values={...changes,customFields:stringifyCustomFields({...withHumanEdits(item,changes,custom,custom??undefined),__belloYahooPayment:{...marker,state:'APPLIED',paidAt:payment.paidAt,appliedAt:now}})};
+  const sale=custom?.__belloSale as Record<string,unknown>|undefined;
+  const paid=yahooPaidFields(payment.amounts,item.salePrice,item.saleCommission,sale?.shippingReceived);
+  const changes={...(paid?{salePrice:paid.salePrice,saleCommission:paid.saleCommission}:{}),categoryId:after[0],categoryIds:after,saleEndDate:paymentDate(payment.paidAt!),updatedAt:now,listUpdatedAt:now,updatedBy:'ヤフオク入金確認'};
+  const values={...changes,customFields:stringifyCustomFields({...withHumanEdits(item,changes,custom,custom??undefined),...(paid?{__belloSale:{...sale,...paid.metadata,total:paid.salePrice,commissionTotal:paid.saleCommission},...(paid.saleShippingCost!==undefined?{saleShippingCost:paid.saleShippingCost}:{})}:{}),__belloYahooPayment:{...marker,state:'APPLIED',paidAt:payment.paidAt,appliedAt:now}})};
   const entries=Object.entries(values),historyId='YAHOO_PAYMENT:'+candidate.id;
   await sendInventoryHistoryCommand(db, new TransactWriteCommand({TransactItems:[
    {Update:{TableName:table('Inventory'),Key:{id:item.id},UpdateExpression:'SET '+entries.map((_,i)=>`#f${i}=:v${i}`).join(','),ConditionExpression:'updatedAt=:version AND quantity=:quantity AND attribute_not_exists(outboundBatchId) AND attribute_not_exists(outboundArrivalBatchId)',ExpressionAttributeNames:Object.fromEntries(entries.map(([k],i)=>['#f'+i,k])),ExpressionAttributeValues:{...Object.fromEntries(entries.map(([,v],i)=>[':v'+i,v])),':version':item.updatedAt,':quantity':queue.soldQuantity}}},
@@ -67,7 +69,7 @@ export function createYahooPaymentReconciler(db:DynamoDBDocumentClient,candidate
     try{if(await settle(queue)==='applied')applied++;}
     catch(e){
      // Lost responses/concurrent invocations are harmless: the durable state is read again on the next pass.
-     errors++;const code=((e as Error).message==='PAYMENT_INVENTORY_CONFLICT'||(e as {code?:string}).code==='CONFLICT'||(e as {code?:string}).code==='INVALID')?'商品が変更されています。入金待ちの商品情報を確認してください。':'入金後の更新を再試行します。';
+     errors++;const code=(e as Error).message==='YAHOO_PAYMENT_AMOUNT_CONFLICT'?'落札額・受取送料・決済金額が一致しません。受取明細を確認してください。':((e as Error).message==='PAYMENT_INVENTORY_CONFLICT'||(e as {code?:string}).code==='CONFLICT'||(e as {code?:string}).code==='INVALID')?'商品が変更されています。入金待ちの商品情報を確認してください。':'入金後の更新を再試行します。';
      await db.send(new UpdateCommand({TableName:candidateTable,Key:{id:queue.candidateId},UpdateExpression:'SET yahooPaymentError=:error',ConditionExpression:'#s=:done AND yahooPaymentState=:waiting',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':error':code,':done':'DONE',':waiting':'WAITING'}})).catch(()=>{});
     }
    }
