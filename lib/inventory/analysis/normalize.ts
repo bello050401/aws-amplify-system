@@ -234,6 +234,28 @@ export function legacyPurchaseLot(row:AnalysisSource,custom:Fields,asOf:string):
   const make=(source:string,sourceRecordId:string,quantity:number,costTotal:number):AcquisitionLot=>({type:'lot',id:sourceKey(source,sourceRecordId),source,sourceRecordId,state:'confirmed',date,quantity,costTotal,categoryId:null,kindId:null,merchandise:true,operation:'acquisition',originalLotId:null});
   // A receipt number and balanced gross, charges and quantity are required.
   const entry=typeof custom.entryMemo==='string'?custom.entryMemo.normalize('NFKC'):'';
+  const payment=entry.match(/^ヤフオク仕入れ\s+オークションID\s+([a-z]?\d{9,15})\s+(?:支払い金額\(※\)\s*:\s*|かんたん決済\s*)([\d,]+)\s*円$/);
+  if(payment&&row.transactionType==='買受'&&!row.shippingCost&&row.dailyPurchaseTotal==null&&!/共同|山分け|返品|取消|暫定/.test(memo)){
+    const amount=number(payment[2]),qty=positive(row.purchaseQuantity),unit=positive(acquisitionUnitPrice(row));
+    if(amount&&unit&&qty&&amount===qty*unit)return make('YAHOO_PURCHASE',payment[1],qty,amount);
+  }
+  const orderLine=one(/^注文商品番号:([A-Z0-9-]+)\/元商品番号:(\d+)\/管理番号:([A-Z0-9-]+)/gm);
+  const bundle=one(/ラウンジチェア(\d+)脚\+テーブル(\d+)台を合計([\d,]+)円\(税込・商品([\d,]+)円\+送料([\d,]+)円\)で購入/g);
+  if(orderLine&&bundle&&row.transactionType==='買受'&&memo.includes('購入日:'+date)&&entry.includes('注文メール画像')&&row.counterpartyName&&!row.shippingCost&&row.dailyPurchaseTotal==null){
+    const [chairs,tables,total,base,shipping]=bundle.slice(1).map(v=>Number(v.replaceAll(',','')));
+    if(positive(chairs)&&positive(tables)&&positive(total)&&base+shipping===total)
+      return make('ORDER_RECEIPT',row.counterpartyName+'#'+orderLine[1]+'#'+orderLine[2],chairs+tables,total);
+  }
+  const confirmed=entry.match(/^見積書([A-Z0-9-]+)\((\d{4}-\d{2}-\d{2})\)とユーザーの訂正指示を確認/);
+  if(confirmed&&confirmed[2]===date&&memo.includes('購入日:'+date)&&row.transactionType==='買受'&&row.shippingCost===0&&row.dailyPurchaseTotal==null&&row.counterpartyName){
+    const product=memo.match(/商品番号(\d+)/);
+    const detail=memo.match(/(?:今回仕入れ|購入数量):(\d+)(?:台|脚)[^\n]*?購入単価([\d,]+)円(?:\(税込\))?、(?:購入|商品)合計([\d,]+)円/);
+    if(product&&detail){
+      const [qty,unit,total]=detail.slice(1).map(v=>Number(v.replaceAll(',','')));
+      if(qty===row.purchaseQuantity&&unit===acquisitionUnitPrice(row)&&qty*unit===total&&positive(total))
+        return make('ORDER_RECEIPT',row.counterpartyName+'#'+confirmed[1]+'#'+product[1],qty,total);
+    }
+  }
   const slip=entry.match(/^(\d{4}\/\d{1,2}\/\d{1,2}) [^。]+。LOT(\d+)\/管理コード[\w-]+\/精算書伝票番号(\d+)。落札額\(税込\)([\d,]+)円\+落札歩銭([\d,]+)円\+参加料([\d,]+)円=([\d,]+)円。[^。]*数量(\d+)点、1点原価([\d,]+)円/);
   if(slip&&slip[1].replaceAll('/','-')===date&&row.transactionType==='買受'&&!row.shippingCost&&row.counterpartyName?.includes('バッタヤ')){
     const [hammer,fee,participation,total,count,unit]=slip.slice(4).map(v=>Number(v.replaceAll(',','')));
@@ -362,7 +384,7 @@ export function manualAcquisitionLot(row:AnalysisSource,custom:Fields,asOf:strin
   const source=row.sourceSystem?.trim() && row.sourceInventoryId?.trim() ? row.sourceSystem.trim() : 'BELLO_MANUAL';
   const sourceRecordId=source==='BELLO_MANUAL' ? row.id : row.sourceInventoryId!.trim();
   // ZAICO's ledger quantity and daily total describe a supplier-day, not a SKU.
-  const quantity=row.dailyPurchaseTotal!=null || row.sourceSystem?.trim()==='ZAICO' ? null : positive(row.purchaseQuantity),unit=nonnegative(acquisitionUnitPrice(row));
+  const quantity=row.dailyPurchaseTotal!=null || row.sourceSystem?.trim()==='ZAICO' || /リステージ|トレファク(?:業者|ライブネット|オークション)/.test(row.counterpartyName??'') ? null : positive(row.purchaseQuantity),unit=nonnegative(acquisitionUnitPrice(row));
   const freight=row.shippingCost==null?0:nonnegative(row.shippingCost);
   const costTotal=quantity!==null&&unit!==null&&freight!==null ? nonnegative(quantity*unit+freight) : null;
   return {type:'lot',id:sourceKey(source,sourceRecordId),source,sourceRecordId,state:'confirmed',date,quantity,costTotal,categoryId:null,kindId:null,merchandise:true,operation:'acquisition',originalLotId:null};

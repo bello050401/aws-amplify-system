@@ -9,9 +9,10 @@ export type ReceiptDay={
   // original ID, hammer price, billed units, pieces, non-merchandise pieces
   lines:[string,number,number,number|null,number][];
   rate:number;
+  unlinked?:string[];
 };
 export function scope(row:PurchaseAuditEntry) {
-  if(/リステージ/.test(row.supplier)&&!row.lotIds.some(id=>!id.startsWith('RESTAGE:')&&!id.startsWith('ZAICO:')))return 'RESTAGE';
+  if(/リステージ/.test(row.supplier)&&!row.lotIds.some(id=>!id.startsWith('RESTAGE:')&&!id.startsWith('ZAICO:')&&!(row.status==='unresolved'&&id.startsWith('BELLO_MANUAL:'))))return 'RESTAGE';
   if((/トレファク(?:業者|ライブネット|オークション)/.test(row.supplier)&&!row.lotIds.some(id=>!id.startsWith('TREFAC')&&!id.startsWith('ZAICO:')))||row.lotIds.some(id=>id.startsWith('TREFAC')))return 'TREFAC';
 }
 export function receiptDigest(entries:PurchaseAuditEntry[]){
@@ -58,6 +59,15 @@ export function applyPurchaseHistory(audit:PurchaseAuditEntry[],raw:unknown){
     if(!Number.isSafeInteger(gross))throw Error('INVALID_RECEIPT_AMOUNT');
     const amount=Math.round(gross/1000);
     if(group.some(e=>e.amount!==null&&e.amount<0||e.issues.some(t=>/返品・取消の原本|共同購入のため/.test(t)))||other>amount)continue;
+    if(day.unlinked?.length){
+      if(day.unlinked.some(id=>!ids.has(id))||new Set(day.unlinked).size!==day.unlinked.length)throw Error('INVALID_UNLINKED_ID');
+      for(const [id,hammer,units,pieces] of lines)if(day.unlinked.includes(id)&&!group.some(e=>e.lotIds.some(l=>decodeURIComponent(l).split(/[:#]/).includes(id)))){
+        out.push({date,supplier:source==='RESTAGE'?'リステージオークション':'トレファクライブネットオークション',inventoryIds:[],lotIds:[source+':'+date+'#'+id],
+          status:'unresolved',basis:'落札原本にあり、商品登録との対応未確認。商品ID '+id,issues:['備品・キャンセル・共同購入等の区分確認まで合計対象外'],
+          amount:Math.round(hammer*units*rate/1000),quantity:pieces,merchandiseAmount:null,merchandiseQuantity:null,otherAmount:null,otherQuantity:null,lots:null});
+      }
+      continue;
+    }
     groups.delete(key);
     out.push({date,supplier:source==='RESTAGE'?'リステージオークション':'トレファクライブネットオークション',
       status:unknown?'unresolved':'confirmed',basis:'自社落札明細 '+lines.length+'ロット。落札額に当時の原価係数 '+rate/1000+' を適用',

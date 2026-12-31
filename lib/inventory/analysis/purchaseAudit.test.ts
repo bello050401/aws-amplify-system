@@ -316,3 +316,8 @@ test('shared Yahoo purchase never counts the full joint order',()=>{
  const r=fixtureInventory('shared',2,36117,{sourceSystem:'ZAICO',transactionDate:'2026-12-14',note:'6点216700円購入 山分け',customFields:{__yahooPurchaseImport:{auctionId:'v1234567890',date:'2026-12-14',quantity:1,itemTotal:216700,shipping:0}}});
  assert.equal(daily(build([r])).acquisitionDaily!.total!.unknownAmount,1);
 });
+
+test('a missing source tag cannot make an auction day quantity a manual line',()=>{
+ const r=fixtureInventory('legacy',1,27027,{transactionType:'買受',transactionDate:'2026-12-09',counterpartyName:'リステージオークション',purchaseQuantity:17});
+ assert.equal(daily(build([r])).acquisitionDaily!.total!.unknownAmount,1);
+});
