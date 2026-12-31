@@ -59,7 +59,7 @@ export async function readSaleStock(source:Record<string,unknown>,remaining:numb
   const id=String(row.id),keys=['ECONVENI#MANUAL_LINK#'+id,'ECONVENI#INVENTORY#'+id];
   const results=await Promise.all(keys.map(pk=>econveniDatabase.send(new GetCommand({TableName:ECONVENI_WORKFLOW_TABLE,Key:{pk},ConsistentRead:true}))));
   const native=await Promise.all((['BASE','MERCARI_SHOPS'] as const).map(channel=>getChannelListing(id,channel)));
-  const ids=results.flatMap(r=>{const item=r.Item;if(!item||item.disabled)return [];return [item.productId,item.save?.productId,...item.relatedProductIds??[]].filter((v):v is string=>typeof v==='string'&&!!v).map(v=>'PRODUCT:'+v);});ids.push(...pageKeys.get(id)??[],...native.flatMap(r=>r?.externalListingId?['CHANNEL:'+r.channel+':'+r.externalListingId]:[]));return [id,[...new Set(ids)].sort()] as const;
+  const ids=results.flatMap(r=>{const item=r.Item;if(!item||item.disabled)return [];return [item.productId,item.save?.productId,...item.relatedProductIds??[]].filter((v):v is string=>typeof v==='string'&&!!v).map(v=>'PRODUCT:'+v);});ids.push(...[...pageKeys.get(id)??[]].filter(k=>!k.startsWith("CHANNEL:")||[...sharedIds].some(other=>other!==id&&pageKeys.get(other)?.has(k))),...native.flatMap(r=>r?.externalListingId?['CHANNEL:'+r.channel+':'+r.externalListingId]:[]));return [id,[...new Set(ids)].sort()] as const;
  }));
  return aggregateSaleStock(source,remaining,candidates,masters,Object.fromEntries(pairs));
 }

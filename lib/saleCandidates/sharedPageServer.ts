@@ -1,5 +1,6 @@
 import type {InventoryTransaction} from '../inventory/categoryPersistence';
-import {QueryCommand,ScanCommand} from '@aws-sdk/lib-dynamodb';
+import {parseBaseOrder} from "./baseOrders";
+import {GetCommand,QueryCommand,ScanCommand} from '@aws-sdk/lib-dynamodb';
 import {inventoryDdb as db,inventoryTable,getInventoryRaw} from '../inventory/categoryPersistence';
 import {listCategories} from '../inventory/queries';
 import {readManualSync} from '../listing/econveni/manualSync';
@@ -34,13 +35,26 @@ export async function pageAllocation(c:SaleCandidate,ids:string[]){
  if(!res.ok)throw Error('BASE_PAGE_READ_FAILED');
  const b=(await res.json()).item;
  if(String(b?.item_id)!==c.externalListingId||String(b.identifier)!==prod||b.title!==c.name||typeof b.detail!=='string'||b.variations?.length||!Number.isSafeInteger(b.stock))return;
+ // A replacement listing on another channel needs a verified stop of its predecessor.
+ const observed=manual.snapshot?.products.find(p=>p.productId===prod);
+ if(!observed||observed.inventoryMarker)return;
+ const changed=(['YAHOO','MERCARI_SHOPS'] as const).filter(ch=>old.baseline[ch].listingId!==observed.channels[ch].listingId);
+ if(changed.length){
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(String(prior.externalProductId)))return;
+  const previous=await fetch('https://api.thebase.in/1/orders/detail/'+encodeURIComponent(String(prior.externalProductId)),{headers:{Authorization:'Bearer '+token},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
+  if(!previous.ok)return;
+  const matches=parseBaseOrder(await previous.json()).filter(x=>x.externalListingId===c.externalListingId&&x.baseProductId===prod&&x.orderId===prior.externalProductId);
+  if(matches.length!==1)return;
+  const plan=(await db.send(new GetCommand({TableName:ec,Key:{pk:'SALE_EC#'+matches[0].id},ConsistentRead:true}))).Item;
+  if(plan?.sourceId!==prior.id||changed.some(ch=>!old.baseline[ch].listingId||!plan?.rows?.some((r:Record<string,unknown>)=>r.channel===ch&&r.state==='DONE'&&r.operation==='STOP'&&r.externalId===old.baseline[ch].listingId)))return;
+ }
  const title=mainTitle(c.name);
  if(title.length<10)return;
  let cursor:Record<string,unknown>|undefined;
  const candidates:Record<string,unknown>[]=[];
  for(let page=0;page<30;page++){
   const r=await db.send(new ScanCommand({TableName:inventoryTable('Inventory'),ConsistentRead:true,ExclusiveStartKey:cursor,
-   ProjectionExpression:'id,#n,width,depth,height,quantity,updatedAt,categoryId,categoryIds,saleEndDate,isDeleted,deletedAt',
+   ProjectionExpression:'id,#n,saleEndDate,isDeleted,deletedAt',
    FilterExpression:'contains(#n,:prefix)',ExpressionAttributeNames:{'#n':'name'},ExpressionAttributeValues:{':prefix':title.split('/')[0].trim()}}));
   candidates.push(...(r.Items??[]).filter(x=>!x.saleEndDate&&!x.isDeleted&&!x.deletedAt&&mainTitle(String(x.name))===title));
   cursor=r.LastEvaluatedKey;if(!cursor)break;
@@ -59,8 +73,7 @@ export async function pageAllocation(c:SaleCandidate,ids:string[]){
   return withEconveniAccount(econveniStore(ids[0]),session,()=>econveniCredentialStore.credentials(),async()=>{
   const remote=await session.readExternalProduct(prod);
   if(!remote||remote.productId!==prod||remote.inventoryMarker||remote.channels.BASE.listingId!==c.externalListingId||remote.title!==c.name)throw Error('PAGE_CHANGED');
-  const observed=manual.snapshot?.products.find(p=>p.productId===prod);
-  if(!observed||observed.inventoryMarker||(['BASE','YAHOO','MERCARI_SHOPS'] as const).some(ch=>observed.channels[ch].listingId!==remote.channels[ch].listingId||
+  if((['BASE','YAHOO','MERCARI_SHOPS'] as const).some(ch=>observed.channels[ch].listingId!==remote.channels[ch].listingId||
    manual.links.some(l=>!l.disabled&&l.inventoryId!==prior.id&&remote.channels[ch].listingId&&l.baseline[ch].listingId===remote.channels[ch].listingId)))throw Error('PAGE_CHANGED');
   const now=new Date().toISOString();
   return [
