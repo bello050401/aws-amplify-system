@@ -15,7 +15,7 @@ function stalled(o,c,a,now){
 function decide(t,o,c,a,config,enabled,attempt,now=Date.now()){
  const id=c?.id
  if(!valid(id)||!['BASE','MERCARI','YAHOO'].includes(c.channel)||!['GMAIL','BASE_API'].includes(c.source)
-  ||!['PENDING','DONE'].includes(c.state)||!(Date.parse(c.receivedAt)>=Math.max(Date.parse('2026-12-30T13:47:30Z'),a?.officeOwner&&a.state==="SALE_AUTO_COMPLETE"&&c.state==="DONE"?0:now-86400000)&&Date.parse(c.receivedAt)<=now)
+  ||!['PENDING','DONE'].includes(c.state)||!(Date.parse(c.receivedAt)>=Math.max(Date.parse('2026-12-30T13:47:30Z'),a?.officeOwner&&(a.state==="SALE_AUTO_COMPLETE"&&c.state==="DONE"||a.reason==="TRADE_ASSESSMENT"&&c.state==="PENDING")?0:now-86400000)&&Date.parse(c.receivedAt)<=now)
   ||!enabled?.enabled||!(Date.parse(c.receivedAt)>=Date.parse(enabled.enabledAt))
   ||config?.paused!==false||!config.agents?.some(x=>x.id===agent&&!x.paused)
   ||t?.agent!==agent||t.responsible!==agent||t.role!=='ADMIN'||t.kind!=='automatic_sale_sale'

@@ -144,7 +144,7 @@ export async function verifyRecordedStops(ports:PostSalePorts,candidateId:string
  await db.send(new PutCommand({TableName:table,Item:{...key(candidateId),...done,updatedAt:new Date().toISOString()},ConditionExpression:'#s=:s AND #t=:t',ExpressionAttributeNames:{'#s':'state','#t':'token'},ExpressionAttributeValues:{':s':'ATTENTION',':t':plan.token}}));
  return done;
 }
-export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,actor:string,packSizes:Partial<Record<EcChannel,number>>={}):Promise<PostSalePlan>{
+export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,actor:string,packSizes:Partial<Record<EcChannel,number>>={},assessment?:import('./tradeAssessment').Assessment):Promise<PostSalePlan>{
  const old=(await db.send(new GetCommand({TableName:table,Key:key(candidateId),ConsistentRead:true}))).Item as (PostSalePlan&{pk:string})|undefined;
  // A detail read must never replace an empty completed receipt with a new review.
  if(old?.state==='COMPLETE'&&old.rows.length===0){
@@ -208,6 +208,17 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
  for(const channel of channels){
   if(channel===soldChannel&&(c.recordedEc||available===0))continue;
   const prior=old?.rows.find(r=>r.channel===channel);
+  // Physical remainder is not necessarily the number of advertisements available.
+  if(ports.automatic&&available>0&&assessment&&!prior&&(assessment.pieces>assessment.units||assessment.channels)){
+   const listing=catalog.channels[channel]?.[source.id]?.externalId??remote?.channels[channel]?.listingId??(soldChannel===channel?c.externalListingId:undefined);
+   const proof=assessment.channels?.[channel];
+   if(listing&&!(channel===soldChannel&&channel==='YAHOO')){
+    if(!proof||proof.listing!==listing||proof.pack>available||channel==='MERCARI_SHOPS'&&proof.pack!==1){
+     rows.push({channel,externalId:listing,operation:'MANUAL',state:'BLOCKED',message:'販売単位または残数が未確認です。実個数をそのまま掲載しません。'});continue;
+    }
+    if(channel==='BASE')packSizes={...packSizes,BASE:proof.pack};
+   }
+  }
   if(prior?.state==='DONE'){rows.push(prior);continue;}
   if(channel==='YAHOO'&&prior?.operation==='STOP'&&(ports.automatic||prior.automaticYahooNoFee)&&(prior.state==='VERIFY_REQUIRED'||prior.dispatchState==='MAY_HAVE_SENT')){
    // Preserve the original target and version: a possibly sent stop may only be observed, never recreated as READY.

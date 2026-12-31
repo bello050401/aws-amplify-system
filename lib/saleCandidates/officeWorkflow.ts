@@ -9,7 +9,7 @@ export const saleOfficeKey=(id:string)=>'OFFICE_SALE:'+id;
 export const fingerprint=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 type Row=Record<string,unknown>;
 /** Deliberately excludes names, mail, addresses, free text and external URLs. */
-export type SaleOfficeFacts={ownerRequired?:boolean;sourceListing?:string;available?:number;targets?:import('../office/saleOwner').Target[];candidateId:string;channel:SaleCandidate['channel'];candidateState:SaleCandidate['state'];saleComplete:boolean;waitingPayment:boolean;unresolvedFees?:boolean;sourceId?:string;soldId?:string;soldQuantity?:number;remainingQuantity?:number;saleDate?:string;total?:number|null;commission?:number|null;inventoryVersion?:string;amountEvidence?:{source:"completedSale"|"__belloSale";recordTotal:number;recordCommission:number|null;inventoryTotal:number;inventoryCommission:number|null;orderCommission?:number;matches:boolean};ecState?:PostSalePlan['state'];receipt?:{itemTotal:number;shipping:number;paidTotal:number;quantity:number};zaicoComparison?:{inventoryId:string;localQuantity:number|null;zaicoQuantity:number|null;nameMatches:boolean;categoryMatches:boolean;quantityMatches:boolean}[];zaicoState?:'VERIFIED'|'PENDING'|'REVIEW';issues:string[];pending:string[]};
+export type SaleOfficeFacts={assessment?:import('./tradeAssessment').Assessment;trade?:import('./tradeAssessment').TradeContext;ownerRequired?:boolean;sourceListing?:string;available?:number;targets?:import('../office/saleOwner').Target[];candidateId:string;channel:SaleCandidate['channel'];candidateState:SaleCandidate['state'];saleComplete:boolean;waitingPayment:boolean;unresolvedFees?:boolean;sourceId?:string;soldId?:string;soldQuantity?:number;remainingQuantity?:number;saleDate?:string;total?:number|null;commission?:number|null;inventoryVersion?:string;amountEvidence?:{source:"completedSale"|"__belloSale";recordTotal:number;recordCommission:number|null;inventoryTotal:number;inventoryCommission:number|null;orderCommission?:number;matches:boolean};ecState?:PostSalePlan['state'];receipt?:{itemTotal:number;shipping:number;paidTotal:number;quantity:number};zaicoComparison?:{inventoryId:string;localQuantity:number|null;zaicoQuantity:number|null;nameMatches:boolean;categoryMatches:boolean;quantityMatches:boolean}[];zaicoState?:'VERIFIED'|'PENDING'|'REVIEW';issues:string[];pending:string[]};
 export type SaleOfficeRecord={id:string;state:typeof SALE_OFFICE_ACTIVE|'OFFICE_SALE_COMPLETE';candidateId:string;receivedAt:string;updatedAt:string;version:string;nextAt:number;pendingSince?:string;guards?:{table:'candidate'|'inventory'|'zaico'|'ec';id:string;field:'updatedAt'|'version';version:string}[];facts:SaleOfficeFacts;factsHash:string};
 const gone=(r:Row)=>!!(r.deletedAt||r.isDeleted||r.mergedIntoId||r.mergedIntoInventoryId||r.listingPartition==='MERGED');
 export function verifySaleOffice(c:SaleCandidate,job:AutomationJob|undefined,source:Row|undefined,sold:Row|undefined,plan:PostSalePlan|undefined):SaleOfficeFacts{
@@ -18,6 +18,8 @@ export function verifySaleOffice(c:SaleCandidate,job:AutomationJob|undefined,sou
  const f:SaleOfficeFacts={candidateId:c.id,channel:c.channel,candidateState:c.state,saleComplete:c.state==='DONE'&&!!c.result,waitingPayment,issues,pending};
  if(job?.officeOwner){
   f.ownerRequired=true;
+  if(job.trade)f.trade=job.trade;
+  if(job.assessment)f.assessment=job.assessment;
   f.sourceListing=c.externalListingId;
   if(plan){
    f.available=plan.availableQuantity??plan.remaining;
@@ -27,6 +29,7 @@ export function verifySaleOffice(c:SaleCandidate,job:AutomationJob|undefined,sou
  if(job?.state==='SALE_AUTO_ATTENTION')issues.push('SALE_AUTOMATION_ATTENTION');
  if(!f.saleComplete){if(c.state==='DELETED'||c.state==='ARCHIVED')issues.push('CANDIDATE_UNAVAILABLE');else pending.push('SALE_PENDING');return f;}
  const r=c.result!;
+ if(job?.assessment&&job.assessment.pieces!==r.soldQuantity)issues.push('TRADE_PIECES_MISMATCH');
  Object.assign(f,{sourceId:r.sourceId,soldId:r.soldId,soldQuantity:r.soldQuantity,remainingQuantity:r.remainingQuantity});
  if(waitingPayment){pending.push('WAITING_PAYMENT');return f;}
  if(!Number.isSafeInteger(r.soldQuantity)||r.soldQuantity<1||!Number.isSafeInteger(r.remainingQuantity)||r.remainingQuantity<0)issues.push('SALE_QUANTITY_INVALID');
@@ -37,10 +40,10 @@ export function verifySaleOffice(c:SaleCandidate,job:AutomationJob|undefined,sou
   if(typeof sold.saleEndDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(sold.saleEndDate)||!Number.isFinite(Date.parse(sold.saleEndDate))||new Date(sold.saleEndDate).toISOString().slice(0,10)!==sold.saleEndDate)issues.push('SALE_DATE_MISSING');
   else f.saleDate=sold.saleEndDate;
   f.inventoryVersion=typeof sold.updatedAt==='string'?sold.updatedAt:undefined;
-  const sale=parseCustomFields(sold.customFields)?.__belloSale as {physicalQuantity?:unknown;total?:unknown;commissionTotal?:unknown;sourceInventoryId?:unknown;shippingReceived?:number;yahooReceipt?:{source:string;quantity:number;auctionId:string;itemTotal:number;paidTotal:number}}|undefined;
+  const sale=parseCustomFields(sold.customFields)?.__belloSale as {itemsPerUnit?:number;physicalQuantity?:unknown;total?:unknown;commissionTotal?:unknown;sourceInventoryId?:unknown;shippingReceived?:number;yahooReceipt?:{source:string;quantity:number;auctionId:string;itemTotal:number;paidTotal:number}}|undefined;
   const receipt=sale?.yahooReceipt;
   if(receipt&&sale&&c.channel==='YAHOO'&&receipt.source==='YAHOO_TRANSACTION_PAGE'&&receipt.auctionId===c.orderId&&sold.externalProductId===c.orderId&&
-    receipt.quantity===r.soldQuantity&&receipt.quantity===c.quantity&&Number.isSafeInteger(c.unitPrice)&&c.unitPrice!==null&&c.unitPrice>=0&&
+    receipt.quantity*(sale.itemsPerUnit??1)===r.soldQuantity&&receipt.quantity===c.quantity&&Number.isSafeInteger(c.unitPrice)&&c.unitPrice!==null&&c.unitPrice>=0&&
     receipt.itemTotal===c.unitPrice*c.quantity&&receipt.itemTotal===sale.total&&receipt.paidTotal===sold.salePrice&&Number.isSafeInteger(sale.shippingReceived)&&
     sale.shippingReceived!>=0&&receipt.paidTotal===receipt.itemTotal+sale.shippingReceived!){
    f.receipt={itemTotal:receipt.itemTotal,shipping:sale.shippingReceived!,paidTotal:receipt.paidTotal,quantity:receipt.quantity};

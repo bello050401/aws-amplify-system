@@ -1,10 +1,12 @@
+import {tradeContext,approvedTrade,type Assessment} from './tradeAssessment';
 import {createHash} from 'node:crypto';
 import {allocateFee,calculateFee,CHANNELS,type FeeConfig,type SaleCandidate} from './model';
 import {yahooPaymentPlan} from './yahooPaymentModel';
 import type {SoldOutRequest} from '../inventory/soldOutInput';
 
-export type AutomationReason='CHANNEL_ORDER_ALREADY_RECORDED'|'NOT_UNIQUE'|'NO_ITEM_ID'|'QUANTITY_UNKNOWN'|'SET_REVIEW'|'ORDER_REVIEW'|'UNTRUSTED_MAIL'|'STOCK_CHANGED'|'WAITING_PAYMENT'|'CANCELLED'|'HISTORICAL'|'CHANNEL_UNSUPPORTED'|'MERCARI_ORDER_ALREADY_RECORDED';
+export type AutomationReason='TRADE_ASSESSMENT'|'CHANNEL_ORDER_ALREADY_RECORDED'|'NOT_UNIQUE'|'NO_ITEM_ID'|'QUANTITY_UNKNOWN'|'SET_REVIEW'|'ORDER_REVIEW'|'UNTRUSTED_MAIL'|'STOCK_CHANGED'|'WAITING_PAYMENT'|'CANCELLED'|'HISTORICAL'|'CHANNEL_UNSUPPORTED'|'MERCARI_ORDER_ALREADY_RECORDED';
 export const AUTOMATION_REASONS:Record<AutomationReason,string>={
+ TRADE_ASSESSMENT:'売却担当が取引の内容・現物・金額・販売後の状態を確認中です。',
  CHANNEL_ORDER_ALREADY_RECORDED:'同じ販売先・注文番号の売却記録が既にあります。重複する在庫変更を停止しています。',
  MERCARI_ORDER_ALREADY_RECORDED:'同じメルカリ注文の売却登録が既にあります。重複する在庫変更を停止しています。売却済み記録を確認してください。他販路の停止は未確認です。EC出品で残数を確認し、在庫がなければBASEとヤフオクの出品を停止してください。',
  NOT_UNIQUE:'出品IDに対応する在庫が一意ではありません。商品を選択してください。',NO_ITEM_ID:'通知には商品IDがありません。画像と商品名を確認して紐付けてください。',
@@ -16,7 +18,7 @@ export type AutomaticDecision={kind:'REVIEW';reason:AutomationReason}|{kind:'WAI
 export function stableSaleMutation(id:string){const h=createHash('sha256').update('BELLO_AUTO_SALE_V1:'+id).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`;}
 
 /** No name similarity, SKU guessing, remaining-count inference, or hidden 1-item defaults. */
-export function automaticSaleDecision(c:SaleCandidate,ids:string[],item:Record<string,unknown>|null,fees:FeeConfig,enabledAt:string):AutomaticDecision{
+export function automaticSaleDecision(c:SaleCandidate,ids:string[],item:Record<string,unknown>|null,fees:FeeConfig,enabledAt:string,assessment?:Assessment):AutomaticDecision{
  const review=(reason:AutomationReason):AutomaticDecision=>({kind:'REVIEW',reason});
  if(c.state!=='PENDING')return review('STOCK_CHANGED');
  const orderAt=c.channel==='YAHOO'?(c.yahooAuthenticatedWonAt??''):c.receivedAt;
@@ -31,7 +33,8 @@ export function automaticSaleDecision(c:SaleCandidate,ids:string[],item:Record<s
  if(c.quantity===null||!Number.isSafeInteger(c.quantity)||c.quantity<1)return review('QUANTITY_UNKNOWN');
  if(c.quantity>Number(item.quantity))return review('STOCK_CHANGED');
  // Bracketed inventory notes remain private; external sale titles still describe bundles.
- if(/セット|一山|\d+\s*(?:脚|点|台|個|枚)\s*(?:組|山)|ペア|pair|bundle|(?<![a-z])set\b/i.test(c.name))return review('SET_REVIEW');
+ if(assessment&&!approvedTrade(tradeContext(c,item),assessment))return review('ORDER_REVIEW');
+ if(!assessment&&/セット|一山|\d+\s*(?:脚|点|台|個|枚)\s*(?:組|山)|ペア|pair|bundle|(?<![a-z])set\b/i.test(c.name))return review('SET_REVIEW');
  if(c.channel==='BASE'){
   if(c.source!=='BASE_API')return review('ORDER_REVIEW');
   if(c.baseDispatchStatus==='cancelled')return review('CANCELLED');
@@ -58,5 +61,5 @@ export function automaticSaleDecision(c:SaleCandidate,ids:string[],item:Record<s
  let yahoo;
  try{yahoo=yahooPaymentPlan(c);}catch{return review('ORDER_REVIEW');}
  if(yahoo?.amounts){fee=yahoo.amounts.fee;shipping=yahoo.amounts.shipping;}
- return {kind:'SELL',request:{mutationId:stableSaleMutation(c.id),inventoryId:ids[0],expectedUpdatedAt:String(item.updatedAt),quantity:c.quantity,name:String(item.name),saleEndDate:yahoo?.waiting?'':c.saleDate,externalProductId:c.orderId,market:CHANNELS[c.channel].market,salePrice:price,saleCommission:fee,saleShippingReceived:shipping,sourceCandidateId:c.id,...(yahoo?.waiting?{awaitingYahooPayment:true}:{})}};
+ return {kind:'SELL',request:{mutationId:stableSaleMutation(c.id),inventoryId:ids[0],expectedUpdatedAt:String(item.updatedAt),quantity:assessment?.pieces??c.quantity,...(assessment&&assessment.pieces>c.quantity?{pricing:{mode:'SET' as const,units:c.quantity,itemsPerUnit:assessment.pieces/c.quantity,unitPrice:c.unitPrice,unitCommission:fee===null?null:fee/c.quantity}}:{}),name:String(item.name),saleEndDate:yahoo?.waiting?'':c.saleDate,externalProductId:c.orderId,market:CHANNELS[c.channel].market,salePrice:price,saleCommission:fee,saleShippingReceived:shipping,sourceCandidateId:c.id,...(yahoo?.waiting?{awaitingYahooPayment:true}:{})}};
 }

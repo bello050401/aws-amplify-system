@@ -1,3 +1,4 @@
+import {tradeContext,approvedTrade} from '../../../lib/saleCandidates/tradeAssessment';
 import type {InventoryTransaction} from '../../../lib/inventory/categoryPersistence';
 import {pageAllocation} from '../../../lib/saleCandidates/sharedPageServer';
 import {baseOrderOwner,refreshBaseOrderLink} from '../../../lib/listing/econveni/saleAdjustment';
@@ -144,6 +145,9 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
 
      const id='AUTO:'+row.id,old=await get(id);
      if(old){
+      if(old.officeOwner&&old.candidateId===row.id&&old.state==='SALE_AUTO_ATTENTION'&&old.reason==='SET_REVIEW'&&old.phase==='REVIEW'&&!old.saleAt&&!old.trade&&!old.retryRequested&&row.state==='PENDING'&&!row.result&&Date.parse(row.receivedAt)>Date.now()-86400000){
+       jobs.set(id,{...old,state:'SALE_AUTO_ACTIVE',nextAt:0} as AutomationJob);
+      }
       if(old.state==='SALE_AUTO_ACTIVE'&&old.candidateId===row.id&&(!old.nextAt||old.nextAt<=Date.now()))jobs.set(id,old as AutomationJob);
       return;
      }
@@ -162,6 +166,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
      if(!c||c.id!==id||!job?.officeOwner||job.candidateId!==id||receipt?.candidateId!==id||
         receipt.jobVersion!==job.version||!(Date.parse(receipt.at)>=started-60000))continue;
      if(receipt.action==='RECHECK'){await officeRefresh(id,true);continue;}
+     if(receipt.action==='ASSESS'&&job.state==='SALE_AUTO_ACTIVE'&&job.reason==='TRADE_ASSESSMENT'&&c.state==='PENDING'&&receipt.assessment?.key===job.trade?.key){jobs.set(job.id,{...job,nextAt:0} as AutomationJob);continue;}
      if(receipt.action==='DISPATCH'&&job.state==='SALE_AUTO_ACTIVE'&&(job.nextAt??0)<=started&&
         ['PENDING','DONE'].includes(c.state))jobs.set(job.id,job as AutomationJob);
     }else if(c?.state==='PENDING'&&c.source==='GMAIL'&&c.id===id)await seed(c);
@@ -245,7 +250,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
      continue;
     }
     let transferPage:((actor:string)=>Promise<InventoryTransaction>)|undefined;
-    let pageWrites:InventoryTransaction=[];
+    let pageWrites:InventoryTransaction=[],judgment:InventoryTransaction=[];
     const result=await runAutomaticSale(job,{now:Date.now,candidate:()=>store.get(job.candidateId),save,decide:async current=>{
      let c=await freshBase(current);
      if(await recordedSale(c))return {kind:'REVIEW',reason:c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON};
@@ -277,7 +282,20 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
      }
      const selected=ids.length===1?(await getInventoryRaw(ids[0])??null):null;
      if(allocatedVersion&&selected?.updatedAt!==allocatedVersion)return {kind:'REVIEW',reason:'STOCK_CHANGED'};
-     return automaticSaleDecision(c,ids,selected,fees,config.enabledAt);
+     const policy=automaticSaleDecision(c,ids,selected,fees,config.enabledAt);
+     if(!job.officeOwner||!selected||policy.kind==='REVIEW'&&policy.reason!=='SET_REVIEW'||policy.kind==='WAIT')return policy;
+     const context=tradeContext(c,selected);
+     job.trade=context;
+     delete job.assessment;
+     const key='OFFICE_OWNER:'+c.id;
+     const d=await get(key);
+     if(!d||d.candidateId!==c.id||d.action!=='ASSESS'||!d.device||!d.taskId||!d.revision||
+        !(Date.parse(d.at)>Date.now()-300000)||!approvedTrade(context,d.assessment)){
+      return {kind:'WAIT',reason:'TRADE_ASSESSMENT'};
+     }
+     job.assessment=d.assessment;
+     judgment=[{ConditionCheck:{TableName:table(),Key:{id:key},ConditionExpression:'#r=:r AND #act=:act AND #at>:min',ExpressionAttributeNames:{'#r':'revision','#act':'action','#at':'at'},ExpressionAttributeValues:{':r':d.revision,':act':'ASSESS',':min':new Date(Date.now()-300000).toISOString()}}}];
+     return automaticSaleDecision(c,ids,selected,fees,config.enabledAt,d.assessment);
     },identify:resolveMercariSale,prepare:async(c,request)=>{
      if(await recordedSale(c,true))return {status:'REVIEW',reason:c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON};
      if(!await claimAutomationStock(db,table(),request.inventoryId,c.id))return {status:'WAIT',reason:'PREVIOUS_SALE_PENDING'};
@@ -289,7 +307,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
      if(!inventory||inventory.updatedAt!==request.expectedUpdatedAt)return {status:'REVIEW',reason:'STOCK_CHANGED'};
      if(c.channel==='MERCARI'){const verified=await verifyMercariSale(c,inventory);return {...verified,reason:verified.status==='DONE'?undefined:'MERCARI_DESKTOP_VERIFICATION'};}
      return {status:'DONE'};
-    },sell:async(c,request)=>{if(await recordedSale(c,true))throw Error(c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON);return createSoldOutService({db,table:inventoryTable,...stock,yahooPayment:yahooPaymentPlan(c),saleCommit:(result,now)=>[...pageWrites,...automationStockGuard(table(),request.inventoryId,c.id),...store.commit(c,actor,result,now)]})(request,actor);},review:id=>reviewPostSaleCore(ec,id,actor),execute:p=>executePostSaleCore(ec,p.candidateId,actor,p.token,true,config.yahooRelistTerms===true)});
+    },sell:async(c,request)=>{if(await recordedSale(c,true))throw Error(c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON);return createSoldOutService({db,table:inventoryTable,...stock,yahooPayment:yahooPaymentPlan(c),saleCommit:(result,now)=>[...judgment,...pageWrites,...automationStockGuard(table(),request.inventoryId,c.id),...store.commit(c,actor,result,now)]})(request,actor);},review:id=>reviewPostSaleCore(ec,id,actor,{},job.assessment),execute:p=>executePostSaleCore(ec,p.candidateId,actor,p.token,true,config.yahooRelistTerms===true)});
     if(result.state==='SALE_AUTO_COMPLETE'&&result.inventoryId)await releaseAutomationStock(db,table(),result.inventoryId,result.candidateId);
     if(result.state==='SALE_AUTO_ATTENTION'&&result.reason)await reportSaleAutomationFailure(result.candidateId,result.phase,result.reason);
     await officeRefresh(result.candidateId,true);

@@ -1,3 +1,4 @@
+import {approvedTrade,type Assessment} from '../lib/saleCandidates/tradeAssessment';
 // Designated PC: the signed sale route is authoritative. Never accept an order body, URL, price or patch from a model.
 import {createHash,randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -30,7 +31,7 @@ async function inspect(taskId:string){
  if(!row?.facts.ownerRequired||!a?.officeOwner||a.version!==gate.version||!c||!task||task.agent!==agent||task.status!=='completed'||flow?.data?.status!=='OPEN'||(flow.data.saleRetry??digest('sale-office-v1:'+id+':sale'))!==taskId||config?.data?.version!==task.delivery?.config||!row.guards?.some(g=>g.table==='candidate'&&g.id===a.id&&g.version===a.version)||!row.guards.some(g=>g.id===id&&g.version===c.updatedAt))throw Error('WAIT_FOR_CURRENT_ASSIGNMENT');
  const token=ownerToken(row);
  const decision=last?.token===token&&last.taskId===taskId&&last.config===task.delivery.config&&last.device===task.delivery.id?last.action:null;
- const view={taskId,id,token,decision,channel:c.channel,orderId:c.orderId,listing:c.externalListingId,job:a.state,reason:a.reason,screen:gate.action,receipt:gate.receipt,productId:plan?.productId,ownerAdvice:String(task.result??'').slice(0,1000),facts:row.facts};
+ const view={trade:a.trade,previousAssessment:last?.assessment,taskId,id,token,decision,channel:c.channel,orderId:c.orderId,listing:c.externalListingId,job:a.state,reason:a.reason,screen:gate.action,receipt:gate.receipt,productId:plan?.productId,ownerAdvice:String(task.result??'').slice(0,1000),facts:row.facts};
  return {view,gate,row,c,a,task,last};
 }
 async function main(){
@@ -44,15 +45,23 @@ async function main(){
  }
  const {view,gate,row,c,a,task,last}=await inspect(taskId);
  if(mode==='inspect')return console.log(JSON.stringify(view));
- if(mode!=='act'||extra.length||token!==view.token||!['DISPATCH','RECHECK','SCREEN','HOLD','WAIT','CONFIRM'].includes(action))throw Error('STALE_OR_INVALID');
+ if(mode!=='act'||extra.length||token!==view.token||!['ASSESS','DISPATCH','RECHECK','SCREEN','HOLD','WAIT','CONFIRM'].includes(action))throw Error('STALE_OR_INVALID');
  const id=view.id,now=Date.now(),at=new Date(now).toISOString();
- if(Date.parse(c.receivedAt)<now-86400000&&action!=='CONFIRM')throw Error('FINAL_CHECK_ONLY');
+ if(Date.parse(c.receivedAt)<now-86400000&&action!=='CONFIRM'&&action!=='ASSESS')throw Error('FINAL_CHECK_ONLY');
+ let assessment:Assessment|undefined;
+ if(action==='ASSESS'){
+  if(c.state!=='PENDING'||a.state!=='SALE_AUTO_ACTIVE'||a.reason!=='TRADE_ASSESSMENT'||!a.trade||a.trade.version!==c.updatedAt||a.trade.key!==row.facts.trade?.key)throw Error('STALE_TRADE');
+  const raw=readFileSync(0,'utf8').replace(/^\uFEFF/,'').trim();
+  if(!raw||raw.length>3500)throw Error('INVALID_ASSESSMENT');
+  assessment=JSON.parse(raw) as Assessment;
+  if(!approvedTrade(a.trade,assessment))throw Error('EVIDENCE_INCOMPLETE');
+ }
  if(action==='CONFIRM'){
   if(!proof||proof.length>1024||gate.action!=='VERIFY'||a.state!=='SALE_AUTO_COMPLETE'||!validReadback(row,proof))throw Error('READBACK_MISMATCH');
  }else if(proof)throw Error('UNEXPECTED_INPUT');
  if(action==='DISPATCH'&&(a.state!=='SALE_AUTO_ACTIVE'||a.nextAt>now||row.facts.waitingPayment||gate.action!=='VERIFY'))throw Error('NOT_DISPATCHABLE');
- if(view.decision==='CONFIRM'||view.decision===action&&(!['DISPATCH','RECHECK'].includes(action)||!(Date.parse(last?.at)<now-60000)))return console.log('ALREADY_RECORDED');
- const decision={taskId,candidateId:id,device:task.delivery.id,config:task.delivery.config,token,action,at,jobVersion:a.version,revision:randomUUID(),proof:proof??''};
+ if(view.decision==='CONFIRM'||view.decision===action&&action!=='ASSESS'&&(!['DISPATCH','RECHECK'].includes(action)||!(Date.parse(last?.at)<now-60000)))return console.log('ALREADY_RECORDED');
+ const decision={...(assessment?{assessment}:{}),taskId,candidateId:id,device:task.delivery.id,config:task.delivery.config,token,action,at,jobVersion:a.version,revision:randomUUID(),proof:proof??''};
  const ownerId='OFFICE_OWNER:'+id;
  const guard=(TableName:string,Key:Record<string,string>,ConditionExpression:string,ExpressionAttributeValues:Record<string,unknown>,ExpressionAttributeNames:Record<string,string>)=>({ConditionCheck:{TableName,Key,ConditionExpression,ExpressionAttributeValues,ExpressionAttributeNames}});
  await db.send(new TransactWriteCommand({TransactItems:[
@@ -67,7 +76,7 @@ async function main(){
   {Put:{TableName:sales,Item:{id:ownerId+':'+decision.revision,...decision},ConditionExpression:'attribute_not_exists(id)'}}
  ]}));
  console.log('DECISION_RECORDED',action,id);
- if(action==='DISPATCH'||action==='RECHECK'){
+ if(action==='ASSESS'||action==='DISPATCH'||action==='RECHECK'){
   const res=await new LambdaClient({region,profile,maxAttempts:1}).send(new InvokeCommand({FunctionName:'amplify-d4hkkg7dty2du-claud-SaleAutomation5211310A-hnWj6w7S4gty',InvocationType:'Event',Payload:Buffer.from(JSON.stringify({mode:'OFFICE_OWNER_STEP',ids:[id]}))}));
   console.log(res.StatusCode===202?'ACCEPTED_NOT_VERIFIED':'RECHECK_REQUIRED');
  }
