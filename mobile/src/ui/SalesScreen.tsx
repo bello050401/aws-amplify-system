@@ -7,7 +7,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import type {SalesSummaryView} from "../../../lib/inventory/salesViewTypes";
 import {nowInJst,shiftYearMonth,formatJstDateTime,type SalesTargetItem} from "../../../lib/inventory/sales";
 import {DailyPurchaseCosts} from "./DailyPurchaseCosts";
-import {SalesTrendChart} from "./SalesTrendChart";
+import {SalesTrendPanel} from "./SalesTrendChart";
 import {colors} from "./theme";
 import {InventoryValueScreen} from './InventoryValueScreen';
 import {NativeAnalysis,type NativeAnalysisProps} from './NativeAnalysis';
@@ -137,7 +137,7 @@ function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,l
         <View style={s.tiles}>{totals&&[["売上高",yen(totals.totalSales)],["原価",yen(totals.totalCost)],["粗利益",yen(totals.totalProfit)],["原価率",totals.costRate.toFixed(1)+"%"],["販売件数",totals.count+"件"],["平均販売単価",yen(totals.averageSalePrice)]].map(([label,value])=>tile(label,view.status==="ok"?value:"—"))}</View><View style={s.tiles}>{tile('入金待ち',pendingValue+(loaded.combined!=null?"【"+yen(loaded.combined)+"】":""),pendingNote)}</View>
         <Text style={s.note}>{loaded.combined!=null?"【 】内は今月の売上高＋未入金額です。":""}入金待ちは集計時点の全件です。金額は全期間の価格登録済み分です。</Text>
         <Text style={s.note}>{disposalSummaryLabel(view.disposalSummary)}</Text>
-        <View style={s.chart}><Text style={s.heading}>直近12ヶ月の推移</Text><SalesTrendChart key={month.year+"-"+month.month} points={view.trend}/></View>
+        <View style={s.chart}><SalesTrendPanel key={[month.year,month.month,view.aggregateGeneration,view.aggregateRebuiltAt].join("-")} initial={view} read={async(y,m)=>(await load(y,m)).view}/></View>
         {analysisState.tab==='sales' && <NativeAnalysis state={{...analysisState,preset:'month',saleMonth:month.year+'-'+String(month.month).padStart(2,'0')}} change={onAnalysisChange} ports={analysis} offline={offline} onOpen={onOpen} today={analysisToday} salesGeneration={view.aggregateGeneration}/>}
       </>}
       {monthlyGoals&&<MonthlySalesGoals month={month.year+'-'+String(month.month).padStart(2,'0')} offline={offline} ports={monthlyGoals}/>}

@@ -116,6 +116,7 @@ export async function getMonthlyAggregate(yearMonth: string): Promise<StoredAggr
 }
 
 export interface MonthlyAggregatesResult {
+  firstSalesMonth?: string;
   pendingPaymentSummary?: PendingPaymentSummary | null;
   disposalSummary?: DisposalSummary | null;
   aggregates: Map<string, StoredAggregate>;
@@ -161,7 +162,7 @@ export async function getMonthlyAggregates(yearMonths: string[]): Promise<Monthl
     const row = byMonth.get(ym) ?? zeroRow(ym);
     aggregates.set(ym, toStored(row, snapshot));
   }
-  return { aggregates, failedMonths: [], disposalSummary: snapshot.disposalSummary, pendingPaymentSummary: snapshot.pendingPaymentSummary };
+  return { aggregates, firstSalesMonth: [...byMonth.keys()].sort()[0], failedMonths: [], disposalSummary: snapshot.disposalSummary, pendingPaymentSummary: snapshot.pendingPaymentSummary };
 }
 
 /** 保存済みスナップショットの全月(drift検査・手動再構築スクリプトのdry-run表示で使う)。 */

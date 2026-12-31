@@ -5,7 +5,7 @@ import type { SalesTrendPoint } from "../../../../lib/inventory/salesViewTypes";
 import { inventoryTrendLabel } from "../../../../lib/inventory/salesInventoryTrend";
 import { salesChart } from "../../../../lib/inventory/salesChart";
 
-const WIDTH = 640;
+
 const HEIGHT = 220;
 const PADDING = { top: 28, right: 16, bottom: 24, left: 8 };
 
@@ -31,6 +31,7 @@ const PADDING = { top: 28, right: 16, bottom: 24, left: 8 };
  * しまうため。
  */
 export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
+  const WIDTH = Math.max(640, points.length * 30 + 68);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
   const { plotWidth, plotHeight, xFor, yFor, salesPath, profitPath, inventoryPath, inventoryYFor, inventoryMax, padding } = salesChart(points, WIDTH, HEIGHT);
@@ -60,7 +61,8 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
           </span>
         )}
       </div>
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full" role="img" aria-label="直近12ヶ月の売上高・粗利益・在庫金額推移">
+      <div className="overflow-x-auto">
+      <svg style={{minWidth:points.length > 12 ? WIDTH : undefined}} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full" role="img" aria-label={"直近"+points.length+"ヶ月の売上高・粗利益・在庫金額推移"}>
         {/* 横軸ラベル(年またぎが分かるよう、1月は「2026/1」、それ以外は「3」のように表示) */}
         {points.map((p, i) => (
           <text key={`x-${i}`} x={xFor(i)} y={HEIGHT - 6} textAnchor="middle" className="fill-gray-400" style={{ fontSize: 9 }}>
@@ -104,6 +106,7 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
                     ? `${p.year}年${p.month}月: 売上高 ${yen(p.totalSales)}, 粗利益 ${yen(p.totalGrossProfit)}`
                     : `${p.year}年${p.month}月: ${label}`
                 }`}
+                onClick={() => setHoverIndex(i)}
                 onMouseEnter={() => setHoverIndex(i)}
                 onMouseLeave={() => setHoverIndex(null)}
                 onFocus={() => setHoverIndex(i)}
@@ -124,6 +127,7 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
           <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={PADDING.top} y2={PADDING.top + plotHeight} stroke="#d1d5db" strokeWidth={1} />
         )}
       </svg>
+      </div>
     </div>
   );
 }

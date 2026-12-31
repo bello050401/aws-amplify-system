@@ -201,6 +201,7 @@ export async function e2eLoadSalesSummary(year: number, month: number): Promise<
     year,
     month,
     status: "ok",
+    firstSalesMonth: "2020-04",
     totals: baselineTotals(year, month),
     pendingPaymentSummary: {count:3,totalSales:162232,unknownPriceCount:1},
     aggregateGeneration: null,

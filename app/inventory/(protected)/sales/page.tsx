@@ -22,7 +22,7 @@ import {
 import { InventoryHeader } from "../../InventoryHeader";
 import { YearMonthPicker } from "./YearMonthPicker";
 import { jstDay } from "@/lib/inventory/analysisUi/model";
-import { SalesTrendChart } from "./SalesTrendChart";
+import { SalesTrendPanel } from "./SalesTrendPanel";
 import { SalesItemsSection } from "./SalesItemsSection";
 import {InventoryValuePicker} from './InventoryValuePanel';
 import {SalesAnalysisTabs} from './analysis/SalesAnalysis';
@@ -235,8 +235,7 @@ export default async function SalesPage(props: SalesPageProps) {
         <p className="mb-6 text-[12px] leading-relaxed text-gray-600">{disposalSummaryLabel(view.disposalSummary)}</p>
 
         <div className="mb-6 max-w-3xl border border-gray-200 p-3">
-          <p className="mb-2 text-[11px] font-bold text-gray-400">直近12ヶ月の推移</p>
-          <SalesTrendChart points={view.trend} />
+          <SalesTrendPanel key={[year,month,view.aggregateGeneration,view.aggregateRebuiltAt].join("-")} initial={view} />
         </div>
 
         <ProductionSalesAnalysis today={today} canManage={canManage} salesGeneration={view.aggregateGeneration}/>

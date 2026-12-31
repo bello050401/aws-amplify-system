@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {useSalesTrend} from "../../../lib/inventory/useSalesTrend";
+import { ScrollView, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line, Path, Text as SvgText } from "react-native-svg";
 import type { SalesTrendPoint } from "../../../lib/inventory/salesViewTypes";
 import { inventoryTrendLabel } from "../../../lib/inventory/salesInventoryTrend";
@@ -7,7 +8,8 @@ import { salesChart } from "../../../lib/inventory/salesChart";
 
 const yen = (value: number) => `¥${Math.round(value).toLocaleString("ja-JP")}`;
 export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
-  const [width, setWidth] = useState(326);
+  const [viewport, setWidth] = useState(326);
+  const width = points.length>12 ? Math.max(viewport,points.length*32+66) : viewport;
   const [active, setActive] = useState<number | null>(null);
   const height = 180;
   const chart = salesChart(points, width, height);
@@ -15,8 +17,9 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
   const pointLabel = (point: SalesTrendPoint) => `${point.year}年${point.month}月：${point.status === "ok" ? `売上高 ${yen(point.totalSales)}、粗利益 ${yen(point.totalGrossProfit)}` : point.status === "missing" ? "未集計" : "取得エラー"} / ${inventoryTrendLabel(point)}`;
   return <View onLayout={event => setWidth(Math.max(200, event.nativeEvent.layout.width))}>
     <View style={s.legend}><View style={s.key}><View style={[s.line,{backgroundColor:"#111827"}]}/><Text style={s.label}>売上高</Text></View><View style={s.key}><View style={[s.line,{backgroundColor:"#10b981"}]}/><Text style={s.label}>粗利益</Text></View><View style={s.key}><View style={[s.line,{backgroundColor:"#d97706"}]}/><Text style={s.label}>在庫金額（右軸・円）</Text></View></View>
-    <View style={{height}}>
-      <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} accessibilityLabel="直近12ヶ月の売上高・粗利益・在庫金額の折れ線グラフ">
+    <ScrollView horizontal scrollEnabled={width>viewport} key={points.length} showsHorizontalScrollIndicator>
+    <View style={{height,width}}>
+      <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} accessibilityLabel={"直近"+points.length+"ヶ月の売上高・粗利益・在庫金額の折れ線グラフ"}>
         <SvgText x={chart.padding.left} y={12} fill="#6b7280" fontSize={8}>売上・粗利益（円）</SvgText>
         <SvgText x={width-2} y={12} textAnchor="end" fill="#b45309" fontSize={8}>在庫金額（右軸・円）</SvgText>
         {[0,.5,1].map(ratio=><SvgText key={ratio} x={width-2} y={chart.inventoryYFor(chart.inventoryMax*ratio)+3} textAnchor="end" fill="#b45309" fontSize={8}>{Math.round(chart.inventoryMax*ratio).toLocaleString('ja-JP')}</SvgText>)}
@@ -39,7 +42,23 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
         })}
       </View>
     </View>
+    </ScrollView>
     <Text style={s.readout} accessibilityLiveRegion="polite">{selected ? pointLabel(selected) : "グラフの月をタップすると金額を表示します"}</Text>
   </View>;
 }
 const s=StyleSheet.create({legend:{flexDirection:"row",flexWrap:"wrap",gap:12,marginBottom:8},key:{flexDirection:"row",alignItems:"center",gap:5},line:{width:16,height:2},label:{fontSize:12,color:"#4b5563"},readout:{fontSize:12,lineHeight:18,color:"#4b5563",minHeight:36,marginTop:6}});
+export function SalesTrendPanel({initial,read}:{initial:Parameters<typeof useSalesTrend>[0];read:Parameters<typeof useSalesTrend>[1]}){
+  const t=useSalesTrend(initial,read);
+  return <View style={{gap:8}}>
+    <Text style={{fontSize:13,fontWeight:"700"}}>直近{t.years*12}ヶ月の推移</Text>
+    <View style={{flexDirection:"row",flexWrap:"wrap",gap:5}}>
+      {t.choices.map(({n,text})=><Pressable key={text} accessibilityRole="button"
+        accessibilityState={{selected:n===t.years,disabled:t.busy}} disabled={t.busy}
+        onPress={()=>void t.select(n)} style={{minHeight:44,justifyContent:"center",paddingHorizontal:12,borderRadius:8,backgroundColor:n===t.years?"#214b43":"#edf2ef"}}>
+        <Text style={{fontSize:13,fontWeight:"600",color:n===t.years?"white":"#214b43"}}>{text}</Text>
+      </Pressable>)}
+    </View>
+    <Text style={s.label} accessibilityLiveRegion="polite">{t.range}　{t.note}</Text>
+    <SalesTrendChart key={t.years} points={t.points}/>
+  </View>;
+}
