@@ -21,7 +21,7 @@ const taskText=(kind:'sale'|'inventory'|'diagnostic',row:SaleOfficeRecord)=>[
  '売却・数量変更・EC停止は既存の決定論的ワーカーが担当します。外部公開、価格変更、送信、本番反映、課金APIの利用は実行しないでください。',
  'unresolvedFees=trueはヤフオク手数料の正確な金額が未確定という独立課題です。推測・ゼロ補完せず未確定と明記し、数量・在庫・EC・ZAICO検証は進めてください。この印だけで在庫異常とは判定しないでください。',
  quantityBasis(row.facts),
- kind==='inventory'?'機械検証のissues/pendingと数量・金額・EC・ZAICO証跡を評価してください。推測でPASSにせず、不足・異常はISSUE。回答はJSON一つのみ: {"verdict":"PASS"または"ISSUE","summary":"確認結果と根拠","codes":["異常コード"]}。PASSはcodes空配列。':
+ kind==='inventory'?'在庫管理担当の判定対象は在庫数量・販売単位・EC反映・ZAICO照合・社内の売却記録と在庫行の金額整合です。issuesやpending、対象の証跡不足や不一致、amountEvidence.matches=falseはISSUEです。推測でPASSにしないでください。外部の精算明細との突合は別業務です。登録手数料と明細の確定額を区別し、明細未照合ならsummaryにその旨を残してください。明細の未照合だけは在庫判定のcodesに含めません。実際の金額不一致は必ずISSUEです。回答はJSON一つのみ: {"verdict":"PASS"または"ISSUE","summary":"確認結果と根拠","codes":["異常コード"]}。PASSはcodes空配列。':
  kind==='diagnostic'?'原因・影響・修正案・検証方法を調査し、許可範囲で修正とテストを進めてください。本番反映は別途明示的な承認が必要です。修正完了の文章だけでは業務は完了しません。最新の決定論的検査と在庫管理担当の再確認まで追跡します。':'案件責任者として注文、過去の売却、共有在庫、各販路、ZAICOの根拠と不足を判断してください。先頭に DISPATCH（通常処理）、SCREEN（PC画面照合）、WAIT（入金・同期待ち）、HOLD（矛盾）、VERIFY（実績確認）のいずれかと理由・次に確認する条件を報告してください。指定PCの売却担当が判断を引き継ぎます。通知の受領を完了と扱わず、重複操作禁止。',
  '機械検証（検査時点の保存済みデータ。ZAICOは同期ワーカーが保存した確認済みベースラインであり、外部の即時再読ではありません）',JSON.stringify(row.facts),
 ].join('\n');
@@ -32,10 +32,10 @@ export async function advanceSaleOffice(row:SaleOfficeRecord,c:Config,p:SaleOffi
  const previous=await p.state(),s:SaleOfficeState={...previous,updatedAt:new Date().toISOString(),candidateId:row.candidateId,status:'OPEN',round:previous?.round??0};
  const root=id(row.candidateId,'sale'),sale=await p.read(s.saleRetry??root);
  let sharedAt:string|undefined;
- const sharedKey=(round:number)=>id(row.candidateId,'inventory-shared-v2:'+row.factsHash+':'+sharedAt+':'+round);
+ const sharedKey=(round:number)=>id(row.candidateId,'inventory-shared-v3:'+row.factsHash+':'+sharedAt+':'+round);
  const make=(taskId:string,agent:Agent,kind:'sale'|'inventory'|'diagnostic')=>{
   const t=create({owner:p.owner,role:'ADMIN'},taskId,agent,taskText(kind,row),row.facts.sourceId);
-  if(kind==='inventory'&&sharedAt)t.text+='\n共有在庫照合 v2。売却担当が同じ注文・検査版・販路の結果を確認済み（'+sharedAt+'）。担当端末・権限・対象と数量の確認記録は終了時にも再検証します。sharedStock は出品ページの在庫集計に含まれた別行です。システムが保存済みの在庫版・数量・売却対象外であることを再照合しています。共有行の数量もZAICO比較と照合してください。';
+  if(kind==='inventory'&&sharedAt)t.text+='\n共有在庫照合 v3。売却担当が同じ注文・検査版・販路の結果を確認済み（'+sharedAt+'）。担当端末・権限・対象と数量の確認記録は終了時にも再検証します。sharedStock は出品ページの在庫集計に含まれた別行です。システムが保存済みの在庫版・数量・売却対象外であることを再照合しています。共有行の数量もZAICO比較と照合してください。';
   t.root=root;t.sourceEvent=row.id;t.kind='automatic_sale_'+kind;t.readOnly=true;t.responsible=agent;
   return t;
  };
