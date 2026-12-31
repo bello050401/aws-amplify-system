@@ -1,4 +1,5 @@
 import "server-only";
+import {baseItemMissing} from "./stopEvidence";
 import {listingQuantity} from "../quantity";
 import { createHash, randomUUID } from "node:crypto";
 import { serverDataClient, inventoryAuthMode } from "@/lib/amplify/dataClient";
@@ -46,7 +47,7 @@ export async function readBaseStopEvidence(id: string): Promise<BaseManualItem|n
     { headers: { Authorization: `Bearer ${await getAccessToken()}` }, cache: "no-store" },
     { label: "BASE商品確認" },
   );
-  if(response.status===404)return null;
+  if(await baseItemMissing(response))return null;
   if (!response.ok) throw classifyBaseHttpStatus(response.status, await response.text());
   const data = (await response.json()).item;
   if (

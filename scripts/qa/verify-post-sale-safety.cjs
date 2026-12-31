@@ -221,6 +221,19 @@ for(const seller of ['MERCARI','YAHOO']){
  assert(calls.some(r=>r[0]==='EC_BASE'&&r[1]==='999'),JSON.stringify(calls));
  assert(!calls.some(r=>r[0]==='STOP'&&r[1]==='BASE'));
 }
+{
+ reset();market='YAHOO';remaining=0;observation=observeAll();
+ const stock={quantity:0,fingerprint:'zero',members:[]};
+ let reads=0;
+ const ports={...auto,readStock:async()=>stock,automaticBaseStop:async r=>{assert.equal(r.reconcileOnly,true);reads++;return {status:'DONE',message:'verified'}}};
+ const plan=await module.exports.reviewPostSaleCore(ports,'c','owner');
+ const saved=plans.get('SALE_EC#c');saved.productId='999';saved.state='REVIEW';
+ saved.rows=[{channel:'BASE',operation:'STOP',externalId:'123',state:'VERIFY_REQUIRED'},{channel:'MERCARI_SHOPS',operation:'STOP',state:'READY'}];
+ const retry=()=>module.exports.reviewPostSaleCore(ports,'c','owner',{},undefined,false,true);
+ await assert.rejects(retry);assert.equal(reads,0);
+ saved.rows[1].state='DONE';
+ assert.equal((await retry()).rows[0].state,'DONE');assert.equal(reads,1);
+}
 // Configured automatic STOP uses only the no-fee adapter; unknown children are read back on ordinary retry.
 let noFeeResult='DONE';const noFee={...auto,automaticYahooStop:async request=>{calls.push(['SAFE_YAHOO',request.externalId,request.reconcileOnly===true]);return {status:noFeeResult,message:'safe adapter result'};}};
 for(const seller of ['BASE','MERCARI']){reset();market=seller;remaining=0;observation=observeAll();p=await module.exports.reviewPostSaleCore(noFee,'c','owner');assert.equal(p.rows.find(r=>r.channel==='YAHOO').automaticYahooNoFee,true);const outcome=await module.exports.executePostSaleCore(noFee,'c','owner',p.token,true);assert.equal(outcome.state,'COMPLETE');assert.equal(calls.filter(r=>r[0]==='SAFE_YAHOO').length,1);assert(!calls.some(r=>r[0]==='STOP'&&r[1]==='YAHOO'));}

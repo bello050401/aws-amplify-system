@@ -144,7 +144,7 @@ export async function verifyRecordedStops(ports:PostSalePorts,candidateId:string
  await db.send(new PutCommand({TableName:table,Item:{...key(candidateId),...done,updatedAt:new Date().toISOString()},ConditionExpression:'#s=:s AND #t=:t',ExpressionAttributeNames:{'#s':'state','#t':'token'},ExpressionAttributeValues:{':s':'ATTENTION',':t':plan.token}}));
  return done;
 }
-export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,actor:string,packSizes:Partial<Record<EcChannel,number>>={},assessment?:import('./tradeAssessment').Assessment,receiptOnly=false):Promise<PostSalePlan>{
+export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,actor:string,packSizes:Partial<Record<EcChannel,number>>={},assessment?:import('./tradeAssessment').Assessment,receiptOnly=false,baseReadback=false):Promise<PostSalePlan>{
  const old=(await db.send(new GetCommand({TableName:table,Key:key(candidateId),ConsistentRead:true}))).Item as (PostSalePlan&{pk:string})|undefined;
  // A detail read must never replace an empty completed receipt with a new review.
  if(old?.state==='COMPLETE'&&old.rows.length===0){
@@ -187,6 +187,20 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
  }
  const stock=await ports.readStock?.(source,c.result!.remainingQuantity,undefined,ports.automatic&&(receiptOnly||old?.state==='ATTENTION')?old?.stockSnapshot:undefined,receiptOnly?c.result!.soldId:undefined);
  const available=stock?.quantity??c.result!.remainingQuantity;
+ if(baseReadback){
+  // Only reconcile the original stop receipt. Never rebuild or dispatch a new listing action here.
+  const base=old?.rows.find(r=>r.channel==='BASE');
+  if(!ports.automatic||!ports.automaticBaseStop||!old||old.state!=='REVIEW'||old.actor!==actor||old.queuedAt||old.quantityDeferred||
+     old.candidateId!==candidateId||old.sourceId!==source.id||old.sourceVersion!==source.updatedAt||!old.productId||
+     !soldChannel||soldChannel==='BASE'||old.soldChannel!==soldChannel||!stock||stock.quantity!==0||old.availableQuantity!==0||
+     stock.fingerprint!==old.stockSnapshot?.fingerprint||!base?.externalId||base.state!=='VERIFY_REQUIRED'||base.operation!=='STOP'||
+     old.rows.some(r=>r!==base&&r.state!=='DONE'))throw new PostSaleError('BASE停止の照合条件が変わりました。');
+  const result=await ports.automaticBaseStop({candidateId,inventoryId:source.id,inventoryVersion:source.updatedAt,productId:old.productId,externalId:base.externalId,reconcileOnly:true});
+  if(result.status!=='DONE')return old;
+  const plan:PostSalePlan={...old,rows:old.rows.map(r=>r===base?{...r,state:'DONE',message:result.message}:r),token:randomUUID(),expiresAt:Date.now()+600000,updatedAt:new Date().toISOString()};
+  await db.send(new PutCommand({TableName:table,Item:plan,ConditionExpression:'#state=:s AND #token=:t AND updatedAt=:u',ExpressionAttributeNames:{'#state':'state','#token':'token'},ExpressionAttributeValues:{':s':old.state,':t':old.token,':u':old.updatedAt}}));
+  return plan;
+ }
  if(receiptOnly){
   // A late desktop confirmation can close the existing stock step, never prepare a new external action.
   const r=old?.rows.find(x=>x.channel==='MERCARI_SHOPS');

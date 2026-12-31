@@ -189,6 +189,15 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
     }else if(state==='SALE_AUTO_ACTIVE')jobs.set(row.id,row as AutomationJob);
     else {
      const c=await store.get(row.candidateId);
+     if(c?.state==='DONE'&&c.completedBy===actor&&c.result?.remainingQuantity===0&&row.officeOwner&&row.assessment&&
+        ['EC_RESULT_UNCONFIRMED','PostSaleError'].includes(row.reason)&&(row.baseMissingChecks??0)<3&&Date.parse(c.receivedAt)>started-86400000){
+      const plan=(await db.send(new GetCommand({TableName:ECONVENI_WORKFLOW_TABLE,Key:{pk:'SALE_EC#'+c.id},ConsistentRead:true}))).Item as PostSalePlan|undefined;
+      if(plan?.state==='REVIEW'&&plan.sourceId===c.result.sourceId&&plan.availableQuantity===0&&plan.soldChannel!=='BASE'&&
+         plan.rows.some(r=>r.channel==='BASE'&&r.operation==='STOP'&&r.state==='VERIFY_REQUIRED')&&plan.rows.every(r=>r.state==='DONE'||r.channel==='BASE')){
+       jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,baseMissingChecks:(row.baseMissingChecks??0)+1} as AutomationJob);
+       continue;
+      }
+     }
      if(c?.state==='DONE'&&c.completedAt&&(row.phase==='REVIEW'&&!row.saleAt||row.retryRequested))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0} as AutomationJob);
      else if(c?.state==='DONE'&&c.result&&c.completedBy===actor&&row.phase==='EC'&&row.reason==='PostSaleError'&&(row.desktopReadback??0)<3&&row.officeOwner&&Date.parse(c.receivedAt)>Date.now()-86400000&&await hasVerifiedStockReceipt(c.id))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,desktopReadback:(row.desktopReadback??0)+1} as AutomationJob);
      else if(c?.state==='DONE'&&c.completedBy===actor&&c.result&&c.channel==='YAHOO'&&((row.phase==='REVIEW'&&row.reason==='EC_REVIEW_REQUIRED'&&!row.quantityRecheck)||(row.phase==='EC'&&row.reason==='PostSaleError'&&row.quantityRecheck&&!row.metadataRecheck))&&row.officeOwner&&row.assessment&&Date.parse(c.receivedAt)>Date.now()-86400000){
@@ -313,7 +322,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
      if(!inventory||inventory.updatedAt!==request.expectedUpdatedAt)return {status:'REVIEW',reason:'STOCK_CHANGED'};
      if(c.channel==='MERCARI'){const verified=await verifyMercariSale(c,inventory);return {...verified,reason:verified.status==='DONE'?undefined:'MERCARI_DESKTOP_VERIFICATION'};}
      return {status:'DONE'};
-    },sell:async(c,request)=>{if(await recordedSale(c,true))throw Error(c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON);return createSoldOutService({db,table:inventoryTable,...stock,yahooPayment:yahooPaymentPlan(c),saleCommit:(result,now)=>[...judgment,...pageWrites,...automationStockGuard(table(),request.inventoryId,c.id),...store.commit(c,actor,result,now)]})(request,actor);},review:id=>reviewPostSaleCore(ec,id,actor,{},job.assessment,!!job.desktopReadback),execute:p=>executePostSaleCore(ec,p.candidateId,actor,p.token,true,config.yahooRelistTerms===true)});
+    },sell:async(c,request)=>{if(await recordedSale(c,true))throw Error(c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON);return createSoldOutService({db,table:inventoryTable,...stock,yahooPayment:yahooPaymentPlan(c),saleCommit:(result,now)=>[...judgment,...pageWrites,...automationStockGuard(table(),request.inventoryId,c.id),...store.commit(c,actor,result,now)]})(request,actor);},review:id=>reviewPostSaleCore(ec,id,actor,{},job.assessment,!!job.desktopReadback,!!job.baseMissingChecks),execute:p=>executePostSaleCore(ec,p.candidateId,actor,p.token,true,config.yahooRelistTerms===true)});
     if(result.state==='SALE_AUTO_COMPLETE'&&result.inventoryId)await releaseAutomationStock(db,table(),result.inventoryId,result.candidateId);
     if(result.state==='SALE_AUTO_ATTENTION'&&result.reason)await reportSaleAutomationFailure(result.candidateId,result.phase,result.reason);
     await officeRefresh(result.candidateId,true);
