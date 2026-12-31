@@ -20,6 +20,30 @@ test('sales trend fits viewport and groups monthly values into calendar quarters
     await expect(points).toHaveCount(y*12);
     expect(await chart.evaluate(el=>el.scrollWidth<=el.clientWidth&&el.querySelector('svg')!.getBoundingClientRect().width<=el.clientWidth+1)).toBeTruthy();
   }
+  await expect(unit.locator('option')).toHaveText(['1か月ごと','3か月ごと','6か月ごと','1年ごと']);
+  await unit.selectOption('6');
+  await expect(points).toHaveCount(3);
+  await expect(points.nth(1)).toHaveAttribute('aria-label',/販売中 ¥1,595,000.*2024年7〜12月/);
+  await unit.selectOption('12');
+  await expect(points).toHaveCount(2);
+  await expect(points.first()).toHaveAttribute('aria-label',/2024年4〜12月/);
+  await unit.selectOption('1');
+  await expect(points).toHaveCount(12);
+  await expect(chart.locator('path[stroke="#2563eb"]')).toHaveAttribute('d',/^M .*L /);
+  const graph=chart.locator('svg');
+  await graph.scrollIntoViewIfNeeded();
+  const bounds=await graph.boundingBox();
+  const readout=chart.locator('[aria-live=polite]').last();
+  await points.nth(3).hover();
+  await expect(readout).toContainText('販売中 ¥1,570,000');
+  const marker=chart.locator('line[pointer-events=none]');
+  await expect(marker).toHaveCount(1);
+  const box=await marker.boundingBox();
+  for(const dx of [-1,0,1,0]){
+    await page.mouse.move(box!.x+dx,box!.y+10);
+    await expect(readout).toContainText('販売中 ¥1,570,000');
+    expect((await graph.boundingBox())!.y).toBeCloseTo(bounds!.y);
+  }
   await page.setViewportSize({width:390,height:844});
   await years.selectOption('5');
   await expect(points).toHaveCount(60);

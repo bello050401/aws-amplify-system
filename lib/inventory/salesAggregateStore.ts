@@ -1,3 +1,4 @@
+import type {StockHistory} from './estimatedStockHistory';
 import "server-only";
 import { inventoryAuthMode, serverDataClient } from "@/lib/amplify/dataClient";
 import { deserializeSnapshotMonths, monthsToMap, SALES_AGGREGATE_SNAPSHOT_ID } from "./salesAggregateSnapshot";
@@ -48,6 +49,7 @@ export interface StoredAggregate extends SalesMonthlyAggregateRow {
 }
 
 interface SnapshotData {
+  estimatedStockHistory?:StockHistory;
   pendingPaymentSummary: PendingPaymentSummary | null;
   disposalSummary: DisposalSummary | null;
   generation: string;
@@ -77,13 +79,16 @@ async function fetchSnapshot(): Promise<SnapshotData | null> {
   if (!data) return null;
   // This optional reference must never invalidate otherwise valid sales totals.
   let disposalSummary: DisposalSummary | null = null;
+  let estimatedStockHistory:StockHistory|undefined;
   let pendingPaymentSummary: PendingPaymentSummary | null = null;
   try {
     const value = JSON.parse(data.inventoryValueJson ?? 'null');
+    estimatedStockHistory=value?.estimatedStockHistory;
     if (validDisposalSummary(value?.disposalSummary)) disposalSummary = value.disposalSummary;
     if (validPendingPaymentSummary(value?.pendingPaymentSummary)) pendingPaymentSummary = value.pendingPaymentSummary;
   } catch { /* Old/missing reference is shown as unaggregated, not zero. */ }
   return {
+    estimatedStockHistory,
     pendingPaymentSummary,
     disposalSummary,
     generation: data.generation,
@@ -116,6 +121,7 @@ export async function getMonthlyAggregate(yearMonth: string): Promise<StoredAggr
 }
 
 export interface MonthlyAggregatesResult {
+  estimatedStockHistory?:StockHistory;
   firstSalesMonth?: string;
   pendingPaymentSummary?: PendingPaymentSummary | null;
   disposalSummary?: DisposalSummary | null;
@@ -162,7 +168,7 @@ export async function getMonthlyAggregates(yearMonths: string[]): Promise<Monthl
     const row = byMonth.get(ym) ?? zeroRow(ym);
     aggregates.set(ym, toStored(row, snapshot));
   }
-  return { aggregates, firstSalesMonth: [...byMonth.keys()].sort()[0], failedMonths: [], disposalSummary: snapshot.disposalSummary, pendingPaymentSummary: snapshot.pendingPaymentSummary };
+  return { aggregates, estimatedStockHistory:snapshot.estimatedStockHistory, firstSalesMonth: [...byMonth.keys()].sort()[0], failedMonths: [], disposalSummary: snapshot.disposalSummary, pendingPaymentSummary: snapshot.pendingPaymentSummary };
 }
 
 /** 保存済みスナップショットの全月(drift検査・手動再構築スクリプトのdry-run表示で使う)。 */

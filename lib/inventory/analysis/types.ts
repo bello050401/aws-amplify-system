@@ -36,7 +36,7 @@ export interface AcquisitionLot {
 export type Metadata = Taxonomy | ProductKind | InventoryMetadata | AcquisitionLot;
 export interface MetadataRow { id:string; revision:number; value:Metadata }
 export interface AnalysisSource extends ValueSource {
-  name?:string|null; sku?:string|null; transactionDate?:string|null; transactionType?:string|null; purchaseQuantity?:number|null;
+  name?:string|null; sku?:string|null; saleStartDate?:string|null; transactionDate?:string|null; transactionType?:string|null; purchaseQuantity?:number|null;
   salePrice?:number|null; saleCommission?:number|null; sourceSystem?:string|null; sourceInventoryId?:string|null;
   customFields?:unknown; images?:unknown; market?:string|null;
 }
@@ -92,6 +92,7 @@ export interface AnalysisMetadata {
   inventoryHistoryOriginalComparableDays?:string[];
 }
 export interface AnalysisBuild {
+  estimatedStockHistory?:import('../estimatedStockHistory').StockHistory;
   metadata:AnalysisMetadata; inventoryValue:InventoryValue;
   categories:ProductCategory[];
   inventory:Fact[]; sales:Fact[]; acquisitions:Fact[]; retailReference:Fact[];

@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import {useSalesTrend} from "../../../lib/inventory/useSalesTrend";
 import { Platform, ScrollView, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line, Path, Text as SvgText } from "react-native-svg";
-import {type TrendPoint as SalesTrendPoint,trendInventoryLabel as inventoryTrendLabel,periodLabel,axisLabel,dotSize} from "../../../lib/inventory/salesTrendPeriods";
+import {type TrendPoint as SalesTrendPoint,trendInventoryLabel as inventoryTrendLabel,stockEstimateHint,periodLabel,axisLabel,dotSize} from "../../../lib/inventory/salesTrendPeriods";
 import { salesChart } from "../../../lib/inventory/salesChart";
 
 const yen = (value: number) => `¥${Math.round(value).toLocaleString("ja-JP")}`;
@@ -15,18 +15,20 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
   const selected = active === null ? null : points[active];
   const pointLabel = (point: SalesTrendPoint) => `${periodLabel(point)}：${point.status === "ok" ? `売上高 ${yen(point.totalSales)}、粗利益 ${yen(point.totalGrossProfit)}` : point.status === "missing" ? "未集計" : "取得エラー"} / ${inventoryTrendLabel(point)}`;
   return <View onLayout={event => setWidth(Math.max(200, event.nativeEvent.layout.width))}>
-    <View style={s.legend}><View style={s.key}><View style={[s.line,{backgroundColor:"#111827"}]}/><Text style={s.label}>売上高</Text></View><View style={s.key}><View style={[s.line,{backgroundColor:"#10b981"}]}/><Text style={s.label}>粗利益</Text></View><View style={s.key}><View style={[s.line,{backgroundColor:"#d97706"}]}/><Text style={s.label}>在庫金額（右軸・円）</Text></View></View>
+    <View style={s.legend}><View style={s.key}><View style={[s.line,{backgroundColor:"#111827"}]}/><Text style={s.label}>売上高</Text></View><View style={s.key}><View style={[s.line,{backgroundColor:"#10b981"}]}/><Text style={s.label}>粗利益</Text></View><View style={s.key}><View style={[s.line,{backgroundColor:"#d97706"}]}/><Text style={s.label}>在庫金額（右軸・円）</Text></View><View style={s.key}><View style={[s.line,{backgroundColor:"#2563eb"}]}/><Text style={s.label}>販売中（右軸・円）</Text></View></View>
     <View style={{height,width}}>
-      <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} accessibilityLabel={(points[0]?.average?"3か月ごとの月平均":"直近"+points.length+"ヶ月")+"の売上高・粗利益・在庫金額の折れ線グラフ"}>
+      <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} accessibilityLabel={(points[0]?.average?"月平均":"直近"+points.length+"ヶ月")+"の売上高・粗利益・在庫金額の折れ線グラフ"}>
         <SvgText x={chart.padding.left} y={12} fill="#6b7280" fontSize={8}>売上・粗利益（円）</SvgText>
         <SvgText x={width-2} y={12} textAnchor="end" fill="#b45309" fontSize={8}>在庫金額（右軸・円）</SvgText>
         {[0,.5,1].map(ratio=><SvgText key={ratio} x={width-2} y={chart.inventoryYFor(chart.inventoryMax*ratio)+3} textAnchor="end" fill="#b45309" fontSize={8}>{Math.round(chart.inventoryMax*ratio).toLocaleString('ja-JP')}</SvgText>)}
         <Path d={chart.inventoryPath} fill="none" stroke="#d97706" strokeWidth={2}/>
+        <Path d={chart.sellingPath} fill="none" stroke="#2563eb" strokeWidth={2}/>
         <Line x1={chart.padding.left} x2={width-chart.padding.right} y1={chart.yFor(0)} y2={chart.yFor(0)} stroke="#e5e7eb"/>
         <Path d={chart.salesPath} fill="none" stroke="#111827" strokeWidth={2}/>
         <Path d={chart.profitPath} fill="none" stroke="#10b981" strokeWidth={2}/>
         {points.map((point,index)=><React.Fragment key={`${point.year}-${point.month}`}>
           {point.inventory?.status === 'ok' && point.inventory.total !== undefined && <Circle cx={chart.xFor(index)} cy={chart.inventoryYFor(point.inventory.total)} r={radius} fill="#d97706"/>}
+          {point.inventory?.status==='ok'&&point.inventory.selling!==undefined&&<Circle cx={chart.xFor(index)} cy={chart.inventoryYFor(point.inventory.selling)} r={radius} fill="#2563eb"/>}
           <SvgText x={chart.xFor(index)} y={height-5} textAnchor={index===0?"start":"middle"} fill="#6b7280" fontSize={10}>{axisLabel(point,index,points.length,chart.plotWidth)}</SvgText>
           {point.status === "ok" ? <><Circle cx={chart.xFor(index)} cy={chart.yFor(point.totalSales)} r={radius} fill="#111827"/><Circle cx={chart.xFor(index)} cy={chart.yFor(point.totalGrossProfit)} r={radius} fill="#10b981"/></> : <Circle cx={chart.xFor(index)} cy={chart.yFor(0)} r={radius} fill="white" stroke={point.status === "error" ? "#dc2626" : "#9ca3af"} strokeWidth={1.5}/>}
         </React.Fragment>)}
@@ -42,13 +44,14 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
     </View>
 
     <Text style={s.readout} accessibilityLiveRegion="polite">{selected ? pointLabel(selected) : "グラフをタップすると金額を表示します"}</Text>
+    {points.some(p=>p.inventory?.estimated||p.inventory?.sellingEstimated)&&<Text style={s.label}>{stockEstimateHint}</Text>}
   </View>;
 }
-const s=StyleSheet.create({legend:{flexDirection:"row",flexWrap:"wrap",gap:12,marginBottom:8},key:{flexDirection:"row",alignItems:"center",gap:5},line:{width:16,height:2},label:{fontSize:12,color:"#4b5563"},readout:{fontSize:12,lineHeight:18,color:"#4b5563",minHeight:36,marginTop:6}});
+const s=StyleSheet.create({legend:{flexDirection:"row",flexWrap:"wrap",gap:12,marginBottom:8},key:{flexDirection:"row",alignItems:"center",gap:5},line:{width:16,height:2},label:{fontSize:12,color:"#4b5563"},readout:{fontSize:12,lineHeight:18,color:"#4b5563",minHeight:108,marginTop:6}});
 export function SalesTrendPanel({initial,read}:{initial:Parameters<typeof useSalesTrend>[0];read:Parameters<typeof useSalesTrend>[1]}){
   const t=useSalesTrend(initial,read);
   return <View style={{gap:8}}>
-    <Text style={{fontSize:14,fontWeight:"700"}}>直近{t.years}年の推移{t.interval===3?'（月平均）':''}</Text>
+    <Text style={{fontSize:14,fontWeight:"700"}}>直近{t.years}年の推移{t.interval!==1?'（月平均）':''}</Text>
     <View style={{flexDirection:"row",gap:10}}>
       <TrendSelect label="表示期間" options={t.choices} value={t.years} change={t.select} disabled={t.busy}/>
       <TrendSelect label="集計単位" options={t.intervals} value={t.interval} change={t.setIntervalMonths}/>

@@ -19,14 +19,19 @@ export function salesChart(points: SalesTrendPoint[], width = 640, height = 220)
       return [command];
     }).join(" ");
   };
-  const inventoryMax = Math.max(1, ...points.flatMap(p => p.inventory?.status === 'ok' && Number.isFinite(p.inventory.total) ? [p.inventory.total!] : []));
+  const inventoryMax=Math.max(1,...points.flatMap(({inventory:v})=>v?.status==='ok'
+    ? [v.total,v.selling].filter((n):n is number=>n!==undefined&&Number.isFinite(n)) : []));
   const inventoryYFor = (value: number) => padding.top + plotHeight - value / inventoryMax * plotHeight;
-  let drawingInventory = false;
-  const inventoryPath = points.flatMap((point, index) => {
-    if (point.inventory?.status !== 'ok' || !Number.isFinite(point.inventory.total)) { drawingInventory = false; return []; }
-    const command = `${drawingInventory ? 'L' : 'M'} ${xFor(index)} ${inventoryYFor(point.inventory.total!)}`;
-    drawingInventory = true;
-    return [command];
-  }).join(' ');
-  return { padding, plotWidth, plotHeight, xFor, yFor, inventoryYFor, inventoryMax, inventoryPath, salesPath: path(point => point.totalSales), profitPath: path(point => point.totalGrossProfit) };
+  const inventoryLine=(field:'total'|'selling')=>{
+    let drawing=false;
+    return points.flatMap((p,index)=>{
+      const value=p.inventory?.[field];
+      if(p.inventory?.status!=='ok'||value===undefined||!Number.isFinite(value)){drawing=false;return [];}
+      const command=(drawing?'L ':'M ')+xFor(index)+' '+inventoryYFor(value);
+      drawing=true;
+      return [command];
+    }).join(' ');
+  };
+  const inventoryPath=inventoryLine('total'),sellingPath=inventoryLine('selling');
+  return { sellingPath, padding, plotWidth, plotHeight, xFor, yFor, inventoryYFor, inventoryMax, inventoryPath, salesPath: path(point => point.totalSales), profitPath: path(point => point.totalGrossProfit) };
 }

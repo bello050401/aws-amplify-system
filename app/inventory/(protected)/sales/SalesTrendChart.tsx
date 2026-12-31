@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import {type TrendPoint as SalesTrendPoint, trendInventoryLabel as inventoryTrendLabel, periodLabel,axisLabel,dotSize} from "../../../../lib/inventory/salesTrendPeriods";
+import {type TrendPoint as SalesTrendPoint, trendInventoryLabel as inventoryTrendLabel, stockEstimateHint,periodLabel,axisLabel,dotSize} from "../../../../lib/inventory/salesTrendPeriods";
 import { salesChart } from "../../../../lib/inventory/salesChart";
 
 
@@ -33,7 +33,7 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
   const WIDTH = 640;
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
-  const { plotWidth, plotHeight, xFor, yFor, salesPath, profitPath, inventoryPath, inventoryYFor, inventoryMax, padding } = salesChart(points, WIDTH, HEIGHT);
+  const { plotWidth, plotHeight, xFor, yFor, salesPath, profitPath, inventoryPath, sellingPath, inventoryYFor, inventoryMax, padding } = salesChart(points, WIDTH, HEIGHT);
 
   const radius=dotSize(points.length,plotWidth);
   const hovered = hoverIndex != null ? points[hoverIndex] : null;
@@ -52,17 +52,10 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
           粗利益
         </span>
         <span className="flex items-center gap-1"><span className="inline-block h-0.5 w-3 bg-amber-600" aria-hidden />在庫金額（右軸・円）</span>
-        {hovered && (
-          <span className="ml-auto font-bold text-gray-700">
-            {periodLabel(hovered)}:{" "}
-            {hovered.status === "ok"
-              ? `売上高 ${yen(hovered.totalSales)} / 粗利益 ${yen(hovered.totalGrossProfit)}`
-              : statusLabel(hovered.status)} / {inventoryTrendLabel(hovered)}
-          </span>
-        )}
+        <span className="flex items-center gap-1"><span className="inline-block h-0.5 w-3 bg-blue-600" aria-hidden />販売中（右軸・円）</span>
       </div>
       <div>
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full" role="img" aria-label={(points[0]?.average?"3か月ごとの月平均":"直近"+points.length+"ヶ月")+"の売上高・粗利益・在庫金額推移"}>
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full" role="img" aria-label={(points[0]?.average?"月平均":"直近"+points.length+"ヶ月")+"の売上高・粗利益・在庫金額推移"}>
         {/* 横軸ラベル(年またぎが分かるよう、1月は「2026/1」、それ以外は「3」のように表示) */}
         {points.map((p, i) => (
           <text key={`x-${i}`} x={xFor(i)} y={HEIGHT - 6} textAnchor={i===0?"start":"middle"} className="fill-gray-500" style={{ fontSize: 11 }}>
@@ -74,10 +67,13 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
         <text x={WIDTH-2} y={12} textAnchor="end" style={{fontSize:9}} fill="#b45309">在庫金額（右軸・円）</text>
         {[0, 0.5, 1].map(ratio => <text key={ratio} x={WIDTH-2} y={inventoryYFor(inventoryMax*ratio)+3} textAnchor="end" style={{fontSize:8}} fill="#b45309">{Math.round(inventoryMax*ratio).toLocaleString('ja-JP')}</text>)}
         <path d={inventoryPath} fill="none" stroke="#d97706" strokeWidth={2} />
+        <path d={sellingPath} stroke="#2563eb" fill="none" strokeWidth={2} />
         <path d={salesPath} fill="none" stroke="#111827" strokeWidth={2} />
         <path d={profitPath} fill="none" stroke="#10b981" strokeWidth={2} />
 
         {points.map((p, i) => {
+          const left=i===0?0:(xFor(i-1)+xFor(i))/2;
+          const right=i===points.length-1?WIDTH-padding.right+8:(xFor(i)+xFor(i+1))/2;
           const label = statusLabel(p.status);
           const ringColor = p.status === "error" ? "#dc2626" : "#9ca3af";
           return (
@@ -92,11 +88,12 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
                 <circle cx={xFor(i)} cy={yFor(0)} r={radius} fill="white" stroke={ringColor} strokeWidth={1.5} />
               )}
               {p.inventory?.status === 'ok' && p.inventory.total !== undefined && <circle cx={xFor(i)} cy={inventoryYFor(p.inventory.total)} r={radius} fill="#d97706" />}
+              {p.inventory?.status==='ok' && p.inventory.selling!==undefined && <circle cx={xFor(i)} cy={inventoryYFor(p.inventory.selling)} r={radius} fill="#2563eb"/>}
               {/* ホバー/フォーカス用の透明な当たり判定列 — 点そのものは小さいため、月ごとに縦に細長い矩形を敷いて操作しやすくする。 */}
               <rect
-                x={xFor(i) - plotWidth / Math.max(points.length, 1) / 2}
+                x={left}
                 y={PADDING.top}
-                width={plotWidth / Math.max(points.length, 1)}
+                width={right-left}
                 height={plotHeight}
                 fill="transparent"
                 tabIndex={0}
@@ -109,25 +106,24 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
                 onClick={() => setHoverIndex(i)}
                 onMouseEnter={() => setHoverIndex(i)}
                 onKeyDown={e=>{if(e.key==="Enter"||e.key===" ")setHoverIndex(i);}}
-                onMouseLeave={() => setHoverIndex(null)}
                 onFocus={() => setHoverIndex(i)}
-                onBlur={() => setHoverIndex(null)}
-              >
-                {/* 中身は必ず「式ひとつ」にする。複数の式を並べるとReactは
-                    サーバー側で text ノードの間に `<!-- -->` を挟むが、
-                    `<title>`はHTMLのRCDATA要素でコメントが解釈されず生の
-                    文字列になるため、hydrationがテキストノードを見つけられず
-                    「Hydration failed」で落ちる(実際に売上画面で発生していた)。 */}
-                <title>{`${periodLabel(p)}: ${p.status === "ok" ? `売上高 ${yen(p.totalSales)} / 粗利益 ${yen(p.totalGrossProfit)}` : label} / ${inventoryTrendLabel(p)}`}</title>
-              </rect>
+              />
             </g>
           );
         })}
 
         {hoverIndex != null && (
-          <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={PADDING.top} y2={PADDING.top + plotHeight} stroke="#d1d5db" strokeWidth={1} />
+          <line pointerEvents="none" x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={PADDING.top} y2={PADDING.top + plotHeight} stroke="#d1d5db" strokeWidth={1} />
         )}
       </svg>
+      <div aria-live="polite" className="min-h-24 rounded-lg bg-slate-50 p-3 text-xs leading-5 tabular-nums text-slate-700">
+        {hovered ? <>
+          <strong>{periodLabel(hovered)}</strong>
+          <div>{hovered.status==='ok'?'売上高 '+yen(hovered.totalSales)+' / 粗利益 '+yen(hovered.totalGrossProfit):statusLabel(hovered.status)}</div>
+          <div>{inventoryTrendLabel(hovered)}</div>
+        </>:'グラフにマウスを合わせるか、タップすると内訳を表示します。'}
+      </div>
+      {points.some(p=>p.inventory?.estimated||p.inventory?.sellingEstimated)&&<p className="mt-2 text-xs text-gray-500">{stockEstimateHint}</p>}
       </div>
     </div>
   );

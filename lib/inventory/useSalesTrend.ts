@@ -15,7 +15,7 @@ export function useSalesTrend(initial:Block,read:ReadYear) {
   const [error,setError]=useState('');
   const points=[initial,...history.slice(0,years-1)].reverse().flatMap(b=>b.trend);
   const first=initial.firstSalesMonth;
-  const earliest=first ? Number(first.slice(0,4))*12+Number(first.slice(5)) : 0;
+  const earliest=first ? Math.min(2023*12+1,Number(first.slice(0,4))*12+Number(first.slice(5))) : 0;
   const maxYears=Math.min(initial.year-1999, earliest ? Math.max(3,Math.ceil((initial.year*12+initial.month-earliest+1)/12)) : first===null ? 3 : Infinity);
   async function select(target:number) {
     if(busy||target<1||target>maxYears||target===years)return;
@@ -41,9 +41,9 @@ export function useSalesTrend(initial:Block,read:ReadYear) {
     finally{setBusy(false);}
   }
   const choices=Array.from({length:maxYears},(_,i)=>({n:i+1,text:(i+1)+'年'}));
-  const intervals=[{n:1,text:'1か月ごと'},{n:3,text:'3か月ごと'}];
+  const intervals=[{n:1,text:'1か月ごと'},{n:3,text:'3か月ごと'},{n:6,text:'6か月ごと'},{n:12,text:'1年ごと'}];
   const range=points.length ? label(points[0])+' ～ '+label(points[points.length-1]) : '';
-  return {points:interval===3?quarterAverages(points,first):points,years,choices,select,busy,range,
-    interval,setIntervalMonths,intervals,hint:interval===3?averageHint:'',
+  return {points:interval!==1?quarterAverages(points,first,undefined,interval):points,years,choices,select,busy,range,
+    interval,setIntervalMonths,intervals,hint:averageHint(interval),
     note:busy?'読み込み中…':error||(years>=maxYears&&first?'売上記録は'+first.replace('-','年')+'月からです。':'')};
 }

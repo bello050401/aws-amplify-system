@@ -45,7 +45,7 @@ export async function publishAnalysis(db: Db, table: string, build: AnalysisBuil
   const current = {
     ...base(SALES_AGGREGATE_SNAPSHOT_ID),
     monthsJson: serializeSnapshotMonths(months),
-    inventoryValueJson: JSON.stringify(build.inventoryValue),
+    inventoryValueJson: JSON.stringify({...build.inventoryValue,estimatedStockHistory:build.estimatedStockHistory}),
     analysisManifestJson: manifestJson,
   };
   for (const item of [current, { ...base(dailyKey(coverageEnd)), analysisManifestJson: dailyJson }]) {

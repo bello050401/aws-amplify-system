@@ -180,7 +180,7 @@ export async function e2eLoadSalesSummary(year: number, month: number): Promise<
 
   const trend: SalesTrendPoint[] = months.map((m) => {
     const totals = m.year === curYear && m.month === curMonth ? currentMonthTotals(m.year, m.month) : baselineTotals(m.year, m.month);
-    return { year: m.year, month: m.month, status: "ok", totalSales: totals.totalSales, totalGrossProfit: totals.totalProfit };
+    return { year: m.year, month: m.month, status: "ok", inventory:{status:'ok',total:3000000+m.month*10000,selling:1500000+m.month*10000,asOf:new Date(Date.UTC(m.year,m.month,0)).toISOString()}, totalSales: totals.totalSales, totalGrossProfit: totals.totalProfit };
   });
 
   if (year === curYear && month === curMonth) {

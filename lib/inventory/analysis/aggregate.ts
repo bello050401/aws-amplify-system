@@ -1,3 +1,4 @@
+import {estimateStockHistory} from '../estimatedStockHistory';
 import { buildInventoryValue, selectInventoryValueRow } from '../inventoryValue';
 import { withCurrentHoldingCounts } from './holdings';
 import { categoryFromTitle, TITLE_CATEGORIES, TITLE_CATEGORY_VERSION } from './categoryFromTitle';
@@ -234,6 +235,7 @@ export function buildAnalysis(
       sourceRecordCount: rows.length, unlocatedAcquisitionRecords: 0, unlocatedSalesRecords: 0, inventorySkuVersion: 1, wholesaleVersion: 2, acquisitionDailyVersion: 1,
     },
     inventoryValue,
+    estimatedStockHistory:estimateStockHistory(rows,masters,today),
     categories: taxonomy.categories,
     inventory: [], sales: [], acquisitions: [], retailReference: [],
     referenceExclusions: { unknownChannel: 0, unknownCost: 0, unverifiedOrigin: 0, excluded: 0, salesAmount: 0 },
