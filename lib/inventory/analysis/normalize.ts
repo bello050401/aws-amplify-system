@@ -2,7 +2,7 @@ import {acquisitionUnitPrice} from '../purchaseCost';
 import { parseCustomFields } from '../customFieldsCodecCore';
 import { effectiveListThumbnailKey, normalizeImageRecord, resolveTopImage, type RawInventoryImage } from '../imageTypes';
 import { procurementPurchasePrice } from '../../procurement/pricing';
-import { lotQuantity } from '../../procurement/restage';
+import { lotQuantity } from '../../procurement/lotQuantity';
 import { sourceDay } from './period';
 import { UNKNOWN, type AcquisitionLot, type AnalysisSource, type Band, type Evidence, type MetadataRow, type ProductCategory } from './types';
 
