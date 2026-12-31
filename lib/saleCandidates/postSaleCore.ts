@@ -159,7 +159,7 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
   if(old.quantityDeferred){const c=await candidateStore().get(candidateId);if(c?.yahooPaymentState==='APPLIED'&&c.result&&!c.result.quantityDeferred){if(old.state==='COMPLETE')await ports.releaseStock?.(old.sourceId,candidateId);return {...old,quantityDeferred:false};}}
   return old;
  }
- const {c,source,soldChannel,soldPack}=await context(candidateId);
+ const {c,source,soldChannel}=await context(candidateId);
  // A single unresolved automatic Yahoo stop can be checked independently of
  // the all-channel preview. The adapter rechecks the exact original binding and
  // reads the owned listing; it is forbidden to send a cancellation here.
