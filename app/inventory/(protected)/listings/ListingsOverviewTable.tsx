@@ -64,10 +64,12 @@ export function ListingsOverviewTable({
   initialResult,
   initialCatalog,
   canEdit,
+  canEditEconveni = false,
 }: {
   initialResult: ListingsOverviewLoadOutcome<ListingOverviewRow>;
   initialCatalog?: EcCatalog;
   canEdit: boolean;
+  canEditEconveni?: boolean;
 }) {
   const [state, setState] = useState<ListingsLoadState<ListingOverviewRow>>(
     () => loadStateFromInitialRows(initialResult),
@@ -674,6 +676,14 @@ export function ListingsOverviewTable({
                           </p>
                         )}
                         <div className="mt-3 flex items-center gap-4 text-xs text-slate-500">
+                          {canEditEconveni && item.remote && (
+                            <Link
+                              href={"/inventory/listings/econveni-edit/" + item.remote.productId}
+                              className="font-medium text-teal-800 hover:underline"
+                            >
+                              eコンビニを編集
+                            </Link>
+                          )}
                           {row ? (
                             <>
                               <Link

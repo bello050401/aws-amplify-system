@@ -54,7 +54,7 @@ export default async function ListingsOverviewPage() {
       <ListingNavigation current="listings" />
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         <Suspense fallback={<ListingsOverviewSkeleton canEdit={canEditInventory(role)} />}>
-          <ListingsOverviewData canEdit={canEditInventory(role)} />
+          <ListingsOverviewData canEdit={canEditInventory(role)} canEditEconveni={role === "ADMIN"} />
         </Suspense>
       </div>
     </div>

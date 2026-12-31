@@ -15,7 +15,7 @@ import { getEcListingCatalogAction } from "@/app/actions/ecListingCatalog";
  * 返す — EC一覧P1 実失敗分類、2026-09-13)ため、ここでtry/catchする
  * 必要はない——本体(ヘッダー)がエラー境界へ巻き込まれることはない。
  */
-export async function ListingsOverviewData({ canEdit }: { canEdit: boolean }) {
+export async function ListingsOverviewData({ canEdit, canEditEconveni = false }: { canEdit: boolean; canEditEconveni?: boolean }) {
   // The table needs both sources before an EC operation can be reviewed.
   // Fetch them together, rather than waiting for browser hydration to start
   // another server-action round trip. This remains inside the Suspense boundary.
@@ -23,5 +23,5 @@ export async function ListingsOverviewData({ canEdit }: { canEdit: boolean }) {
     listListingsOverviewSafe(),
     getEcListingCatalogAction().catch(() => undefined),
   ]);
-  return <ListingsOverviewTable initialResult={result} initialCatalog={catalog} canEdit={canEdit} />;
+  return <ListingsOverviewTable initialResult={result} initialCatalog={catalog} canEdit={canEdit} canEditEconveni={canEditEconveni} />;
 }

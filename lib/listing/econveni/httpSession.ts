@@ -6,6 +6,7 @@ import { randomUUID, createHash } from "node:crypto";
 import type {ExternalProduct,ExternalStatus} from './manualSyncModel';
 import type {NativeOperation} from './nativeModel';
 import type {EcChannel} from '../ecManagement';
+import {editOnlyProductId,editOnlyFingerprint,editOnlyExpected,validateEditOnlyForm,EditOnlyError,type EditOnlySnapshot,type EditOnlyChanges} from './editOnlyModel';
 export type NativeCommand={channel:EcChannel;operation:NativeOperation;productId:string;accountId:string;title:string;price:number;quantity?:number;url:string};
 /** Never use Yahoo's shared products_quantity as another channel's stock ceiling. */
 export function publicationQuantities(fields:Record<string,string>):Partial<Record<EcChannel,number>>{
@@ -303,7 +304,7 @@ export class EconveniHttpSession {
     this.authenticated = false;
     this.cachedRegistration = null;
   }
-  constructor(private readonly transport: typeof fetch = fetch) {}
+  constructor(private readonly transport: typeof fetch = fetch,private readonly options:{editOnly?:boolean}={}) {}
   private acceptCookies(headers: Headers, url: URL) {
     for (const raw of headers.getSetCookie()) {
       const [pair, ...attributes] = raw.split(";").map(p => p.trim());
@@ -321,7 +322,7 @@ export class EconveniHttpSession {
       this.cookies.push({ name, value, domain, path, hostOnly: !attrs.domain, secure: "secure" in attrs, expires: Number.isNaN(expires) ? Infinity : expires });
     }
   }
-  private async request(path: string, method: "GET" | "POST" = "GET", body?: string | Buffer, contentType = "application/x-www-form-urlencoded"): Promise<HtmlPage> {
+  private async request(path: string, method: "GET" | "POST" = "GET", body?: string | Buffer, contentType = "application/x-www-form-urlencoded", rejectRedirects=false): Promise<HtmlPage> {
     let url = allowedUrl(path);
     for (let redirects = 0; redirects < 6; redirects++) {
       const cookie = this.cookies.filter(c => c.expires > Date.now() &&
@@ -337,8 +338,15 @@ export class EconveniHttpSession {
       } catch { throw new EconveniHttpError("NETWORK"); }
       this.acceptCookies(response.headers, url);
       if ([301, 302, 303, 307, 308].includes(response.status)) {
+        if(rejectRedirects)throw new EconveniHttpError('CONTRACT_CHANGED');
         const next = response.headers.get("location");
         if (!next) throw new EconveniHttpError("CONTRACT_CHANGED");
+        if(this.options.editOnly){
+          // Only the credential exchange may redirect, and only to the inert home page.
+          // Every edit-only GET and update POST refuses redirects before any follow-up.
+          const redirect=allowedUrl(next,url.href);
+          if(method!=='POST'||url.origin!==MEMBER||url.pathname!=='/login.php'||redirect.href!==SMART+'/default.php')throw new EconveniHttpError('CONTRACT_CHANGED');
+        }
         // Never replay a credential POST to a redirect target.
         if (method === "POST" && [307, 308].includes(response.status)) throw new EconveniHttpError("CONTRACT_CHANGED");
         url = allowedUrl(next, url.href); method = "GET"; body = undefined; continue;
@@ -361,6 +369,9 @@ export class EconveniHttpSession {
     if (forms.length !== 1) throw new EconveniHttpError("CONTRACT_CHANGED");
     const form = forms[0], action = allowedUrl(form.action);
     if (action.origin !== MEMBER || action.pathname !== "/login.php" || action.searchParams.get("action") !== "process" || form.method !== "POST") throw new EconveniHttpError("CONTRACT_CHANGED");
+    if(this.options.editOnly){
+      if(action.href!==MEMBER+'/login.php?action=process'||form.enctype!=='application/x-www-form-urlencoded'||form.fields.some(f=>!['users_account','users_passwd','server_name'].includes(f.name)||form.fields.filter(x=>x.name===f.name).length!==1||f.name==='server_name'&&(f.type!=='hidden'||f.value!=='smart'))||form.fields.filter(f=>f.name==='users_account').length!==1||form.fields.filter(f=>f.name==='users_passwd').length!==1)throw new EconveniHttpError('CONTRACT_CHANGED');
+    }
     const fields: [string, string][] = form.fields.filter(f => f.type === "hidden").map(f => [f.name, f.value]);
     fields.push(["users_account", credentials.loginId], ["users_passwd", credentials.password]);
     await this.request(action.href, "POST", encodeForm(fields));
@@ -496,6 +507,35 @@ export class EconveniHttpSession {
     const form=forms[0],values=Object.fromEntries(formValues(form)),target=allowedUrl(form.action);
     if(values.products_id!==productId||values.action!=='product_update'||target.origin!==IMAGE||target.pathname!=='/smart/functions.php'||target.search||form.method!=='POST'||form.enctype!=='multipart/form-data')throw new EconveniHttpError('CONTRACT_CHANGED');
     return {form,values};
+  }
+  /** Account-bound existing-product editing. No inventory adoption, uploads or command links. */
+  async editOnlyProductSnapshot(productId:string):Promise<EditOnlySnapshot>{
+    editOnlyProductId(productId);
+    if(!this.authenticated)throw new EconveniHttpError('AUTH_REQUIRED');
+    const registration=this.cachedRegistration??readForms(await this.request(SMART+'/product.php?action=product_add','GET',undefined,undefined,true)).find(f=>f.fields.some(x=>x.name==='products_name'));
+    if(!registration)throw new EconveniHttpError('AUTH_REQUIRED');
+    const accountFields=registration.fields.filter(f=>f.name==='users_id');
+    if(accountFields.length!==1||!/^\d{1,15}$/.test(accountFields[0].value))throw new EconveniHttpError('CONTRACT_CHANGED');
+    const accountId=accountFields[0].value;
+    const page=await this.request(SMART+'/product.php?'+new URLSearchParams({action:'product_update',products_id:productId}),'GET',undefined,undefined,true);
+    const forms=readForms(page).filter(f=>f.fields.some(x=>x.name==='products_name'));
+    if(!forms.length)throw new EconveniHttpError('AUTH_REQUIRED');
+    if(forms.length!==1)throw new EconveniHttpError('CONTRACT_CHANGED');
+    validateEditOnlyForm(page,forms[0],productId,accountId);
+    const snapshot={productId,accountId,form:forms[0],images:productImageUrls(page,productId)};
+    return {...snapshot,fingerprint:editOnlyFingerprint(snapshot)};
+  }
+  async updateOnlyProduct(before:EditOnlySnapshot,changes:EditOnlyChanges,reserve:()=>Promise<void>):Promise<void>{
+    if(!this.authenticated||this.writeAttempted||typeof reserve!=='function')throw new EconveniHttpError('CONTRACT_CHANGED');
+    const fresh=await this.editOnlyProductSnapshot(before.productId);
+    if(fresh.fingerprint!==before.fingerprint||fresh.accountId!==before.accountId)throw new EditOnlyError('CONFLICT');
+    const expected=editOnlyExpected(fresh,changes);
+    const body=multipartForm(formValues(expected.form),[]);
+    // Encoding and every contract/concurrency check complete before the durable one-send reservation.
+    await reserve();
+    this.writeAttempted=true;
+    // Never follow response command links or replay a redirected POST. Readback is a separate exact-ID read.
+    await this.request('https://img.e-conveni.net/smart/functions.php','POST',body.body,body.contentType,true);
   }
   async updateSaleFields(productId:string,before:Record<string,string>,after:Record<string,string>){
     const allowed=new Set(['products_name','products_quantity','base_title','base_stock','mercariShops_variants']);
