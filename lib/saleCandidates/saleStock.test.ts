@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {aggregateSaleStock} from './saleStock';
+import {onlyEmptyOutbound,aggregateSaleStock} from './saleStock';
 const masters=[{id:'sale',name:'販売中'},{id:'waiting',name:'出品待ち'},{id:'sold',name:'売り切れ'}];
 const row=(id:string,quantity=2,patch:Record<string,unknown>={})=>({id,name:'商品',barcode:'barcode',unit:'脚',quantity,updatedAt:'v1',categoryIds:['sale'],...patch});
 const split=(sourceInventoryId:string)=>({__belloStockSplit:{sourceInventoryId}});
@@ -49,4 +49,13 @@ test('unavailable source remainder is held instead of becoming a false zero-stoc
  const paid=[...masters,{id:'unpaid',name:'入金待ち'}],reserved=row('source',5,{categoryIds:['unpaid'],customFields:{__belloYahooPayment:{state:'WAITING',quantityDeferred:true}}});
  const snapshot=aggregateSaleStock(reserved,3,[],paid);assert.equal(snapshot.quantity,3);assert.equal(snapshot.members.find(m=>m.id==='source')?.quantity,3);
  assert.equal(aggregateSaleStock(row('source',2,{categoryIds:['sold'],saleEndDate:'confirmed-sale'}),0,[],masters).quantity,0);
+});
+
+test('only a single current absent-to-null outbound edit qualifies for revalidation',()=>{
+ const change={field:'customFields.outboundName',kind:'value',before:{present:false},after:{present:true,value:null}};
+ const entry={at:'v2',source:'在庫編集',changes:[change]};
+ const h={cursor:1,entries:[entry]};
+ assert.ok(onlyEmptyOutbound(h,'v2'));
+ assert.ok(!onlyEmptyOutbound(h,'v1'));
+ for(const changes of [[change,change],[{...change,field:'quantity'}],[{...change,after:{present:true,value:'出庫'}}]])assert.ok(!onlyEmptyOutbound({...h,entries:[{...entry,changes}]},'v2'));
 });

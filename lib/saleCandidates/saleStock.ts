@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {inventoryCategoryIds} from '../inventory/categories';
 import {parseCustomFields} from '../inventory/customFieldsCodecCore';
 type Row=Record<string,unknown>;
-export type SaleStockSnapshot={candidateIds?:string[];guards?:{id:string;version:string}[];quantity:number;fingerprint:string;members:{id:string;version:string;quantity:number}[]};
+export type SaleStockSnapshot={revalidatedFrom?:string;candidateIds?:string[];guards?:{id:string;version:string}[];quantity:number;fingerprint:string;members:{id:string;version:string;quantity:number}[]};
 const parent=(r:Row)=>{const p=parseCustomFields(r.customFields)?.__belloStockSplit as {sourceInventoryId?:unknown}|undefined;return typeof p?.sourceInventoryId==='string'?p.sourceInventoryId:null;};
 export function stockFamilyRoot(row:Row,byId:Map<string,Row>):string{
  let id=String(row.id),at=row;const seen=new Set<string>();
@@ -41,4 +41,10 @@ export function aggregateSaleStock(source:Row,remaining:number,rows:readonly Row
  // The source version has its own plan/desktop CAS and causal payment guard.
  // Peer versions remain part of this hash; a source-only settlement can continue.
  const fingerprint=createHash('sha256').update(JSON.stringify([root,members.map(m=>({...m,version:m.id===source.id?null:m.version})),[...byId.values()].map(r=>[r.id,r.id===source.id?null:r.updatedAt,bindings[String(r.id)]??[]]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))])).digest('hex');return {quantity,fingerprint,members,candidateIds:[...byId.keys()].sort(),guards:[...byId.values()].map(r=>({id:String(r.id),version:String(r.updatedAt)}))};
+}
+
+export function onlyEmptyOutbound(history:unknown,version:string){
+ const h=history as {cursor?:number;entries?:{at:string;source:string;changes?:{field:string;kind:string;before?:{present:boolean};after?:{present:boolean;value:unknown}}[]}[]};
+ const e=h?.entries?.[0],c=e?.changes?.[0];
+ return h?.cursor===1&&h.entries?.length===1&&e?.at===version&&e.source==='在庫編集'&&e.changes?.length===1&&c?.field==='customFields.outboundName'&&c.kind==='value'&&c.before?.present===false&&c.after?.present===true&&c.after.value===null;
 }

@@ -185,7 +185,7 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
   await ports.releaseStock?.(source.id,candidateId);
   return plan;
  }
- const stock=await ports.readStock?.(source,c.result!.remainingQuantity);
+ const stock=await ports.readStock?.(source,c.result!.remainingQuantity,undefined,ports.automatic&&old?.state==='ATTENTION'?old.stockSnapshot:undefined);
  const available=stock?.quantity??c.result!.remainingQuantity;
  let correction:string|undefined;
  if(ports.automatic&&old&&old.rows.some(r=>r.operation==='STOCK'&&r.targetQuantity!==Math.floor(available/(r.unitsPerListing??1))&&r.channel!=='YAHOO')){
@@ -194,7 +194,7 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
      old.sourceVersion!==source.updatedAt||soldChannel!=='YAHOO'||old.soldChannel!==soldChannel||available<=0||
      old.rows.length!==2||base.operation!=='STOCK'||base.state!=='DONE'||shop.operation!=='STOCK'||shop.state!=='BLOCKED'||
      base.targetQuantity!==shop.targetQuantity||!base.targetQuantity||base.targetQuantity>=available||old.previousStockRows||base.targetQuantity!==c.result!.remainingQuantity||
-     base.beforeQuantity!==available+c.result!.soldQuantity||old.availableQuantity!==available||old.stockSnapshot?.fingerprint!==stock?.fingerprint||
+     base.beforeQuantity!==available+c.result!.soldQuantity||old.availableQuantity!==available||(!old.stockSnapshot||old.stockSnapshot.fingerprint!==stock?.fingerprint&&old.stockSnapshot.fingerprint!==stock?.revalidatedFrom)||
      base.adjustment.listingId!==base.externalId||base.adjustment.productId!==old.productId||base.unitsPerListing!==1||
      assessment.channels?.BASE?.listing!==base.externalId||assessment.channels.BASE.pack!==1||
      assessment.channels.MERCARI_SHOPS?.listing!==shop.externalId||assessment.channels.MERCARI_SHOPS.pack!==1||
@@ -500,7 +500,7 @@ async function readBackBaseStop(row:Row):Promise<Row>{
 }
 
 export interface PostSalePorts {
- readStock?:(source:Record<string,unknown>,remaining:number,expected?:import('./saleStock').SaleStockSnapshot)=>Promise<import('./saleStock').SaleStockSnapshot>;
+ readStock?:(source:Record<string,unknown>,remaining:number,expected?:import('./saleStock').SaleStockSnapshot,prior?:import('./saleStock').SaleStockSnapshot)=>Promise<import('./saleStock').SaleStockSnapshot>;
  automatic?:boolean;
  mercariRemovalEnabledAt?:string;
  automaticMercariRemoval?:(request:import('../listing/econveni/automaticMercariRemoval').MercariRemovalRequest)=>Promise<import('../listing/econveni/automaticMercariRemoval').MercariRemovalResult>;

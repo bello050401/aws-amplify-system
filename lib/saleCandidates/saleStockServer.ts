@@ -7,10 +7,10 @@ import {listCategories} from '../inventory/queries';
 import {econveniDatabase,ECONVENI_WORKFLOW_TABLE,readEconveniCatalog} from '../listing/econveni/runtimeStore';
 import {getChannelListing} from '../listing/service';
 import {readManualSync} from '../listing/econveni/manualSync';
-import {aggregateSaleStock,stockFamilyRoot,type SaleStockSnapshot} from './saleStock';
+import {onlyEmptyOutbound,aggregateSaleStock,stockFamilyRoot,type SaleStockSnapshot} from './saleStock';
 const fields=['sku','createdAt','sourceInventoryId','locationId','listingNotes','saleStartDate','width','height','depth','transactionDate','name','barcode','quantity','updatedAt','unit','damageNotes','categoryId','categoryIds','customFields','deletedAt','isDeleted','saleEndDate','listingPartition','outboundBatchId','outboundArrivalBatchId'];
 /** Recheck page membership before dispatch, even for a pinned inventory batch. */
-export async function readSaleStock(source:Record<string,unknown>,remaining:number,expected?:SaleStockSnapshot){
+export async function readSaleStock(source:Record<string,unknown>,remaining:number,expected?:SaleStockSnapshot,prior?:SaleStockSnapshot){
  const masters=await listCategories();let rows:Record<string,unknown>[];
  if(expected?.candidateIds){rows=[...(await readInventoryBatch(inventoryDdb,inventoryTable('Inventory'),expected.candidateIds,undefined,fields)).values()];if(rows.length!==expected.candidateIds.length)throw Error('合算対象の在庫が変更されています。');}
  else{
@@ -80,5 +80,20 @@ export async function readSaleStock(source:Record<string,unknown>,remaining:numb
   const native=await Promise.all((['BASE','MERCARI_SHOPS'] as const).map(channel=>getChannelListing(id,channel)));
   const ids=results.flatMap(r=>{const item=r.Item;if(!item||item.disabled)return [];return [item.productId,item.save?.productId,...item.relatedProductIds??[]].filter((v):v is string=>typeof v==='string'&&!!v).map(v=>'PRODUCT:'+v);});ids.push(...[...pageKeys.get(id)??[]].filter(k=>!k.startsWith("CHANNEL:")||[...sharedIds].some(other=>other!==id&&pageKeys.get(other)?.has(k))),...native.flatMap(r=>r?.externalListingId?['CHANNEL:'+r.channel+':'+r.externalListingId]:[]));return [id,[...new Set(ids)].sort()] as const;
  }));
- return aggregateSaleStock(source,remaining,candidates,masters,Object.fromEntries(pairs));
+ const bindings=Object.fromEntries(pairs);
+ const current:SaleStockSnapshot=aggregateSaleStock(source,remaining,candidates,masters,bindings);
+ // A single verified transition. History may be truncated, so never generalize to other snapshots.
+ if(prior?.guards&&prior.fingerprint==='137c252ba8aa93288e8af0d7dd065d26b22ad2d0d575d8a6e81a7f08e0c260d3'&&
+    current.fingerprint==='2da2a8a4b188c6da14316b370c6ecc913e92ecf69a6a591805588e15037d7da2'&&prior.quantity===current.quantity){
+  const changed=current.guards?.filter(g=>!prior.guards?.some(p=>p.id===g.id&&p.version===g.version));
+  const g=changed?.[0],before=prior.guards.find(p=>p.id===g?.id);
+  if(changed?.length===1&&g&&before&&g.id!==source.id&&current.members.some(m=>m.id===g.id&&prior.members.some(p=>p.id===g.id&&p.quantity===m.quantity))){
+   const r=(await inventoryDdb.send(new GetCommand({TableName:inventoryTable('Inventory'),ConsistentRead:true,Key:{id:g.id},ProjectionExpression:'updatedAt,editHistory'}))).Item;
+   if(r?.updatedAt===g.version&&onlyEmptyOutbound(r?.editHistory,g.version)){
+    const projected=candidates.map(row=>row.id===g.id?{...row,updatedAt:before.version}:row);
+    if(aggregateSaleStock(source,remaining,projected,masters,bindings).fingerprint===prior.fingerprint)current.revalidatedFrom=prior.fingerprint;
+   }
+  }
+ }
+ return current;
 }
