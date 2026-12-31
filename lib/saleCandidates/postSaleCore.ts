@@ -116,7 +116,9 @@ export async function verifyRecordedStops(ports:PostSalePorts,candidateId:string
  if(plan.state==='COMPLETE')return plan;
  if(plan.state!=='ATTENTION'||!plan.rows.length||plan.rows.some(r=>r.operation!=='STOP'||!['BLOCKED','DONE'].includes(r.state)||!['YAHOO','BASE'].includes(r.channel)))return plan;
  const {c,source,soldChannel}=await context(candidateId);
- if(!c.recordedEc||source.id!==plan.sourceId||source.updatedAt!==plan.sourceVersion||soldChannel!==plan.soldChannel)return plan;
+ const automatic=c.state==='DONE'&&actor==='BELLO_SALE_AUTOMATION'&&c.completedBy===actor&&c.result?.remainingQuantity===0&&plan.remaining===0&&plan.availableQuantity===0&&c.result.updatedAt===source.updatedAt&&
+  !!soldChannel&&!!c.externalListingId&&plan.listingIds?.[soldChannel]===c.externalListingId&&channels.every(ch=>ch===soldChannel||!plan.listingIds?.[ch]||plan.rows.some(r=>r.channel===ch));
+ if((!c.recordedEc&&!automatic)||source.id!==plan.sourceId||source.updatedAt!==plan.sourceVersion||soldChannel!==plan.soldChannel)return plan;
  const stock=await ports.readStock?.(source,c.result!.remainingQuantity);
  if(!stock||stock.quantity!==0||stock.fingerprint!==plan.stockSnapshot?.fingerprint)return plan;
  const catalog=await ports.catalog(source.id);

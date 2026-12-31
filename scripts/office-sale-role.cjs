@@ -7,6 +7,11 @@ const fs=require('node:fs'), path=require('node:path')
 const dir=path.resolve(__dirname,'../artifacts/office-sale-runs')
 const agent='specialist-3cb362a16ac96f76'
 const valid=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x)
+function stalled(o,c,a,now){
+ if(o.facts.waitingPayment||o.facts.pending?.includes('WAITING_PAYMENT'))return false
+ if(!o.facts.pending?.length&&!(c.state==='PENDING'&&a.state==='SALE_AUTO_ACTIVE'))return false
+ return now-Date.parse(o.pendingSince??c.receivedAt)>=60000
+}
 function decide(t,o,c,a,config,enabled,attempt,now=Date.now()){
  const id=c?.id
  if(!valid(id)||!['BASE','MERCARI','YAHOO'].includes(c.channel)||!['GMAIL','BASE_API'].includes(c.source)
@@ -21,7 +26,7 @@ function decide(t,o,c,a,config,enabled,attempt,now=Date.now()){
  if(t.status==='running'&&!(t.expires>now)||!['running','completed'].includes(t.status))return 'BLOCK'
  if(o.state==='OFFICE_SALE_COMPLETE')return 'CLOSED'
  if(o.state!=='OFFICE_SALE_ACTIVE')return 'BLOCK'
- if(a.state==='SALE_AUTO_ATTENTION'||o.facts.issues?.length)return 'SCREEN_CHECK'
+ if(a.state==='SALE_AUTO_ATTENTION'||o.facts.issues?.length||stalled(o,c,a,now))return 'SCREEN_CHECK'
  return 'VERIFY'
 }
 function matchesRoute(local,r,delivery,version){
@@ -37,9 +42,44 @@ async function inspect(taskId,attempt){
  if(!matchesRoute(local,route,t.delivery,config.version))return {action:'BLOCK'}
  const device=await room(route.id,'devices')
  if(!device||device.id!==route.id||device.revoked||device.state!=='ready'||!device.agents.includes(agent)||!(Date.now()-device.last<90000))return {action:'BLOCK'}
- const action=decide(t,o,c,a,config,enabled,attempt)
+ const now=Date.now(),action=decide(t,o,c,a,config,enabled,attempt,now)
  if(action==='BLOCK')return {action}
- return {action,taskId,id,channel:c.channel,version:a.version,phase:a.state,ec:o.facts.ecState,zaico:o.facts.zaicoState,remaining:o.facts.remainingQuantity,issues:o.facts.issues?.length,pending:o.facts.pending?.length}
+ const screen=action==='SCREEN_CHECK'?screenDetails(o,c,a,now):{}
+ if(action==='SCREEN_CHECK'&&c.channel==='MERCARI'&&c.state==='PENDING'&&c.senderAuthenticated===true&&/^order_[A-Za-z0-9]{22}$/.test(c.orderId)){
+  const jobId=hash(JSON.stringify(['BELLO_DESKTOP_V1','IDENTIFY_SALE',id,'ORDER:'+c.orderId]))
+  const j=await get('BelloEconveniWorkflow',{pk:'SALE_DESKTOP#'+jobId})
+  if(j?.candidateId===id&&j.id===jobId&&j.orderId===c.orderId&&j.purpose==='IDENTIFY_SALE'&&valid(j.snapshot)&&j.state==='WAITING'&&!j.writeStartedAt){
+   screen.receipt='/inventory/sale-candidates/desktop?id='+jobId+'&candidate='+id+'&snapshot='+j.snapshot
+   screen.orderId=c.orderId
+  }
+ }
+ return {...screen,action,taskId,id,channel:c.channel,version:a.version,phase:a.state,ec:o.facts.ecState,zaico:o.facts.zaicoState,remaining:o.facts.remainingQuantity,issues:o.facts.issues?.length,pending:o.facts.pending?.length}
+}
+function screenDetails(o,c,a,now){
+ const code=x=>typeof x==='string'&&/^[A-Z][A-Z0-9_]{0,79}$/.test(x)
+ const pending=(o.facts.pending||[]).filter(code).sort()
+ const issues=(o.facts.issues||[]).filter(code).sort()
+ const since=o.pendingSince??c.receivedAt
+ const reason=code(a.reason)?a.reason:issues[0]||pending[0]||'SALE_PENDING'
+ // One request per unresolved stage across retries and heartbeat writes.
+ const screenId=hash(JSON.stringify(['screen-v1',c.id,c.channel,c.state,since,reason,pending,issues]))
+ return {screenId,since,reason,stalled:stalled(o,c,a,now),autoPhase:code(a.phase)?a.phase:undefined,pendingCodes:pending,issueCodes:issues}
+}
+function handoff(row,root=dir){
+ if(row.action!=='SCREEN_CHECK'||!valid(row.screenId)||!valid(row.id)||!valid(row.taskId))return
+ const folder=path.join(root,'screen-checks')
+ fs.mkdirSync(folder,{recursive:true})
+ const file=path.join(folder,row.screenId+'.json')
+ const temp=file+'.'+require('node:crypto').randomUUID()+'.tmp'
+ // Publish only complete files. A concurrent tick may already own this request.
+ fs.writeFileSync(temp,JSON.stringify({...row,agent,at:new Date().toISOString()}),{flag:'wx',flush:true})
+ try{fs.linkSync(temp,file);return 'created'}
+ catch(e){
+  if(e.code!=='EEXIST')throw e
+  const old=JSON.parse(fs.readFileSync(file,'utf8'))
+  if(old.id!==row.id||old.screenId!==row.screenId||old.action!=='SCREEN_CHECK')throw Error('screen request mismatch')
+  return 'existing'
+ }finally{fs.unlinkSync(temp)}
 }
 async function assign(job,signal){
  const row=await inspect(job.id,job.attempt||'')
@@ -48,6 +88,7 @@ async function assign(job,signal){
  fs.mkdirSync(dir,{recursive:true})
  try{fs.writeFileSync(path.join(dir,row.taskId+'.json'),JSON.stringify({...row,at:new Date().toISOString()}),{flag:'wx'})}
  catch(e){if(e.code!=='EEXIST')throw e}
+ handoff(row)
  return '売却担当の実行記録 '+row.id+' / '+row.channel+' / '+row.phase+' / '+row.action+'。販路とZAICO検算の完了は別途確認。'
 }
 async function queue(){
@@ -112,6 +153,11 @@ async function run(){
  process.env.AWS_REGION='us-west-2'
  const rows=await queue()
  for(const row of rows){
+  if(row.action==='SCREEN_CHECK'){
+   const fresh=await inspect(row.taskId)
+   if(fresh.action!=='SCREEN_CHECK'||fresh.screenId!==row.screenId)continue
+   try{row.handoff=handoff(fresh)}catch(e){row.handoffError=e.name}
+  }
   if(row.id&&row.phase==='SALE_AUTO_ATTENTION'){
    try{await resume(row)}catch(e){row.resumeError=e.name}
   }
@@ -129,5 +175,5 @@ async function run(){
  }
  return rows
 }
-module.exports={matchesRoute,run,eligible,decide,inspect,assign,queue}
+module.exports={handoff,screenDetails,matchesRoute,run,eligible,decide,inspect,assign,queue}
 if(require.main===module)queue().then(x=>console.log(JSON.stringify(x))).catch(e=>{console.error(e.name);process.exitCode=1})

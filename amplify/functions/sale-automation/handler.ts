@@ -173,8 +173,8 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
      const c=await store.get(row.candidateId);
      if(c?.state==='DONE'&&c.completedAt&&(row.phase==='REVIEW'&&!row.saleAt||row.retryRequested))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0} as AutomationJob);
      else if(c?.state==='DONE'&&row.phase==='EC'&&row.reason==='PostSaleError'&&!row.desktopRecoveryVersion&&await pendingDesktopStockRecovery(c))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,desktopRecoveryVersion:1} as AutomationJob);
-     else if(c?.state==='DONE'&&c.recordedEc&&row.phase==='REVIEW'&&row.reason==='EC_REVIEW_REQUIRED'&&!row.recordedReadback){
-      jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,recordedReadback:1} as AutomationJob);
+     else if(c?.state==='DONE'&&row.phase==='REVIEW'&&row.reason==='EC_REVIEW_REQUIRED'&&(c.recordedEc&&!row.recordedReadback||!c.recordedEc&&c.completedBy===actor&&c.result?.remainingQuantity===0&&Date.parse(c.receivedAt)>=Math.max(Date.parse(enabledAt),Date.now()-86400000)&&(row.recordedReadback??0)<12&&Date.now()-Date.parse(row.updatedAt)>=60000)){
+      jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,recordedReadback:(row.recordedReadback??0)+1} as AutomationJob);
      }
      else if(c&&recoverHeld(c,row as AutomationJob,config.enabledAt,Date.now())){
       jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,recordedRecoveryVersion:1} as AutomationJob);
@@ -223,7 +223,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
      job.inventoryId=previous.result.sourceId;
     }
     if(job.recordedReadback){
-     if(previous?.recordedEc&&previous.result&&job.inventoryId&&
+     if((previous?.recordedEc||previous?.completedBy===actor)&&previous?.result&&job.inventoryId&&
        (await verifyRecordedStops(ec,job.candidateId,actor)).state==='COMPLETE'){
       job.state='SALE_AUTO_COMPLETE';job.phase='COMPLETE';job.completedAt=new Date().toISOString();delete job.reason;
       await save(job);await releaseAutomationStock(db,table(),job.inventoryId,job.candidateId);complete++;

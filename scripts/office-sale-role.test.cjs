@@ -40,3 +40,43 @@ test('role rejects another computer and stale routing',()=>{
  assert.ok(!matchesRoute({dev:true,id:'pc'},cfg,{...delivery,version:2},4))
  assert.ok(!matchesRoute({dev:true,id:'pc'},cfg,{...delivery,id:'other'},4))
 })
+const {screenDetails,handoff}=require('./office-sale-role.cjs')
+for(const channel of ['BASE','MERCARI','YAHOO'])test(channel+' pending threshold and gates',()=>{
+ const x=setup(channel),[,o,c,a]=x
+ o.facts.candidateState=c.state='PENDING'
+ o.facts.pending=['SALE_PENDING']
+ c.receivedAt=new Date(now-180000).toISOString()
+ o.pendingSince=new Date(now-59999).toISOString()
+ Object.assign(a,{phase:'WAITING',updatedAt:new Date(now).toISOString(),nextAt:now+21600000})
+ assert.equal(decide(...x),'VERIFY')
+ o.pendingSince=new Date(now-60000).toISOString()
+ assert.equal(decide(...x),'SCREEN_CHECK')
+ o.facts.waitingPayment=true
+ assert.equal(decide(...x),'VERIFY')
+ o.facts.waitingPayment=false
+ x[4].paused=true
+ assert.equal(decide(...x),'BLOCK')
+})
+test('Mercari waiting handoff survives retries without treating version churn as progress',t=>{
+ const fs=require('node:fs'),path=require('node:path')
+ const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'sale-role-'))
+ t.after(()=>{for(const f of fs.readdirSync(folder))fs.unlinkSync(path.join(folder,f));fs.rmdirSync(folder);fs.rmdirSync(root)})
+ const folder=path.join(root,'screen-checks')
+ const x=setup('MERCARI'),[,o,c,a]=x
+ o.facts.candidateState=c.state='PENDING'
+ o.facts.pending=['SALE_PENDING']
+ c.receivedAt=new Date(now-180000).toISOString()
+ Object.assign(a,{phase:'WAITING',reason:'MERCARI_DESKTOP_IDENTIFICATION',version:'a'})
+ const row=()=>({action:decide(...x),taskId:task,id,version:a.version,...screenDetails(o,c,a,now)})
+ assert.equal(handoff({...row(),action:'BLOCK'},root),undefined)
+ assert.ok(!fs.existsSync(folder))
+ assert.equal(handoff(row(),root),'created')
+ a.version='b';o.version='c'
+ assert.equal(handoff(row(),root),'existing')
+ assert.equal(fs.readdirSync(folder).length,1)
+ const data=JSON.parse(fs.readFileSync(path.join(folder,row().screenId+'.json')))
+ assert.equal(data.reason,a.reason)
+ assert.equal(data.version,'a')
+ o.facts.pending=['EC_VERIFICATION_PENDING'];o.facts.candidateState=c.state='DONE'
+ assert.equal(handoff(row(),root),'created')
+})
