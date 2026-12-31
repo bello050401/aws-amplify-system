@@ -22,6 +22,10 @@ export async function dispatchSaleOffice(c:Config,route:(t:Task,c:Config,ops:Op[
   const row=(await db.send(new GetCommand({TableName:table,Key:{id:indexed.id},ConsistentRead:true}))).Item as SaleOfficeRecord|undefined;
   if(!row||row.state!==SALE_OFFICE_ACTIVE)continue;
   await advanceSaleOffice(row,c,{owner:process.env.OFFICE_DEV_OWNER,read:task,state:()=>get<SaleOfficeState>(row.candidateId,'saleWorkflows'),
+   confirmedAt:async taskId=>{
+    const decision=(await db.send(new GetCommand({TableName:table,Key:{id:'OFFICE_OWNER:'+row.candidateId},ConsistentRead:true}))).Item as OwnerDecision|undefined;
+    return decision&&ownerConfirmed(row,taskId,decision,c.routes?.[SALE_AGENT]?.id,c.version)?decision.at:undefined;
+   },
    save:async(next,previous,tasks)=>{
     const ops:Op[]=[];
     for(const t of tasks){await authorize(t);await route(t,c,[]);ops.push(...changes(t));}

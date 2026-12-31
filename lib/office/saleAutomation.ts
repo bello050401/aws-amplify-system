@@ -4,7 +4,7 @@ import {inventoryReview,type SaleOfficeRecord} from '../saleCandidates/officeWor
 export const SALE_AGENT:Agent='specialist-3cb362a16ac96f76';
 export const INVENTORY_AGENT:Agent='specialist-205131199df8154c';
 export type SaleOfficeState={updatedAt:string;candidateId:string;status:'OPEN'|'VERIFIED';saleRetry?:string;inventoryTask?:string;inventoryHash?:string;diagnosticTask?:string;diagnosticHash?:string;round:number};
-export type SaleOfficePorts={owner:string;read:(id:string)=>Promise<Task|undefined>;state:()=>Promise<SaleOfficeState|undefined>;save:(state:SaleOfficeState,previous:SaleOfficeState|undefined,tasks:Task[])=>Promise<void>;close:(proof:Task[])=>Promise<boolean>};
+export type SaleOfficePorts={owner:string;confirmedAt?:(task:string)=>Promise<string|undefined>;read:(id:string)=>Promise<Task|undefined>;state:()=>Promise<SaleOfficeState|undefined>;save:(state:SaleOfficeState,previous:SaleOfficeState|undefined,tasks:Task[])=>Promise<void>;close:(proof:Task[])=>Promise<boolean>};
 const id=(candidate:string,phase:string)=>hash('sale-office-v1:'+candidate+':'+phase);
 export function quantityBasis(f:SaleOfficeRecord['facts']){
  if(!f.saleComplete||!f.sourceId||!f.soldId)return '売却数量は未確認です。';
@@ -31,8 +31,11 @@ export async function advanceSaleOffice(row:SaleOfficeRecord,c:Config,p:SaleOffi
  if(c.paused||!p.owner||![SALE_AGENT,INVENTORY_AGENT,'dev'].every(id=>c.agents.some(a=>a.id===id)))return;
  const previous=await p.state(),s:SaleOfficeState={...previous,updatedAt:new Date().toISOString(),candidateId:row.candidateId,status:'OPEN',round:previous?.round??0};
  const root=id(row.candidateId,'sale'),sale=await p.read(s.saleRetry??root);
+ let sharedAt:string|undefined;
+ const sharedKey=(round:number)=>id(row.candidateId,'inventory-shared-v2:'+row.factsHash+':'+sharedAt+':'+round);
  const make=(taskId:string,agent:Agent,kind:'sale'|'inventory'|'diagnostic')=>{
   const t=create({owner:p.owner,role:'ADMIN'},taskId,agent,taskText(kind,row),row.facts.sourceId);
+  if(kind==='inventory'&&sharedAt)t.text+='\n共有在庫照合 v2。売却担当が同じ注文・検査版・販路の結果を確認済み（'+sharedAt+'）。担当端末・権限・対象と数量の確認記録は終了時にも再検証します。sharedStock は出品ページの在庫集計に含まれた別行です。システムが保存済みの在庫版・数量・売却対象外であることを再照合しています。共有行の数量もZAICO比較と照合してください。';
   t.root=root;t.sourceEvent=row.id;t.kind='automatic_sale_'+kind;t.readOnly=true;t.responsible=agent;
   return t;
  };
@@ -45,6 +48,20 @@ export async function advanceSaleOffice(row:SaleOfficeRecord,c:Config,p:SaleOffi
  const diagnostic=s.diagnosticTask?await p.read(s.diagnosticTask):undefined;
  const ai=inv?.status==='completed'?inventoryReview(inv.result):'UNCONFIRMED';
  const machineClear=row.facts.saleComplete&&!row.facts.waitingPayment&&!row.facts.issues.length&&!row.facts.pending.length;
+ // A shared listing needs its own evidence scope. Deploying a new server can
+ // otherwise reuse a review written by an older client with the same facts hash.
+ if(machineClear&&row.facts.sharedStock?.length&&row.facts.ownerRequired&&sale.status==='completed'&&p.confirmedAt){
+  const at=await p.confirmedAt(sale.id);
+  if(!at)return;
+  sharedAt=at;const key=sharedKey(s.round);
+  if(s.inventoryTask!==key){
+   if(inv&&['queued','running'].includes(inv.status))return;
+   if(await p.read(key))return;
+   const review=make(key,INVENTORY_AGENT,'inventory');
+   s.inventoryTask=key;s.inventoryHash=row.factsHash;
+   await p.save(s,previous,[review]);return;
+  }
+ }
  if(s.inventoryHash===row.factsHash&&inv?.status==='completed'&&ai==='PASS'&&machineClear&&sale.status==='completed'&&(!diagnostic||diagnostic.status==='completed')){
   if(await p.close([sale,inv,...(diagnostic?[diagnostic]:[])])){s.status='VERIFIED';await p.save(s,previous,[]);}return;
  }
@@ -68,7 +85,7 @@ export async function advanceSaleOffice(row:SaleOfficeRecord,c:Config,p:SaleOffi
   }
   // A completed diagnostic is not resolution. Recheck healthy facts through a bounded fresh AI review.
   if(machineClear&&diagnostic?.status==='completed'&&ai!=='PASS'&&s.round<2&&inv?.status==='completed'){
-   s.round++;s.inventoryTask=id(row.candidateId,'inventory:'+row.factsHash+':'+s.round);
+   s.round++;s.inventoryTask=sharedAt?sharedKey(s.round):id(row.candidateId,'inventory:'+row.factsHash+':'+s.round);
    await p.save(s,previous,[make(s.inventoryTask,INVENTORY_AGENT,'inventory')]);return;
   }
  }
