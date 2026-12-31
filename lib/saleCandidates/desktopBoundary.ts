@@ -19,6 +19,12 @@ export function desktopExpectedBoundary(error:unknown){
   return {error:error.code==='SALE_BINDING_LISTING_CHANGED'?`${channel?labels[channel]+'の':''}出品番号が保存済みの紐付けと一致しません。EC出品の「eコンビニ連携」で現在の写真・商品名・出品番号を確認してください。照合と売却の記録は保持しています。`:error.message,code:error.code,...(channel?{channel}:{}),action:linkage};
  }
  if(error instanceof EconveniHttpError&&['AUTH_REQUIRED','ACCESS_DENIED','ADDITIONAL_AUTH'].includes(error.code))return {error:'eコンビニへの接続・追加認証を確認してください。照合と売却の記録は保持しています。',code:'DESKTOP_ECONVENI_CONNECTION_REQUIRED',action:connection};
+ if(error instanceof EconveniWorkflowError){
+  if(error.lockState==='busy')return {error:'eコンビニを他の処理が使用中です。照合の順番を待っています。',code:'DESKTOP_READ_BUSY'};
+  if(error.lockState==='stopped')return {error:'eコンビニの連携が停止しています。接続設定を確認してください。',code:'DESKTOP_ACCOUNT_STOPPED',action:connection};
+  if(error.code==='VERIFY_REQUIRED')return {error:'前のEC操作の反映が未確認です。変更を再送せず結果を確認してください。',code:'DESKTOP_VERIFY_REQUIRED',action:linkage};
+  if(error.code==='WAIT_INTERVAL')return {error:'eコンビニの送信間隔を待っています。',code:'DESKTOP_WAIT_INTERVAL'};
+ }
  if(error instanceof EconveniWorkflowError&&['BUSY_OR_STOPPED','WAIT_INTERVAL','VERIFY_REQUIRED'].includes(error.code))return {error:'別のEC操作または前回の結果が未確認です。変更を繰り返さず、EC出品と接続状態を確認してください。',code:'DESKTOP_ECONVENI_OPERATION_HELD',action:linkage};
  if(expectedDesktopBoundaryError(error))return {error:'状態または照合結果が一致しません。変更を繰り返さず、最新の在庫・注文・PC画面を確認してください。',code:/^DESKTOP_[A-Z_]+$/.test((error as Error).message)?(error as Error).message:'DESKTOP_STATE_CONFLICT'};
  return null;

@@ -7,7 +7,7 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));
 async function harness(entry,exportName,props,fetchImpl){
  const slots=[],effects=[];let index=0,mounted=false;const hooks={useState:initial=>{const i=index++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],value=>{slots[i]=typeof value==='function'?value(slots[i]):value;}];},useRef:initial=>{const i=index++;return slots[i]??(slots[i]={current:initial});},useMemo:fn=>{index++;return fn();},useEffect:fn=>{index++;if(!mounted)effects.push(fn);}};
  const output=await build({entryPoints:[entry],bundle:true,platform:'node',format:'cjs',jsx:'automatic',write:false,external:['react','react/jsx-runtime'],plugins:[{name:'unit-client-boundary',setup(b){b.onResolve({filter:/^next\/link$/},()=>({path:'next/link',external:true}));}}]});const module={exports:{}};class Image{naturalWidth=100;}
- vm.runInNewContext(output.outputFiles[0].text,{module,exports:module.exports,require:n=>n==='react'?hooks:n==='next/link'?(p=>React.createElement('a',p)):require(n),fetch:fetchImpl,URL,Date,Map,Set,HTMLImageElement:Image,console});
+ vm.runInNewContext(output.outputFiles[0].text,{module,exports:module.exports,require:n=>n==='react'?hooks:n==='next/link'?(p=>React.createElement('a',p)):require(n),fetch:fetchImpl,URLSearchParams,window:{location:{search:""}},URL,Date,Map,Set,HTMLImageElement:Image,console});
  const render=()=>{index=0;const tree=module.exports[exportName](props);mounted=true;return tree;};let tree=render();for(const effect of effects)effect();await settle();tree=render();return{render,Image};
 }
 (async()=>{

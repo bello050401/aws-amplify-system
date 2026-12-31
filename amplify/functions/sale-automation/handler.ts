@@ -190,6 +190,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
     else {
      const c=await store.get(row.candidateId);
      if(c?.state==='DONE'&&c.completedAt&&(row.phase==='REVIEW'&&!row.saleAt||row.retryRequested))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0} as AutomationJob);
+     else if(c?.state==='DONE'&&c.result&&c.completedBy===actor&&row.phase==='EC'&&row.reason==='PostSaleError'&&(row.desktopReadback??0)<3&&row.officeOwner&&Date.parse(c.receivedAt)>Date.now()-86400000&&await hasVerifiedStockReceipt(c.id))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,desktopReadback:(row.desktopReadback??0)+1} as AutomationJob);
      else if(c?.state==='DONE'&&c.completedBy===actor&&c.result&&c.channel==='YAHOO'&&((row.phase==='REVIEW'&&row.reason==='EC_REVIEW_REQUIRED'&&!row.quantityRecheck)||(row.phase==='EC'&&row.reason==='PostSaleError'&&row.quantityRecheck&&!row.metadataRecheck))&&row.officeOwner&&row.assessment&&Date.parse(c.receivedAt)>Date.now()-86400000){
       const plan=(await db.send(new GetCommand({TableName:ECONVENI_WORKFLOW_TABLE,Key:{pk:'SALE_EC#'+c.id},ConsistentRead:true}))).Item as PostSalePlan|undefined;
       if(plan?.state==='ATTENTION'&&plan.sourceId===c.result.sourceId&&plan.availableQuantity&&plan.rows.some(r=>r.channel==='BASE'&&r.operation==='STOCK'&&r.state==='DONE'&&r.targetQuantity===plan.remaining&&r.beforeQuantity===plan.availableQuantity!+c.result!.soldQuantity&&plan.availableQuantity!>plan.remaining)&&plan.rows.some(r=>r.channel==='MERCARI_SHOPS'&&r.operation==='STOCK'&&r.state==='BLOCKED'))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,metadataRecheck:true,quantityRecheck:true} as AutomationJob);
@@ -225,7 +226,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
     const manual=await get('EC_JOB:'+job.candidateId);
     if(manual?.state==='SALE_EC_ACTIVE')continue;
     let previous=await store.get(job.candidateId);
-    if(job.quantityRecheck&&(!previous?.result||previous.state!=='DONE'||previous.completedBy!==actor))continue;
+    if((job.desktopReadback||job.quantityRecheck)&&(!previous?.result||previous.state!=='DONE'||previous.completedBy!==actor))continue;
     // A previously booked order may enter EC only. Never call sell again on this path.
     const matched=previous&&recentRecorded(previous,config.enabledAt,Date.now())&&await recordedSale(previous);
     // A held order must never fall through to normal registration if its sale was edited or removed.
@@ -312,7 +313,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
      if(!inventory||inventory.updatedAt!==request.expectedUpdatedAt)return {status:'REVIEW',reason:'STOCK_CHANGED'};
      if(c.channel==='MERCARI'){const verified=await verifyMercariSale(c,inventory);return {...verified,reason:verified.status==='DONE'?undefined:'MERCARI_DESKTOP_VERIFICATION'};}
      return {status:'DONE'};
-    },sell:async(c,request)=>{if(await recordedSale(c,true))throw Error(c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON);return createSoldOutService({db,table:inventoryTable,...stock,yahooPayment:yahooPaymentPlan(c),saleCommit:(result,now)=>[...judgment,...pageWrites,...automationStockGuard(table(),request.inventoryId,c.id),...store.commit(c,actor,result,now)]})(request,actor);},review:id=>reviewPostSaleCore(ec,id,actor,{},job.assessment),execute:p=>executePostSaleCore(ec,p.candidateId,actor,p.token,true,config.yahooRelistTerms===true)});
+    },sell:async(c,request)=>{if(await recordedSale(c,true))throw Error(c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON);return createSoldOutService({db,table:inventoryTable,...stock,yahooPayment:yahooPaymentPlan(c),saleCommit:(result,now)=>[...judgment,...pageWrites,...automationStockGuard(table(),request.inventoryId,c.id),...store.commit(c,actor,result,now)]})(request,actor);},review:id=>reviewPostSaleCore(ec,id,actor,{},job.assessment,!!job.desktopReadback),execute:p=>executePostSaleCore(ec,p.candidateId,actor,p.token,true,config.yahooRelistTerms===true)});
     if(result.state==='SALE_AUTO_COMPLETE'&&result.inventoryId)await releaseAutomationStock(db,table(),result.inventoryId,result.candidateId);
     if(result.state==='SALE_AUTO_ATTENTION'&&result.reason)await reportSaleAutomationFailure(result.candidateId,result.phase,result.reason);
     await officeRefresh(result.candidateId,true);
@@ -326,4 +327,13 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
   await db.send(new PutCommand({TableName:table(),Item:{id:'AUTOMATION_STATUS',lastRunAt:new Date().toISOString(),processed,complete,attention,durationMs:Date.now()-started}}));
   return {processed,complete,attention};
  }finally{await db.send(new UpdateCommand({TableName:table(),Key:{id:'AUTOMATION_LOCK'},UpdateExpression:'SET expiresAt=:z',ConditionExpression:'ownerId=:o',ExpressionAttributeValues:{':z':0,':o':owner}}));}
+}
+
+async function hasVerifiedStockReceipt(candidateId:string){
+ try{
+  const p=(await db.send(new GetCommand({TableName:ECONVENI_WORKFLOW_TABLE,Key:{pk:'SALE_EC#'+candidateId},ConsistentRead:true}))).Item as PostSalePlan|undefined;
+  const row=p?.rows.find(r=>r.channel==='MERCARI_SHOPS');
+  if(!p||!['REVIEW','COMPLETE'].includes(p.state)||!p.stockSnapshot||p.actor!==actor||!row||row.channel!=='MERCARI_SHOPS'||!['READY','DONE'].includes(row.state)||row.operation!=='STOCK'||!row.targetQuantity||row.targetQuantity!==p.availableQuantity||p.rows.some(r=>r!==row&&r.state!=='DONE'))return false;
+  return await postSaleMercariComplete({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:row.externalId,title:String(p.title),targetQuantity:row.targetQuantity,stockSnapshot:p.stockSnapshot});
+ }catch{return false;}
 }

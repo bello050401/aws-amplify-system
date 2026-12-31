@@ -22,7 +22,7 @@ import type {SaleCandidate} from '@/lib/saleCandidates/model';
 export const dynamic='force-dynamic';
 const reply=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:NO_STORE});
 async function present(job:DesktopJob,actor:string){
- return {...job,lease:job.actor===actor?job.lease:undefined,images:await Promise.all(job.imageKeys.map(async key=>({key,url:await signDesktopImage(key)}))),recognition:'AUTHENTICATED_DESKTOP_ATTESTATION'};
+ return {...job,lease:job.actor===actor&&(job.leaseUntil??0)>Date.now()?job.lease:undefined,images:await Promise.all(job.imageKeys.map(async key=>({key,url:await signDesktopImage(key)}))),recognition:'AUTHENTICATED_DESKTOP_ATTESTATION'};
 }
 /** The endpoint is a job/receipt boundary only. It never controls a browser or changes EC stock. */
 export async function GET(request:Request){
@@ -45,7 +45,15 @@ async function bindingChecks(inventoryId:string,externalId:string,actor:string){
  const [manual,workflow]=await Promise.all([readManualSync(inventoryId),econveniStore(inventoryId).read()]);
  const link=selectManualLink(manual,inventoryId,'MERCARI_SHOPS'),table=ECONVENI_WORKFLOW_TABLE;
  // Guard precisely the binding captured before the live read, including relink races.
- const observed=await reviewSaleBinding(inventoryId,actor);
+ // Only retry the live binding read on confirmed contention. No mutation is retried.
+ const readBinding=async()=>{
+  for(let attempt=0;;attempt++){
+   try{return await reviewSaleBinding(inventoryId,actor);}
+   catch(e){if(attempt>=2||desktopExpectedBoundary(e)?.code!=='DESKTOP_READ_BUSY')throw e;}
+   await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));
+  }
+ };
+ const observed=await readBinding();
  if(!observed.remote||observed.remote.channels.MERCARI_SHOPS.listingId!==externalId)throw Error('DESKTOP_BINDING_CHANGED');
  const checks:NonNullable<TransactWriteCommandInput['TransactItems']>=[];
  if(link){checks.push({ConditionCheck:{TableName:table,Key:{pk:manualLinkKey(link)},ConditionExpression:'revision=:r AND productId=:p AND (attribute_not_exists(disabled) OR disabled=:no)',ExpressionAttributeValues:{':r':link.revision,':p':link.productId,':no':false}}},{ConditionCheck:{TableName:table,Key:{pk:'ECONVENI#MANUAL_OWNER#'+link.productId},ConditionExpression:'inventoryId=:i',ExpressionAttributeValues:{':i':inventoryId}}});}
@@ -103,8 +111,12 @@ export async function POST(request:Request){
     const c=await candidateStore().get(job.candidateId);
     assertDesktopIdentificationOrder(job,c);
     await assertNoRecordedSale(c);
-   }else await currentIdentity(job,!!job.writeStartedAt,session.owner);
-   return reply({job:await present(await desktopJobs.claim(job.id,session.owner),session.owner)});
+   }else {
+    if(b.snapshot!==undefined&&b.snapshot!==job.snapshot)throw Error('DESKTOP_ORDER_CHANGED');
+    if(job.state==='CLAIMED'&&job.actor===session.owner&&(job.leaseUntil??0)>Date.now())return reply({job:await present(job,session.owner)});
+    await currentIdentity(job,!!job.writeStartedAt,session.owner);
+   }
+   return reply({job:await present(await desktopJobs.claim(job.id,session.owner,job),session.owner)});
   }
   if(typeof b.lease!=='string')return reply({error:'受付を取得し直してください。'},400);
   trustedLease=b.lease;

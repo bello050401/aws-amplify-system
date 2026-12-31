@@ -23,7 +23,7 @@ export function createDesktopJobStore(db:Db,table:string,now=()=>Date.now()) {
   if(wake.length)await db.send(new TransactWriteCommand({TransactItems:[{ConditionCheck:{TableName:table,Key:{pk:saved.pk},ConditionExpression:'#v=:v',ExpressionAttributeNames:{'#v':'version'},ExpressionAttributeValues:{':v':saved.version}}},...wake]}));
   return {job:saved,matches:saved.snapshot===desktopSnapshot(request)};
  };
- const claim=async(id:string,actor:string)=>{const job=await get(id);if(!job)throw Error('DESKTOP_NOT_FOUND');const aged=ageDesktopJob(job,now());if(aged.state==='ATTENTION'){await cas(job,aged);throw Error('DESKTOP_NOT_CLAIMABLE');}return cas(job,claimDesktopJob(aged,actor,now()));};
+ const claim=async(id:string,actor:string,expected?:DesktopJob)=>{const job=await get(id);if(!job)throw Error('DESKTOP_NOT_FOUND');if(expected&&(expected.version!==job.version||expected.snapshot!==job.snapshot))throw Error('DESKTOP_LEASE_CHANGED');const aged=ageDesktopJob(job,now());if(aged.state==='ATTENTION'){await cas(job,aged);throw Error('DESKTOP_NOT_CLAIMABLE');}return cas(job,claimDesktopJob(aged,actor,now()));};
  const startWrite=async(id:string,actor:string,lease:string,evidence:DesktopEvidence,guard:{table:string;id:string;version:string},checks:Writes=[])=>{
   const old=await get(id);if(!old)throw Error('DESKTOP_NOT_FOUND');
   if(old.inventoryId!==guard.id||old.inventoryVersion!==guard.version)throw Error('DESKTOP_STALE_INVENTORY');

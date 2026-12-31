@@ -331,3 +331,13 @@ test('explicit availability retry preserves ID and history, rejects started writ
  db.rows.set('inventory:inventory-1',{updatedAt:'v1'});const claimed=await store.claim(job.id,'admin');await store.startWrite(job.id,'admin',claimed.lease!,proof(claimed,clock),{table:'inventory',id:'inventory-1',version:'v1'});
  await assert.rejects(()=>store.retryAvailability(job.id,'admin',{table:'inventory',id:'inventory-1',version:'v1'}),/RETRY_FORBIDDEN/);
 });
+
+test('claim refuses a stale version or changed receipt between validation and CAS',async()=>{
+ const store=createDesktopJobStore(memoryDb(),'jobs',()=>now);
+ const {job}=await store.ensure(request);
+ for(const old of [{...job,version:'other'},{...job,snapshot:'other'}]){
+  await assert.rejects(()=>store.claim(job.id,'admin',old),/DESKTOP_LEASE_CHANGED/);
+ }
+ assert.equal((await store.get(job.id))?.state,'WAITING');
+ assert.equal((await store.claim(job.id,'admin',job)).state,'CLAIMED');
+});

@@ -16,7 +16,7 @@ export type EconveniWorkflow = {
 };
 type Client = Pick<DynamoDBDocumentClient, "send">;
 export class EconveniWorkflowError extends Error {
-  constructor(public code: "BUSY_OR_STOPPED" | "WAIT_INTERVAL" | "VERIFY_REQUIRED" | "STATE_UNAVAILABLE" | "INVALID_TRANSITION" | "REMOVAL_NOT_AUTHORIZED", public readyAt?: number) { super(code); }
+  constructor(public code: "BUSY_OR_STOPPED" | "WAIT_INTERVAL" | "VERIFY_REQUIRED" | "STATE_UNAVAILABLE" | "INVALID_TRANSITION" | "REMOVAL_NOT_AUTHORIZED", public readyAt?: number, public lockState?: 'busy'|'stopped') { super(code); }
 }
 export const ECONVENI_INTERVAL_MS = 30_000;
 const LEASE_MS = 180_000;
@@ -63,10 +63,15 @@ export class EconveniWorkflowStore {
     const now = Date.now();
     try {
       await this.client.send(new UpdateCommand({ TableName: this.table, Key: { pk: ACCOUNT },
-        UpdateExpression: "SET #owner=:owner, leaseUntil=:until",
+        ReturnValuesOnConditionCheckFailure:"ALL_OLD", UpdateExpression: "SET #owner=:owner, leaseUntil=:until",
         ConditionExpression: (recover?'':'attribute_not_exists(blockedReason) AND ')+'(attribute_not_exists(leaseUntil) OR leaseUntil < :now)',
         ExpressionAttributeNames: { "#owner": "owner" }, ExpressionAttributeValues: { ":owner": this.owner, ":until": now + LEASE_MS, ":now": now } }));
-    } catch { throw new EconveniWorkflowError("BUSY_OR_STOPPED"); }
+    } catch (e) {
+      const conflict=e as {name?:string;Item?:Record<string,unknown>};
+      const previous=conflict?.name==='ConditionalCheckFailedException'?conflict.Item:undefined;
+      const lock=previous&&'blockedReason' in previous?'stopped':previous&&'leaseUntil' in previous?'busy':undefined;
+      throw new EconveniWorkflowError("BUSY_OR_STOPPED",undefined,lock);
+    }
   }
   async resumeAfterVerifiedLogin(){
     await this.client.send(new UpdateCommand({TableName:this.table,Key:{pk:ACCOUNT},UpdateExpression:'REMOVE blockedReason, blockedAt',
