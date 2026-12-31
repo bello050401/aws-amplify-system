@@ -2,7 +2,7 @@ import {quarterAverages,averageHint} from './salesTrendPeriods';
 import {useState} from 'react';
 import type {SalesSummaryView} from './salesViewTypes';
 
-type Block = Pick<SalesSummaryView,'year'|'month'|'trend'|'aggregateGeneration'|'firstSalesMonth'>;
+type Block = Pick<SalesSummaryView,'year'|'month'|'trend'|'salesBars'|'aggregateGeneration'|'firstSalesMonth'>;
 type ReadYear = (year:number,month:number)=>Promise<Block>;
 const label = (p:{year:number;month:number})=>p.year+'年'+p.month+'月';
 
@@ -41,9 +41,9 @@ export function useSalesTrend(initial:Block,read:ReadYear) {
     finally{setBusy(false);}
   }
   const choices=Array.from({length:maxYears},(_,i)=>({n:i+1,text:(i+1)+'年'}));
-  const intervals=[{n:1,text:'1か月ごと'},{n:3,text:'3か月ごと'},{n:6,text:'6か月ごと'},{n:12,text:'1年ごと'}];
+  const intervals=[{n:1,text:'1か月ごと'},{n:3,text:'3か月ごと'}];
   const range=points.length ? label(points[0])+' ～ '+label(points[points.length-1]) : '';
-  return {points:interval!==1?quarterAverages(points,first,undefined,interval):points,years,choices,select,busy,range,
+  return {points:interval===3?quarterAverages(points,first):points,years,choices,select,busy,range,
     interval,setIntervalMonths,intervals,hint:averageHint(interval),
     note:busy?'読み込み中…':error||(years>=maxYears&&first?'売上記録は'+first.replace('-','年')+'月からです。':'')};
 }

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import {barAmount,barDetail,barYear,barsHint,type SalesBar} from "../../../lib/inventory/salesBars";
 import {useSalesTrend} from "../../../lib/inventory/useSalesTrend";
 import { Platform, ScrollView, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line, Path, Text as SvgText } from "react-native-svg";
@@ -59,6 +60,11 @@ export function SalesTrendPanel({initial,read}:{initial:Parameters<typeof useSal
     <Text style={s.label} accessibilityLiveRegion="polite">{t.range}　{t.note}</Text>
     {!!t.hint&&<Text style={s.label}>{t.hint}</Text>}
     <SalesTrendChart key={t.years+'-'+t.interval} points={t.points}/>
+    {initial.salesBars?.years.length ? <>
+      <Text style={[s.label,{marginTop:10,lineHeight:18}]}>売上記録の開始から選択月まで。{barsHint}</Text>
+      <BarChart title="半年ごとの売上高" bars={initial.salesBars.halves}/>
+      <BarChart title="年商" bars={initial.salesBars.years}/>
+    </> : <Text style={s.label}>半年ごとの売上高・年商は集計データがありません。</Text>}
   </View>;
 }
 
@@ -86,5 +92,30 @@ function TrendSelect({label,options,value,change,disabled=false}:{
           </Pressable>)}
         </ScrollView>}
       </>}
+  </View>;
+}
+
+function BarChart({title,bars}:{title:string;bars:SalesBar[]}){
+  const [active,setActive]=useState(bars.length-1);
+  const [width,setWidth]=useState(300);
+  const high=Math.max(1,...bars.map(b=>b.total));
+  const selected=bars[active]??bars[bars.length-1];
+  const step=width/bars.length;
+  return <View accessibilityLabel={title} style={{marginTop:12,gap:8}} onLayout={e=>setWidth(e.nativeEvent.layout.width)}>
+    <View style={{flexDirection:'row',justifyContent:'space-between'}}>
+      <Text style={{fontWeight:'700',fontSize:14}}>{title}</Text><Text style={s.label}>万円</Text>
+    </View>
+    <View style={{height:172,flexDirection:'row'}}>
+      {[0,1,2,3].map(i=><View key={i} pointerEvents="none" style={{position:'absolute',left:0,right:0,bottom:24+i*42,borderTopWidth:1,borderTopColor:'#edf2ef'}}/>)}
+      {bars.map((b,i)=><Pressable key={b.year+'-'+b.half} accessibilityRole="button" accessibilityLabel={barDetail(b)}
+        accessibilityState={{selected:b===selected}} onPress={()=>setActive(i)} onHoverIn={()=>setActive(i)} onFocus={()=>setActive(i)}
+        style={{flex:1,minWidth:0,alignItems:'center',justifyContent:'flex-end'}}>
+        {step>=34&&<Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:10,fontWeight:'600',marginBottom:4}}>{barAmount(b)}</Text>}
+        <View style={{width:'60%',maxWidth:80,height:Math.max(b.total?2:0,126*b.total/high),borderTopLeftRadius:3,borderTopRightRadius:3,
+          backgroundColor:b.half?'#28655a':'#315b92',opacity:b.incomplete?0.5:1}}/>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={{height:24,paddingTop:4,fontWeight:b===selected?'700':'400',fontSize:step<28?9:11}}>{step>46?'20':''}{barYear(b)}</Text>
+      </Pressable>)}
+    </View>
+    <Text accessibilityLiveRegion="polite" style={{fontSize:12,fontWeight:'600',textAlign:'right',padding:8,backgroundColor:'#f4f7f6',borderRadius:6}}>{barDetail(selected)}</Text>
   </View>;
 }

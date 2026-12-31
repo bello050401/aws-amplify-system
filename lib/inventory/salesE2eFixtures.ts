@@ -1,4 +1,5 @@
 import "server-only";
+import {salesBars} from './salesBars';
 import { cookies } from "next/headers";
 import { isE2EFixtureModeActive } from "./e2eFixtures";
 import { shiftYearMonth } from "./sales";
@@ -183,6 +184,7 @@ export async function e2eLoadSalesSummary(year: number, month: number): Promise<
     return { year: m.year, month: m.month, status: "ok", inventory:{status:'ok',total:3000000+m.month*10000,selling:1500000+m.month*10000,asOf:new Date(Date.UTC(m.year,m.month,0)).toISOString()}, totalSales: totals.totalSales, totalGrossProfit: totals.totalProfit };
   });
 
+  const bars=salesBars(trend.map(p=>({yearMonth:p.year+'-'+String(p.month).padStart(2,'0'),totalSales:p.totalSales})),year+'-'+String(month).padStart(2,'0'),now.toISOString());
   if (year === curYear && month === curMonth) {
     const scenario = await resolveScenario();
     return {
@@ -193,6 +195,7 @@ export async function e2eLoadSalesSummary(year: number, month: number): Promise<
       pendingPaymentSummary: {count:3,totalSales:162232,unknownPriceCount:1},
       aggregateGeneration: null,
       aggregateRebuiltAt: currentMonthRebuiltAt(scenario, now),
+      salesBars:bars,
       trend,
     };
   }
@@ -206,6 +209,7 @@ export async function e2eLoadSalesSummary(year: number, month: number): Promise<
     pendingPaymentSummary: {count:3,totalSales:162232,unknownPriceCount:1},
     aggregateGeneration: null,
     aggregateRebuiltAt: baselineRebuiltAt(year, month),
+    salesBars:bars,
     trend,
   };
 }

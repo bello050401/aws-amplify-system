@@ -15,6 +15,7 @@ export interface SalesTrendPoint {
 
 export interface SalesSummaryView {
   firstSalesMonth?: string|null;
+  salesBars?:import('./salesBars').SalesBars;
   /** Current unpaid category snapshot, independent of year/month. Null means unavailable. */
   pendingPaymentSummary?: PendingPaymentSummary | null;
   disposalSummary?: DisposalSummary | null;
