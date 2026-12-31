@@ -3,7 +3,7 @@ import {inventoryReview,type SaleOfficeRecord} from '../saleCandidates/officeWor
 
 export const SALE_AGENT:Agent='specialist-3cb362a16ac96f76';
 export const INVENTORY_AGENT:Agent='specialist-205131199df8154c';
-export type SaleOfficeState={updatedAt:string;candidateId:string;status:'OPEN'|'VERIFIED';saleRetry?:string;inventoryTask?:string;inventoryHash?:string;diagnosticTask?:string;diagnosticHash?:string;round:number};
+export type SaleOfficeState={updatedAt:string;candidateId:string;status:'OPEN'|'VERIFIED';saleRetry?:string;inventoryTask?:string;inventoryHash?:string;inventoryRetry?:number;diagnosticTask?:string;diagnosticHash?:string;round:number};
 export type SaleOfficePorts={owner:string;confirmedAt?:(task:string)=>Promise<string|undefined>;read:(id:string)=>Promise<Task|undefined>;state:()=>Promise<SaleOfficeState|undefined>;save:(state:SaleOfficeState,previous:SaleOfficeState|undefined,tasks:Task[])=>Promise<void>;close:(proof:Task[])=>Promise<boolean>};
 const id=(candidate:string,phase:string)=>hash('sale-office-v1:'+candidate+':'+phase);
 export function quantityBasis(f:SaleOfficeRecord['facts']){
@@ -32,7 +32,7 @@ export async function advanceSaleOffice(row:SaleOfficeRecord,c:Config,p:SaleOffi
  const previous=await p.state(),s:SaleOfficeState={...previous,updatedAt:new Date().toISOString(),candidateId:row.candidateId,status:'OPEN',round:previous?.round??0};
  const root=id(row.candidateId,'sale'),sale=await p.read(s.saleRetry??root);
  let sharedAt:string|undefined;
- const sharedKey=(round:number)=>id(row.candidateId,'inventory-shared-v3:'+row.factsHash+':'+sharedAt+':'+round);
+ const sharedKey=(round:number)=>id(row.candidateId,'inventory-shared-v3:'+row.factsHash+':'+sharedAt+':'+round+((s.inventoryRetry??0)>0?':read-retry:'+s.inventoryRetry:''));
  const make=(taskId:string,agent:Agent,kind:'sale'|'inventory'|'diagnostic')=>{
   const t=create({owner:p.owner,role:'ADMIN'},taskId,agent,taskText(kind,row),row.facts.sourceId);
   if(kind==='inventory'&&sharedAt)t.text+='\n共有在庫照合 v3。売却担当が同じ注文・検査版・販路の結果を確認済み（'+sharedAt+'）。担当端末・権限・対象と数量の確認記録は終了時にも再検証します。sharedStock は出品ページの在庫集計に含まれた別行です。システムが保存済みの在庫版・数量・売却対象外であることを再照合しています。共有行の数量もZAICO比較と照合してください。';
@@ -53,7 +53,12 @@ export async function advanceSaleOffice(row:SaleOfficeRecord,c:Config,p:SaleOffi
  if(machineClear&&row.facts.sharedStock?.length&&row.facts.ownerRequired&&sale.status==='completed'&&p.confirmedAt){
   const at=await p.confirmedAt(sale.id);
   if(!at)return;
-  sharedAt=at;const key=sharedKey(s.round);
+  sharedAt=at;
+  // Failed read-only verifications can be rerun without repeating a business operation.
+  if(s.inventoryTask===sharedKey(s.round)&&inv?.status==='failed'&&inv.readOnly&&inv.kind==='automatic_sale_inventory'&&inv.agent===INVENTORY_AGENT&&inv.sourceEvent===row.id&&(s.inventoryRetry??0)<2){
+   s.inventoryRetry=(s.inventoryRetry??0)+1;
+  }
+  const key=sharedKey(s.round);
   if(s.inventoryTask!==key){
    if(inv&&['queued','running'].includes(inv.status))return;
    if(await p.read(key))return;
