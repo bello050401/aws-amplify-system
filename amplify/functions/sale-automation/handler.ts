@@ -100,7 +100,8 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
  catch(e){if((e as Error).name==='ConditionalCheckFailedException')return {busy:true};throw e;}
  let processed=0,complete=0,attention=0;
  try{
-  const direct=event?.mode==='NEW_MAIL';
+  const ownerStep=event?.mode==='OFFICE_OWNER_STEP';
+  const direct=event?.mode==='NEW_MAIL'||ownerStep;
   if(!direct)try{await office.recover(started+10000)}catch{console.warn('SALE_OFFICE_RECHECK_REQUIRED')}
   let queuedProcessed=0;
   if(!direct){
@@ -147,7 +148,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
       return;
      }
      await officeRefresh(row.id,true);
-     const now=new Date().toISOString(),job:AutomationJob={id,candidateId:row.id,state:'SALE_AUTO_ACTIVE',phase:'IDENTIFY',createdAt:now,updatedAt:now,receivedAt:row.receivedAt,attempts:0,version:randomUUID()};
+     const now=new Date().toISOString(),job:AutomationJob={id,candidateId:row.id,officeOwner:Date.parse(row.receivedAt)>=Date.parse('2026-12-31T10:40:00Z'),state:'SALE_AUTO_ACTIVE',phase:'IDENTIFY',createdAt:now,updatedAt:now,receivedAt:row.receivedAt,attempts:0,version:randomUUID()};
      try{await db.send(new PutCommand({TableName:table(),Item:job,ConditionExpression:'attribute_not_exists(id)'}));jobs.set(job.id,job);}catch(e){if((e as Error).name!=='ConditionalCheckFailedException')throw e;}
   }
   // IDs are hints only. Always re-read the durable pending record before seeding.
@@ -156,7 +157,14 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
    for(const id of new Set(ids)){
     if(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))continue;
     const c=await store.get(id);
-    if(c?.state==='PENDING'&&c.source==='GMAIL'&&c.id===id)await seed(c);
+    if(ownerStep){
+     const receipt=await get('OFFICE_OWNER:'+id),job=await get('AUTO:'+id);
+     if(!c||c.id!==id||!job?.officeOwner||job.candidateId!==id||receipt?.candidateId!==id||
+        receipt.jobVersion!==job.version||!(Date.parse(receipt.at)>=started-60000))continue;
+     if(receipt.action==='RECHECK'){await officeRefresh(id,true);continue;}
+     if(receipt.action==='DISPATCH'&&job.state==='SALE_AUTO_ACTIVE'&&(job.nextAt??0)<=started&&
+        ['PENDING','DONE'].includes(c.state))jobs.set(job.id,job as AutomationJob);
+    }else if(c?.state==='PENDING'&&c.source==='GMAIL'&&c.id===id)await seed(c);
    }
   }else{
    // Recover a dropped wake or busy lock without waiting for the backfill cursor.
@@ -197,6 +205,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
    }
   }
   for(const job of jobs.values()){
+   if(job.officeOwner){const d=await get('OFFICE_OWNER:'+job.candidateId);if(d?.action==='HOLD'&&d.jobVersion===job.version&&Date.parse(d.at)>Date.now()-60000)continue;}
    if(Date.now()-started>140000)break;
    // Recheck kill switch before every candidate, not just at the start of a long invocation.
    if(!(await get('AUTOMATION_CONFIG'))?.enabled)break;

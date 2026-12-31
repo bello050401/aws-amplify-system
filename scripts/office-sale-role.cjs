@@ -15,7 +15,7 @@ function stalled(o,c,a,now){
 function decide(t,o,c,a,config,enabled,attempt,now=Date.now()){
  const id=c?.id
  if(!valid(id)||!['BASE','MERCARI','YAHOO'].includes(c.channel)||!['GMAIL','BASE_API'].includes(c.source)
-  ||!['PENDING','DONE'].includes(c.state)||!(Date.parse(c.receivedAt)>=Math.max(Date.parse('2026-12-30T13:47:30Z'),now-86400000)&&Date.parse(c.receivedAt)<=now)
+  ||!['PENDING','DONE'].includes(c.state)||!(Date.parse(c.receivedAt)>=Math.max(Date.parse('2026-12-30T13:47:30Z'),a?.officeOwner&&a.state==="SALE_AUTO_COMPLETE"&&c.state==="DONE"?0:now-86400000)&&Date.parse(c.receivedAt)<=now)
   ||!enabled?.enabled||!(Date.parse(c.receivedAt)>=Date.parse(enabled.enabledAt))
   ||config?.paused!==false||!config.agents?.some(x=>x.id===agent&&!x.paused)
   ||t?.agent!==agent||t.responsible!==agent||t.role!=='ADMIN'||t.kind!=='automatic_sale_sale'
@@ -91,12 +91,12 @@ async function assign(job,signal){
  handoff(row)
  return '売却担当の実行記録 '+row.id+' / '+row.channel+' / '+row.phase+' / '+row.action+'。販路とZAICO検算の完了は別途確認。'
 }
-async function queue(){
+async function queue(finalChecks=false){
  const rows=[],seen=new Set()
  // Resume only existing, authenticated office tasks after a device restart.
  let cursor
  do{
-  const page=await db.send(new QueryCommand({TableName:sales,IndexName:'ByState',KeyConditionExpression:'#s=:s AND receivedAt>=:start',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':s':'OFFICE_SALE_ACTIVE',':start':new Date(Math.max(Date.parse('2026-12-30T13:47:30Z'),Date.now()-86400000)).toISOString()},ExclusiveStartKey:cursor}))
+  const page=await db.send(new QueryCommand({TableName:sales,IndexName:'ByState',KeyConditionExpression:'#s=:s AND receivedAt>=:start',ExpressionAttributeNames:{'#s':'state'},ExpressionAttributeValues:{':s':'OFFICE_SALE_ACTIVE',':start':new Date(Math.max(Date.parse('2026-12-30T13:47:30Z'),finalChecks?Date.parse('2026-12-31T10:40:00Z'):Date.now()-86400000)).toISOString()},ExclusiveStartKey:cursor}))
   for(const item of page.Items||[]){
    const id=item.id?.slice(12)
    if(!valid(id))continue

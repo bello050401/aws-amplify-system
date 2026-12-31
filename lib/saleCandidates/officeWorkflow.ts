@@ -9,13 +9,21 @@ export const saleOfficeKey=(id:string)=>'OFFICE_SALE:'+id;
 export const fingerprint=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 type Row=Record<string,unknown>;
 /** Deliberately excludes names, mail, addresses, free text and external URLs. */
-export type SaleOfficeFacts={candidateId:string;channel:SaleCandidate['channel'];candidateState:SaleCandidate['state'];saleComplete:boolean;waitingPayment:boolean;unresolvedFees?:boolean;sourceId?:string;soldId?:string;soldQuantity?:number;remainingQuantity?:number;saleDate?:string;total?:number|null;commission?:number|null;inventoryVersion?:string;amountEvidence?:{source:"completedSale"|"__belloSale";recordTotal:number;recordCommission:number|null;inventoryTotal:number;inventoryCommission:number|null;orderCommission?:number;matches:boolean};ecState?:PostSalePlan['state'];receipt?:{itemTotal:number;shipping:number;paidTotal:number;quantity:number};zaicoComparison?:{inventoryId:string;localQuantity:number|null;zaicoQuantity:number|null;nameMatches:boolean;categoryMatches:boolean;quantityMatches:boolean}[];zaicoState?:'VERIFIED'|'PENDING'|'REVIEW';issues:string[];pending:string[]};
+export type SaleOfficeFacts={ownerRequired?:boolean;sourceListing?:string;available?:number;targets?:import('../office/saleOwner').Target[];candidateId:string;channel:SaleCandidate['channel'];candidateState:SaleCandidate['state'];saleComplete:boolean;waitingPayment:boolean;unresolvedFees?:boolean;sourceId?:string;soldId?:string;soldQuantity?:number;remainingQuantity?:number;saleDate?:string;total?:number|null;commission?:number|null;inventoryVersion?:string;amountEvidence?:{source:"completedSale"|"__belloSale";recordTotal:number;recordCommission:number|null;inventoryTotal:number;inventoryCommission:number|null;orderCommission?:number;matches:boolean};ecState?:PostSalePlan['state'];receipt?:{itemTotal:number;shipping:number;paidTotal:number;quantity:number};zaicoComparison?:{inventoryId:string;localQuantity:number|null;zaicoQuantity:number|null;nameMatches:boolean;categoryMatches:boolean;quantityMatches:boolean}[];zaicoState?:'VERIFIED'|'PENDING'|'REVIEW';issues:string[];pending:string[]};
 export type SaleOfficeRecord={id:string;state:typeof SALE_OFFICE_ACTIVE|'OFFICE_SALE_COMPLETE';candidateId:string;receivedAt:string;updatedAt:string;version:string;nextAt:number;pendingSince?:string;guards?:{table:'candidate'|'inventory'|'zaico'|'ec';id:string;field:'updatedAt'|'version';version:string}[];facts:SaleOfficeFacts;factsHash:string};
 const gone=(r:Row)=>!!(r.deletedAt||r.isDeleted||r.mergedIntoId||r.mergedIntoInventoryId||r.listingPartition==='MERGED');
 export function verifySaleOffice(c:SaleCandidate,job:AutomationJob|undefined,source:Row|undefined,sold:Row|undefined,plan:PostSalePlan|undefined):SaleOfficeFacts{
  const issues:string[]=[],pending:string[]=[];
  const waitingPayment=c.yahooPaymentState==='WAITING'||c.result?.quantityDeferred===true;
  const f:SaleOfficeFacts={candidateId:c.id,channel:c.channel,candidateState:c.state,saleComplete:c.state==='DONE'&&!!c.result,waitingPayment,issues,pending};
+ if(job?.officeOwner){
+  f.ownerRequired=true;
+  f.sourceListing=c.externalListingId;
+  if(plan){
+   f.available=plan.availableQuantity??plan.remaining;
+   f.targets=plan.rows.map(r=>({channel:r.channel,listing:r.newListingId??r.externalId,operation:r.operation,quantity:r.targetQuantity,pack:r.unitsPerListing}));
+  }
+ }
  if(job?.state==='SALE_AUTO_ATTENTION')issues.push('SALE_AUTOMATION_ATTENTION');
  if(!f.saleComplete){if(c.state==='DELETED'||c.state==='ARCHIVED')issues.push('CANDIDATE_UNAVAILABLE');else pending.push('SALE_PENDING');return f;}
  const r=c.result!;

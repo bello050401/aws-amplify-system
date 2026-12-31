@@ -1,3 +1,4 @@
+import {ownerConfirmed,type OwnerDecision} from './saleOwner';
 import {GetCommand,QueryCommand,PutCommand,TransactWriteCommand} from '@aws-sdk/lib-dynamodb';
 import {randomUUID} from 'node:crypto';
 import {inventoryDdb as db,inventoryTable} from '../inventory/categoryPersistence';
@@ -29,8 +30,16 @@ export async function dispatchSaleOffice(c:Config,route:(t:Task,c:Config,ops:Op[
    close:async proof=>{
     if(!row.guards?.length)return false;
     await authorize(proof[0]);
+    const ownerChecks:Op[]=[];
+    if(row.facts.ownerRequired){
+     const id='OFFICE_OWNER:'+row.candidateId;
+     const decision=(await db.send(new GetCommand({TableName:table,Key:{id},ConsistentRead:true}))).Item as OwnerDecision|undefined;
+     if(!decision||!ownerConfirmed(row,proof[0].id,decision,c.routes?.[SALE_AGENT]?.id,c.version))return false;
+     ownerChecks.push({ConditionCheck:{TableName:table,Key:{id},ConditionExpression:'#at=:at AND #token=:t AND #a=:confirm',ExpressionAttributeNames:{'#at':'at','#token':'token','#a':'action'},ExpressionAttributeValues:{':at':decision.at,':t':decision.token,':confirm':'CONFIRM'}}});
+    }
     try{await db.send(new TransactWriteCommand({TransactItems:[
      guardConfig(c),
+     ...ownerChecks,
      ...proof.map(t=>({ConditionCheck:{TableName:officeTable(),Key:key('task#'+t.id),ConditionExpression:'#d.#v=:v AND #d.#s=:done',ExpressionAttributeNames:{'#d':'data','#v':'updatedAt','#s':'status'},ExpressionAttributeValues:{':v':t.updatedAt,':done':'completed'}}})),
      ...row.guards.map(g=>({ConditionCheck:{TableName:g.table==='candidate'?table:g.table==='ec'?ECONVENI_WORKFLOW_TABLE:inventoryTable(g.table==='zaico'?'ZaicoTransitionRecord':'Inventory'),Key:g.table==='ec'?{pk:g.id}:{id:g.id},ConditionExpression:'#v=:v',ExpressionAttributeNames:{'#v':g.field},ExpressionAttributeValues:{':v':g.version}}})),
      {Update:{TableName:table,Key:{id:row.id},UpdateExpression:'SET #s=:done,#v=:next,updatedAt=:at',ConditionExpression:'#v=:v AND #s=:active',ExpressionAttributeNames:{'#s':'state','#v':'version'},ExpressionAttributeValues:{':done':'OFFICE_SALE_COMPLETE',':next':randomUUID(),':at':new Date().toISOString(),':v':row.version,':active':SALE_OFFICE_ACTIVE}}},
