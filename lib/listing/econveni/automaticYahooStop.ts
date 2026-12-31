@@ -20,7 +20,7 @@ const get=async(TableName:string,Key:Record<string,string>)=>(await db.send(new 
 const revisionCheck=(TableName:string,Key:Record<string,string>,value:Record<string,unknown>|undefined):Checks[number]=>({ConditionCheck:{TableName,Key,...(value?{ConditionExpression:'revision=:r',ExpressionAttributeValues:{':r':value.revision}}:{ConditionExpression:'attribute_not_exists('+Object.keys(Key)[0]+')'})}});
 const held:AutomaticYahooStopResult={status:'REVIEW',message:'ヤフオクの認証・紐付け・前回処理または手数料なし取消を確認できないため、自動停止を保留しています。売却登録は保存済みです。'};
 
-/** Yahoo verifies ownership, bids, fee and outcome. Use the fee-protected dispatch unless eConveni supports atomic fee refusal. */
+/** Yahoo verifies ownership, bids, fee and outcome. Only eConveni dispatches. */
 export async function automaticYahooStop(request:AutomaticYahooStopRequest):Promise<AutomaticYahooStopResult>{
  if(request.purpose==='WHOLESALE')return {status:'REVIEW',message:'卸販売は社内在庫のみの処理です。旧受付の取消は再開しません。'};
  let prior:AutomaticYahooStopReceipt|undefined;
@@ -69,19 +69,33 @@ export async function automaticYahooStop(request:AutomaticYahooStopRequest):Prom
    return {...request,productId,bindingKind:'ECONVENI_ONLY',bindingVersion:hash([productId,link?.revision??null,workflow?.revision??null,'ECONVENI_ONLY'])};
   };
   const binding=await loadBinding();
-  return runAutomaticYahooStop(binding,{
+  const result=await runAutomaticYahooStop(binding,{
    read:async()=>await get(table,{pk:automaticYahooStopKey(request)}) as AutomaticYahooStopReceipt??null,
    check:async()=>{if(hash(await loadBinding())!==hash(binding))throw Error('SALE_BINDING_CHANGED');},
    observe:()=>yahoo.session.inspectListing(request.externalId),
    cancel:async(expected,beforeSend)=>{
     await requireUnsoldTarget(request.inventoryId,'YAHOO',request.externalId);
-    return yahoo.session.cancelListingWithoutFee(request.externalId,expected,async()=>{
-     await requireUnsoldTarget(request.inventoryId,'YAHOO',request.externalId);
-     await beforeSend();
+    const command=await session.manualStopPreview(binding.productId,'YAHOO');
+    return yahoo.session.cancelListingWithoutFee(request.externalId,expected,beforeSend,async()=>{
+     await session.executeCommand(command,async()=>{
+      await requireUnsoldTarget(request.inventoryId,'YAHOO',request.externalId);
+      const listing=await session.readExternalProduct(binding.productId);
+      const status=listing.channels.YAHOO;
+      const actual=await yahoo.session.inspectListing(request.externalId);
+      if(listing.productId!==binding.productId||status.listingId!==request.externalId||status.state!=='ACTIVE'||!actual.ok||actual.value.status!=='open'||actual.value.bids!==0||actual.value.bidders!==0||actual.value.highestBidders!==0||
+        actual.value.title!==expected.title||actual.value.priceYen!==expected.priceYen||actual.value.quantity!==expected.quantity)
+       throw Error('SALE_TARGET_CHANGED');
+     });
     });
    },
    commit:(old,next,reserve)=>store.commitAutomaticYahooStop(old,next,checks,reserve),
   });
+  if(result.status==='DONE'){
+   const parent=await session.readExternalProduct(binding.productId);
+   if(parent.productId!==binding.productId||parent.channels.YAHOO.state!=='INACTIVE')
+    return {status:'VERIFY_REQUIRED' as const,message:'ヤフオクの停止を確認しました。eコンビニの反映を再確認します。取消は再送しません。'};
+  }
+  return result;
  });}catch(e){
   const failure=e as {code?:string;readyAt?:number};if(failure.code==='WAIT_INTERVAL')return {status:'WAIT',nextAt:failure.readyAt,message:'他のEC操作との間隔を保ってから、手数料なし取消の条件を確認します。'};
   if((e as Error).message==='LEGACY_WRITE_FENCE_REQUIRED'&&!pending)return {status:'REVIEW',message:'旧Yahoo連携の取消履歴・同時操作を安全に確認できないため、自動停止を保留しています。売却登録は保存済みです。'};

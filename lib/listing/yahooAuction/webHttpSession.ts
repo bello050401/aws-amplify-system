@@ -519,7 +519,7 @@ export class YahooWebSession {
   /** No fees/bids are accepted. The observed server also rejects a late bid
    * when hasCancelFee:false is sent. A transport error never triggers a retry. */
   async cancelListingWithoutFee(auctionId:string, expected:{title:string;priceYen:number;quantity:number},
-    beforeSend:(evidence:YahooListingEvidence)=>Promise<void>) {
+    beforeSend:(evidence:YahooListingEvidence)=>Promise<void>, viaEconveni?:()=>Promise<void>) {
     if(this.#cancellationAttempted)return {ok:false as const,code:'CANCELLATION_ALREADY_ATTEMPTED'};
     const first=await this.inspectListing(auctionId);
     if(!first.ok)return first;
@@ -544,10 +544,13 @@ export class YahooWebSession {
     try{await beforeSend(fresh.value);}catch{return {ok:false as const,code:'ATTEMPT_NOT_RESERVED'};}
     let httpStatus:number|undefined;
     try {
+      if(viaEconveni)await viaEconveni();
+      else {
       const r=await this.#fetch(url,{method:'PUT',headers:{Cookie:this.#cookie,Origin:ORIGIN,Referer:ORIGIN+'/jp/auction/'+auctionId,
         'Content-Type':'application/json',Accept:'application/json','x-csrf-token':token},body:JSON.stringify({hasCancelFee:false,operation:'CANCEL'}),
         redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(20_000)});
       httpStatus=r.status; await r.body?.cancel().catch(()=>{});
+      }
     }catch{/* Reconcile the exact known ID even when acknowledgement is lost. */}
     const after=await this.inspectListing(auctionId);
     return after.ok&&matches(after.value)&&after.value.status==='cancelled'&&after.value.bids===0 ?
