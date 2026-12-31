@@ -29,12 +29,34 @@ export function createSaleOfficeOutbox(db:DynamoDBDocumentClient,table:string,in
   if(facts.saleComplete&&!facts.waitingPayment){
    if(!zaicoTable){facts.zaicoState='PENDING';facts.pending.push('ZAICO_CONFIGURATION_MISSING');}
    else{
-    const states=await Promise.all([...new Set([c.result!.sourceId,c.result!.soldId])].map(async id=>{const row=await read<Record<string,unknown>>(zaicoTable,{id:'transition#item#'+id});return row?decodeTransitionRecord(row):undefined;}));
+    const peers:Record<string,unknown>[]=[];
+    const members=plan?.stockSnapshot?.members;
+    if(plan?.state==='COMPLETE'&&facts.ownerRequired&&facts.available!==facts.remainingQuantity&&(!members||members.length<2))facts.issues.push('SHARED_STOCK_MISSING');
+    if(members&&members.length>1&&plan?.state==='COMPLETE'&&facts.ownerRequired){
+     const extra=members.filter(m=>m.id!==facts.sourceId);
+     if(extra.length>40||new Set(members.map(m=>m.id)).size!==members.length||
+        members.some(m=>!Number.isSafeInteger(m.quantity)||m.quantity<0)||
+        members.find(m=>m.id===facts.sourceId)?.quantity!==facts.remainingQuantity||
+        extra.some(m=>m.id===facts.soldId)||members.reduce((sum,m)=>sum+m.quantity,0)!==facts.available){
+      facts.issues.push('SHARED_STOCK_INVALID');
+     }else{
+      facts.sharedStock=[];
+      for(const m of extra){
+       const item=await read<Record<string,unknown>>(inventoryTable,{id:m.id});
+       if(!item||item.id!==m.id||item.updatedAt!==m.version||item.quantity!==m.quantity||item.deletedAt||item.isDeleted||item.saleEndDate){
+        facts.issues.push('SHARED_STOCK_CHANGED');continue;
+       }
+       guards.push({table:'inventory',id:m.id,field:'updatedAt',version:m.version});
+       peers.push(item);facts.sharedStock.push({inventoryId:m.id,quantity:m.quantity,sku:String(item.sku??'')});
+      }
+     }
+    }
+    const states=await Promise.all([...new Set([c.result!.sourceId,c.result!.soldId,...peers.map(p=>String(p.id))])].map(async id=>{const row=await read<Record<string,unknown>>(zaicoTable,{id:'transition#item#'+id});return row?decodeTransitionRecord(row):undefined;}));
     const check=verifySaleZaicoConsistency({source,sold,states:states.filter((s):s is NonNullable<typeof s>=>!!s)});
     for(const state of states)if(state)guards.push({table:'zaico',id:state.id,field:'version',version:String(state.version)});
     facts.zaicoState=check.status;
     facts.zaicoComparison=[];
-    for(const item of [source,sold]){
+    for(const item of [source,sold,...peers]){
      if(!item||facts.zaicoComparison.some(x=>x.inventoryId===item.id))continue;
      const state=states.find(x=>x?.inventoryId===item.id);
      if(!state||state.status!=='OK'||state.sourceId!==String(item.sourceInventoryId)||!state.remoteBase)continue;
@@ -42,6 +64,14 @@ export function createSaleOfficeOutbox(db:DynamoDBDocumentClient,table:string,in
      const nameMatches=typeof item.name==='string'&&!!item.name.trim()&&item.name===remote.name;
      facts.zaicoComparison.push({inventoryId:String(item.id),localQuantity:typeof item.quantity==='number'?item.quantity:null,zaicoQuantity:typeof remote.quantity==='number'?remote.quantity:null,nameMatches,categoryMatches:equal(inventoryCategoryIds(item),remote.categoryIds),quantityMatches:equal(item.quantity??null,remote.quantity??null)});
      if(!nameMatches&&!facts.issues.includes('ZAICO_NAME_UNCONFIRMED'))facts.issues.push('ZAICO_NAME_UNCONFIRMED');
+    }
+    for(const peer of peers){
+     const match=facts.zaicoComparison.find(r=>r.inventoryId===peer.id);
+     const peerState=states.find(s=>s?.inventoryId===peer.id);
+     const duplicate=[source,sold,...peers].some(other=>other&&other.id!==peer.id&&String(other.sourceInventoryId)===String(peer.sourceInventoryId));
+     if(duplicate||!peer.sourceInventoryId||(Array.isArray(peerState?.saleSplitHolds)&&peerState.saleSplitHolds.length>0)||!match||!match.categoryMatches||!match.quantityMatches||!match.nameMatches){
+      facts.zaicoState='REVIEW';facts.issues.push('SHARED_STOCK_ZAICO_UNCONFIRMED');
+     }
     }
     if(check.status==='REVIEW')facts.issues.push('ZAICO_SALE_REVIEW_REQUIRED');
     if(check.status==='PENDING')facts.pending.push('ZAICO_SYNC_PENDING');

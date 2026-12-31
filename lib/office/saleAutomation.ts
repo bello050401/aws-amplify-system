@@ -9,9 +9,9 @@ const id=(candidate:string,phase:string)=>hash('sale-office-v1:'+candidate+':'+p
 export function quantityBasis(f:SaleOfficeRecord['facts']){
  if(!f.saleComplete||!f.sourceId||!f.soldId)return '売却数量は未確認です。';
  return [
- '数量の定義：remainingQuantityは売却直後の販売可能残数。ZAICO比較はinventoryIdごとの記録数量です。',
- f.sourceId===f.soldId?'全数売却。売り切れ行には販売数soldQuantityを保持します。販売可能残数は0であることを確認してください。':'分割売却。元の在庫行はremainingQuantity、売り切れ行はsoldQuantityと照合してください。',
- ...(f.zaicoComparison??[]).map(r=>r.inventoryId===f.soldId?'売却行 '+r.inventoryId+' の照合基準は販売数 '+f.soldQuantity:r.inventoryId===f.sourceId?'元在庫行 '+r.inventoryId+' の照合基準は残数 '+f.remainingQuantity:'未特定行。要確認。'),
+ f.sharedStock?.length?'同一出品ページの合算在庫。remainingQuantity は元行だけの残数。別保管行 sharedStock は売却前から独立。掲載可能な実数 available = 元行残数 '+f.remainingQuantity+' + '+f.sharedStock.map(p=>p.sku+'（'+p.inventoryId+'）'+p.quantity).join(' + ')+' = '+f.available+'。各行を個別に検算し、各販路の掲載数量は合計を販売単位で割って検算する。各販路の数量同士は加算しない。': '数量の定義：remainingQuantityは売却直後の販売可能残数。ZAICO比較はinventoryIdごとの記録数量です。',
+ f.sourceId===f.soldId?f.sharedStock?.length?'元行のみ全数売却。別保管行は残ります。':'全数売却。売り切れ行には販売数soldQuantityを保持します。販売可能残数は0であることを確認してください。':'分割売却。元の在庫行はremainingQuantity、売り切れ行はsoldQuantityと照合してください。',
+ ...(f.zaicoComparison??[]).map(r=>r.inventoryId===f.soldId?'売却行 '+r.inventoryId+' の照合基準は販売数 '+f.soldQuantity:r.inventoryId===f.sourceId?'元在庫行 '+r.inventoryId+' の照合基準は残数 '+f.remainingQuantity:f.sharedStock?.some(p=>p.inventoryId===r.inventoryId)?'別保管行 '+r.inventoryId+' の照合基準は '+f.sharedStock.find(p=>p.inventoryId===r.inventoryId)?.quantity:'未特定行。要確認。'),
  '手数料は登録値と保存済み売却記録との整合を確認。外部精算額の独自推定はしない。issues・pendingや不一致は見逃さない。'
  ].join('\n')
 }
