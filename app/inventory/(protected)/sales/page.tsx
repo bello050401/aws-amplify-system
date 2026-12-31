@@ -1,6 +1,7 @@
 import { requireInventoryAdminPage } from '@/lib/inventory/adminPage';
 import {ManagementShell} from '@/components/inventory/ManagementShell';
 import Link from "next/link";
+import {salesIncludingPending} from '@/lib/inventory/pendingPaymentSummary';
 import {PendingPaymentPanel} from '@/components/inventory/PendingPaymentPanel';
 import {notFound} from 'next/navigation';
 import {TurnoverPanel} from '@/components/sales/turnover/TurnoverPanel';
@@ -134,7 +135,8 @@ export default async function SalesPage(props: SalesPageProps) {
     isCurrent && view.status === "ok" && view.aggregateRebuiltAt
       ? forecastReferenceDay(view.aggregateRebuiltAt, year, month, now)
       : null;
-  const forecast = referenceDay?.ok ? calculateMonthEndForecast(summary.totalSales, year, month, referenceDay.day) : null;
+  const combined = isCurrent && view.status === "ok" ? salesIncludingPending(summary.totalSales, view.pendingPaymentSummary) : null;
+  const forecast = referenceDay?.ok && combined !== null ? calculateMonthEndForecast(combined, year, month, referenceDay.day) : null;
   // 異常系のときだけ「算出不可」の簡潔な理由を出す(過去月/missing/error
   // では着地予測欄自体を出さない——既存どおり)。
   const forecastUnavailable = referenceDay !== null && !referenceDay.ok ? referenceDay.reason : null;
@@ -197,7 +199,7 @@ export default async function SalesPage(props: SalesPageProps) {
               <SummaryTile label="今月の売上着地予測" value={yen(Math.round(forecast.projectedMonthEndSales))} />
             </div>
             <p className="mt-1 text-[11px] text-gray-400">
-              {forecast.month}月{forecast.today}日時点 / {forecast.totalDaysInMonth}日間
+              {forecast.month}月{forecast.today}日時点 / {forecast.totalDaysInMonth}日間 ・ 売上高＋未入金額（全期間）を基準に計算{view.pendingPaymentSummary?.unknownPriceCount ? "（価格登録済み分での概算）" : ""}
             </p>
           </div>
         )}
@@ -206,6 +208,7 @@ export default async function SalesPage(props: SalesPageProps) {
             数字を出さず理由だけ簡潔に示す。売上高本体は下のSummaryTileで
             引き続き表示される(§8「0円と未集計を混同させない」と同じ
             考え方で、予測の有無と実績の表示を分離する)。 */}
+        {referenceDay?.ok && combined === null && <p className="mb-3 text-xs text-gray-500">未入金額を確認できないため、着地予測は算出できません。</p>}
         {forecastUnavailable && (
           <div className="mb-6 max-w-3xl">
             <p className="mb-1.5 text-[11px] font-bold text-gray-400">今月の売上着地予測</p>
@@ -224,12 +227,11 @@ export default async function SalesPage(props: SalesPageProps) {
           <SummaryTile label="原価" value={view.status === "ok" ? yen(summary.totalCost) : "—"} />
           <SummaryTile label="粗利益" value={view.status === "ok" ? yen(summary.totalProfit) : "—"} />
           <SummaryTile label="原価率" value={view.status === "ok" ? `${summary.costRate.toFixed(1)}%` : "—"} />
-          <SummaryTile label="送料（参考・原価には含みません）" value={view.status === "ok" ? yen(summary.totalShipping) : "—"} />
           <SummaryTile label="販売件数" value={view.status === "ok" ? `${summary.count}件` : "—"} />
           <SummaryTile label="平均販売単価" value={view.status === "ok" ? yen(Math.round(summary.averageSalePrice)) : "—"} />
         </div>
 
-        <PendingPaymentPanel summary={view.pendingPaymentSummary} asOf={view.aggregateRebuiltAt} error={view.status==='error'}/>
+        <PendingPaymentPanel combined={combined} summary={view.pendingPaymentSummary} asOf={view.aggregateRebuiltAt} error={view.status==='error'}/>
         <p className="mb-6 text-[12px] leading-relaxed text-gray-600">{disposalSummaryLabel(view.disposalSummary)}</p>
 
         <div className="mb-6 max-w-3xl border border-gray-200 p-3">

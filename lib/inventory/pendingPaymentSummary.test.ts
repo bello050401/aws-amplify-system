@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {buildPendingPaymentSummary,validPendingPaymentSummary} from './pendingPaymentSummary';
+import {salesIncludingPending,buildPendingPaymentSummary,validPendingPaymentSummary} from './pendingPaymentSummary';
 import {buildInventoryValue} from './inventoryValue';
 import {buildAnalysis} from './analysis/aggregate';
 import {ANALYSIS_INVENTORY_PROJECTION,makeAnalysisManifest} from './analysis/publicationFormat';
@@ -53,4 +53,14 @@ test('existing aggregate publication carries the metric without new source reads
     assert.match(source,/buildAnalysis\(rows, categories/);
     assert.match(source,/publishAnalysis\(ddb,/);
   }
+});
+
+test('forecast uses known unpaid amounts and distinguishes absent values from zero',()=>{
+  const subtotal={count:3,totalSales:162232,unknownPriceCount:1};
+  assert.equal(salesIncludingPending(2407020,subtotal),2569252);
+  assert.equal(salesIncludingPending(100,{count:0,totalSales:0,unknownPriceCount:0}),100);
+  assert.equal(salesIncludingPending(100,{count:1,totalSales:0,unknownPriceCount:1}),null);
+  assert.equal(salesIncludingPending(100,null),null);
+  assert.equal(salesIncludingPending(100,{...subtotal,totalSales:-1}),null);
+  assert.equal(salesIncludingPending(Number.MAX_SAFE_INTEGER,subtotal),null);
 });

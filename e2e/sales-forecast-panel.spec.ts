@@ -112,7 +112,7 @@ test.describe("売上画面(正常/不正/未来snapshot・過去月の合成QA�
       // 正常系: 前日のJST日が当月内 → forecastReferenceDayはok:trueを返す想定。
       const totalDaysInMonth = daysInMonth(cur.year, cur.month);
       const elapsedDays = yesterday.day;
-      const averageDailySales = TOTAL_SALES / elapsedDays;
+      const averageDailySales = (TOTAL_SALES + 162_232) / elapsedDays;
       const projectedMonthEndSales = averageDailySales * totalDaysInMonth;
 
       // 「今月の売上着地予測」というテキストは見出し<p>とSummaryTileの

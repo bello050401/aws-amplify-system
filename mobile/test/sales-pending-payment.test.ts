@@ -26,12 +26,12 @@ const baseProps={offline:false,onOpen:()=>{},legacyMonth:{year:2026,month:12},on
 const response=(pendingPaymentSummary:any,month=12,status='ok')=>({view:{pendingPaymentSummary,year:2026,month,status,totals:{totalSales:100,totalCost:40,totalProfit:60,costRate:40,totalShipping:0,count:1,averageSalePrice:100},aggregateRebuiltAt:'2026-12-15T00:00:00Z',trend:[]},forecast:null,forecastUnavailable:false});
 const pendingTile=(tree:any)=>nodes(tree).find(n=>n.type==='View'&&Array.isArray(n.props.children)&&n.props.children[0]?.props?.children==='入金待ち');
 
-test('eighth monthly tile shows current registered-price subtotal and discloses missing prices',async()=>{
-  const ui=harness(),props={...baseProps,load:async()=>response({count:5,totalSales:42350,unknownPriceCount:1})};
+test('full-width unpaid tile shows current registered-price subtotal and discloses missing prices',async()=>{
+  const ui=harness(),props={...baseProps,load:async()=>({...response({count:5,totalSales:42350,unknownPriceCount:1}),combined:42450})};
   ui.render(props);await flush();const tree=ui.render(props),tile=pendingTile(tree);
-  assert.ok(tile);assert.match(text(tile),/入金待ち ¥42,350 価格未登録1件/);
-  const group=nodes(tree).find(n=>Array.isArray(n.props.children)&&n.props.children.some((child:any)=>child===tile));
-  assert.ok(group);assert.equal(nodes(group).filter(n=>n.type==='View').length,9);
+  assert.ok(tile);assert.match(text(tile),/入金待ち ¥42,350【¥42,450】 価格未登録1件/);
+  const group=nodes(tree).find(n=>n.props.children===tile);
+  assert.ok(group);assert.equal(nodes(group).filter(n=>n.type==='View').length,2);assert.doesNotMatch(text(tree),/送料（参考）/);
   assert.match(text(tree),/入金待ちは集計時点の全件です。/);ui.dispose();
 });
 

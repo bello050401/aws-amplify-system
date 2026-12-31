@@ -32,3 +32,11 @@ export function validPendingPaymentSummary(value:unknown):value is PendingPaymen
   return [s.count,s.totalSales,s.unknownPriceCount].every(nonnegativeInteger)&&s.unknownPriceCount<=s.count&&
     (s.count>s.unknownPriceCount||s.totalSales===0);
 }
+
+/** Current month only. An unknown subtotal must not be shown as zero. */
+export function salesIncludingPending(sales:number, pending:unknown):number|null {
+  if (!nonnegativeInteger(sales) || !validPendingPaymentSummary(pending)) return null;
+  if (pending.count > 0 && pending.count === pending.unknownPriceCount) return null;
+  const total = sales + pending.totalSales;
+  return Number.isSafeInteger(total) ? total : null;
+}

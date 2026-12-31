@@ -15,7 +15,7 @@ import {analysisRequest,jstDay,TABS,type AnalysisState} from '../../../lib/inven
 import {useAnalysis} from '../../../lib/inventory/analysisUi/useAnalysis';
 import {inventoryComparisonSelection} from '../../../lib/inventory/analysisUi/inventoryComparisonSelection';
 import type {InventoryValueView} from '../../../lib/inventory/inventoryValue';
-export interface SalesResponse {view:SalesSummaryView;forecast:null|{averageDailySales:number;projectedMonthEndSales:number;month:number;today:number;totalDaysInMonth:number};forecastUnavailable:boolean;items?:SalesTargetItem[]}
+export interface SalesResponse {combined?:number|null;pendingUnavailable?:boolean;view:SalesSummaryView;forecast:null|{averageDailySales:number;projectedMonthEndSales:number;month:number;today:number;totalDaysInMonth:number};forecastUnavailable:boolean;items?:SalesTargetItem[]}
 interface SalesProps {
   navigationRevision?:number;
   loadTurnover?:TurnoverScreenProps['load'];
@@ -131,10 +131,11 @@ function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,l
       {busy?<ActivityIndicator accessibilityLabel="売上を読み込み中"/>:null}{error?<Text accessibilityRole="alert" style={s.error}>{error}</Text>:null}
       {view&&<>
         <Text style={s.hint}>{view.status==="ok"&&view.aggregateRebuiltAt?"集計："+formatJstDateTime(view.aggregateRebuiltAt)+" JST":view.status==="missing"?"この月は未集計です。売上が0円という意味ではありません。":"集計を取得できませんでした。"}</Text>
-        {loaded.forecast&&<View style={s.section}><Text style={s.heading}>今月の売上着地予測</Text><View style={s.tiles}>{tile("1日平均売上",yen(loaded.forecast.averageDailySales))}{tile("月末の売上予測",yen(loaded.forecast.projectedMonthEndSales))}</View><Text style={s.hint}>{loaded.forecast.month}月{loaded.forecast.today}日時点 / {loaded.forecast.totalDaysInMonth}日間</Text></View>}
+        {loaded.forecast&&<View style={s.section}><Text style={s.heading}>今月の売上着地予測</Text><View style={s.tiles}>{tile("1日平均売上",yen(loaded.forecast.averageDailySales))}{tile("月末の売上予測",yen(loaded.forecast.projectedMonthEndSales))}</View><Text style={s.hint}>{loaded.forecast.month}月{loaded.forecast.today}日時点 / {loaded.forecast.totalDaysInMonth}日間{loaded.combined!=null?" ・ 売上高＋未入金額（全期間）"+(pendingPayment?.unknownPriceCount?"（価格登録済み分での概算）":""):""}</Text></View>}
+        {loaded.pendingUnavailable&&<Text style={s.hint}>未入金額を確認できないため、着地予測は算出できません。</Text>}
         {loaded.forecastUnavailable?<Text style={s.hint}>集計日時を確認できないため、着地予測は算出できません。</Text>:null}
-        <View style={s.tiles}>{totals&&[["売上高",yen(totals.totalSales)],["原価",yen(totals.totalCost)],["粗利益",yen(totals.totalProfit)],["原価率",totals.costRate.toFixed(1)+"%"],["送料（参考）",yen(totals.totalShipping)],["販売件数",totals.count+"件"],["平均販売単価",yen(totals.averageSalePrice)]].map(([label,value])=>tile(label,view.status==="ok"?value:"—"))}{tile('入金待ち',pendingValue,pendingNote)}</View>
-        <Text style={s.note}>送料は原価に含みません。入金待ちは集計時点の全件です。</Text>
+        <View style={s.tiles}>{totals&&[["売上高",yen(totals.totalSales)],["原価",yen(totals.totalCost)],["粗利益",yen(totals.totalProfit)],["原価率",totals.costRate.toFixed(1)+"%"],["販売件数",totals.count+"件"],["平均販売単価",yen(totals.averageSalePrice)]].map(([label,value])=>tile(label,view.status==="ok"?value:"—"))}</View><View style={s.tiles}>{tile('入金待ち',pendingValue+(loaded.combined!=null?"【"+yen(loaded.combined)+"】":""),pendingNote)}</View>
+        <Text style={s.note}>{loaded.combined!=null?"【 】内は今月の売上高＋未入金額です。":""}入金待ちは集計時点の全件です。金額は全期間の価格登録済み分です。</Text>
         <Text style={s.note}>{disposalSummaryLabel(view.disposalSummary)}</Text>
         <View style={s.chart}><Text style={s.heading}>直近12ヶ月の推移</Text><SalesTrendChart key={month.year+"-"+month.month} points={view.trend}/></View>
         {analysisState.tab==='sales' && <NativeAnalysis state={{...analysisState,preset:'month',saleMonth:month.year+'-'+String(month.month).padStart(2,'0')}} change={onAnalysisChange} ports={analysis} offline={offline} onOpen={onOpen} today={analysisToday} salesGeneration={view.aggregateGeneration}/>}
