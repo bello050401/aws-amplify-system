@@ -1,5 +1,6 @@
+import {possibleSplit,provenSplit} from './legacySplit';
 import 'server-only';
-import {ScanCommand,GetCommand} from '@aws-sdk/lib-dynamodb';
+import {ScanCommand,GetCommand,QueryCommand} from '@aws-sdk/lib-dynamodb';
 import {inventoryDdb,inventoryTable} from '../inventory/categoryPersistence';
 import {readInventoryBatch} from '../inventory/batchRead';
 import {listCategories} from '../inventory/queries';
@@ -7,7 +8,7 @@ import {econveniDatabase,ECONVENI_WORKFLOW_TABLE,readEconveniCatalog} from '../l
 import {getChannelListing} from '../listing/service';
 import {readManualSync} from '../listing/econveni/manualSync';
 import {aggregateSaleStock,stockFamilyRoot,type SaleStockSnapshot} from './saleStock';
-const fields=['name','barcode','quantity','updatedAt','unit','damageNotes','categoryId','categoryIds','customFields','deletedAt','isDeleted','saleEndDate','listingPartition','outboundBatchId','outboundArrivalBatchId'];
+const fields=['sku','createdAt','sourceInventoryId','locationId','listingNotes','saleStartDate','width','height','depth','transactionDate','name','barcode','quantity','updatedAt','unit','damageNotes','categoryId','categoryIds','customFields','deletedAt','isDeleted','saleEndDate','listingPartition','outboundBatchId','outboundArrivalBatchId'];
 /** Recheck page membership before dispatch, even for a pinned inventory batch. */
 export async function readSaleStock(source:Record<string,unknown>,remaining:number,expected?:SaleStockSnapshot){
  const masters=await listCategories();let rows:Record<string,unknown>[];
@@ -52,6 +53,24 @@ export async function readSaleStock(source:Record<string,unknown>,remaining:numb
   const own=pageKeys.get(String(source.id));
   sharedIds=new Set([...pageKeys].filter(([,keys])=>[...keys].some(k=>own?.has(k))).map(([id])=>id));
   if([...sharedIds].some(id=>!byId.has(id)))throw Error('共有する在庫が変更されました。再照合してください。');
+ }
+ // Pre-migration ZAICO transfers have no __belloStockSplit. Verify both histories,
+ // including the original location and a matching quantity transfer; never edit either row.
+ const peers=rows.filter(r=>possibleSplit(source,r)&&!pageKeys.has(String(r.id))&&stockFamilyRoot(r,byId)===r.id);
+ if(peers.length>1)throw Error('旧在庫の分割先を一意に確認できません。');
+ for(const peer of peers){
+  async function history(id:unknown){
+   const r=await inventoryDdb.send(new QueryCommand({TableName:inventoryTable('InventoryHistory'),IndexName:'inventoryHistoriesByInventoryIdAndChangedAt',KeyConditionExpression:'inventoryId=:id AND begins_with(changedAt,:day)',ExpressionAttributeValues:{':id':id,':day':peer.saleStartDate},Limit:100}));
+   if(r.LastEvaluatedKey)throw Error('在庫分割の履歴照合が未完了です。');
+   return r.Items??[];
+  }
+  const [before,after]=await Promise.all([history(source.id),history(peer.id)]);
+  if(!provenSplit(source,peer,before,after))throw Error('旧在庫の移動記録が一致しません。');
+  sharedIds.add(String(peer.id));
+  for(const id of [source.id,peer.id]){
+   const keys=pageKeys.get(String(id))??new Set<string>();
+   keys.add('TRANSFER:'+peer.id);pageKeys.set(String(id),keys);
+  }
  }
  const candidates=expected?rows:[source,...rows.filter(row=>row.id!==source.id&&(sharedIds.has(String(row.id))||stockFamilyRoot(row,byId)===root))];
  if(candidates.length>80)throw Error('合算対象の商品が多いため、対応を確認してください。');
