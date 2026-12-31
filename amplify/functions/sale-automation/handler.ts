@@ -334,6 +334,6 @@ async function hasVerifiedStockReceipt(candidateId:string){
   const p=(await db.send(new GetCommand({TableName:ECONVENI_WORKFLOW_TABLE,Key:{pk:'SALE_EC#'+candidateId},ConsistentRead:true}))).Item as PostSalePlan|undefined;
   const row=p?.rows.find(r=>r.channel==='MERCARI_SHOPS');
   if(!p||!['REVIEW','COMPLETE'].includes(p.state)||!p.stockSnapshot||p.actor!==actor||!row||row.channel!=='MERCARI_SHOPS'||!['READY','DONE'].includes(row.state)||row.operation!=='STOCK'||!row.targetQuantity||row.targetQuantity!==p.availableQuantity||p.rows.some(r=>r!==row&&r.state!=='DONE'))return false;
-  return await postSaleMercariComplete({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:row.externalId,title:String(p.title),targetQuantity:row.targetQuantity,stockSnapshot:p.stockSnapshot});
+  return await postSaleMercariComplete({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:row.externalId,title:String(p.title),targetQuantity:row.targetQuantity,stockSnapshot:p.stockSnapshot},true);
  }catch{return false;}
 }

@@ -10,7 +10,7 @@ import {readManualSync} from '../listing/econveni/manualSync';
 import {onlyEmptyOutbound,aggregateSaleStock,stockFamilyRoot,type SaleStockSnapshot} from './saleStock';
 const fields=['sku','createdAt','sourceInventoryId','locationId','listingNotes','saleStartDate','width','height','depth','transactionDate','name','barcode','quantity','updatedAt','unit','damageNotes','categoryId','categoryIds','customFields','deletedAt','isDeleted','saleEndDate','listingPartition','outboundBatchId','outboundArrivalBatchId'];
 /** Recheck page membership before dispatch, even for a pinned inventory batch. */
-export async function readSaleStock(source:Record<string,unknown>,remaining:number,expected?:SaleStockSnapshot,prior?:SaleStockSnapshot){
+export async function readSaleStock(source:Record<string,unknown>,remaining:number,expected?:SaleStockSnapshot,prior?:SaleStockSnapshot,soldId?:string){
  const masters=await listCategories();let rows:Record<string,unknown>[];
  if(expected?.candidateIds){rows=[...(await readInventoryBatch(inventoryDdb,inventoryTable('Inventory'),expected.candidateIds,undefined,fields)).values()];if(rows.length!==expected.candidateIds.length)throw Error('合算対象の在庫が変更されています。');}
  else{
@@ -82,6 +82,17 @@ export async function readSaleStock(source:Record<string,unknown>,remaining:numb
  }));
  const bindings=Object.fromEntries(pairs);
  const current:SaleStockSnapshot=aggregateSaleStock(source,remaining,candidates,masters,bindings);
+ // Late readback only. A sold, non-selling sibling may have acquired shipping notes
+ // after PC completion. Recompute the old digest with every live binding intact.
+ if(soldId&&soldId!==source.id&&prior?.guards&&prior.quantity===current.quantity&&
+    !prior.members.some(m=>m.id===soldId)&&!current.members.some(m=>m.id===soldId)){
+  const before=prior.guards.find(g=>g.id===soldId);
+  const sold=candidates.find(row=>row.id===soldId);
+  if(before&&sold?.saleEndDate&&!sold.deletedAt&&!sold.isDeleted&&sold.updatedAt!==before.version){
+   const projected=candidates.map(row=>row.id===soldId?{...row,updatedAt:before.version}:row);
+   if(aggregateSaleStock(source,remaining,projected,masters,bindings).fingerprint===prior.fingerprint)current.revalidatedFrom=prior.fingerprint;
+  }
+ }
  // A single verified transition. History may be truncated, so never generalize to other snapshots.
  if(prior?.guards&&prior.fingerprint==='137c252ba8aa93288e8af0d7dd065d26b22ad2d0d575d8a6e81a7f08e0c260d3'&&
     current.fingerprint==='2da2a8a4b188c6da14316b370c6ecc913e92ecf69a6a591805588e15037d7da2'&&prior.quantity===current.quantity){

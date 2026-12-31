@@ -51,11 +51,14 @@ export async function desktopCompletionWakes(candidateId:string){
  return desktopSuccessorWakeWrites(candidateId,rows,table,Date.now());
 }
 /** Read-only timer preflight. It cannot create, claim, rebase, or execute a desktop job. */
-export async function postSaleMercariComplete(input:{candidateId:string;inventoryId:string;inventoryVersion:string;externalId:string;title:string;targetQuantity:number;stockSnapshot?:import('./saleStock').SaleStockSnapshot}):Promise<boolean>{
+export async function postSaleMercariComplete(input:{candidateId:string;inventoryId:string;inventoryVersion:string;externalId:string;title:string;targetQuantity:number;stockSnapshot?:import('./saleStock').SaleStockSnapshot},lateReceipt=false):Promise<boolean>{
  const [item,c]=await Promise.all([getInventoryRaw(input.inventoryId),candidateStore().get(input.candidateId)]);
  if(!item||item.updatedAt!==input.inventoryVersion||c?.state!=='DONE'||c.result?.sourceId!==input.inventoryId||!c.orderId)return false;
  const existing=await desktopJobs.get(desktopJobs.id({purpose:'STOCK',candidateId:input.candidateId,externalId:input.externalId}));
- const stockSnapshot=await readSaleStock(item,c.result.remainingQuantity,input.stockSnapshot??existing?.stockSnapshot);if(stockSnapshot.quantity!==input.targetQuantity)return false;
+ const original=existing?.stockSnapshot;
+ const current=await readSaleStock(item,c.result.remainingQuantity,input.stockSnapshot??original,lateReceipt?original:undefined,lateReceipt?c.result.soldId:undefined);
+ if(current.quantity!==input.targetQuantity)return false;
+ const stockSnapshot=original&&current.revalidatedFrom===original.fingerprint?original:current;
  const request:DesktopRequest={purpose:'STOCK',...input,stockSnapshot,imageKeys:await desktopImageKeys(item),orderId:c.orderId,orderLineId:c.orderLineId??'',inventoryFingerprint:desktopInventoryFingerprint(item)};
  const job=await desktopJobs.get(desktopJobs.id(request));
  if(job&&!job.inventoryFingerprint)delete request.inventoryFingerprint;

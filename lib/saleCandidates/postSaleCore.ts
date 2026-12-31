@@ -185,21 +185,21 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
   await ports.releaseStock?.(source.id,candidateId);
   return plan;
  }
- const stock=await ports.readStock?.(source,c.result!.remainingQuantity,undefined,ports.automatic&&old?.state==='ATTENTION'?old.stockSnapshot:undefined);
+ const stock=await ports.readStock?.(source,c.result!.remainingQuantity,undefined,ports.automatic&&(receiptOnly||old?.state==='ATTENTION')?old?.stockSnapshot:undefined,receiptOnly?c.result!.soldId:undefined);
  const available=stock?.quantity??c.result!.remainingQuantity;
  if(receiptOnly){
   // A late desktop confirmation can close the existing stock step, never prepare a new external action.
   const r=old?.rows.find(x=>x.channel==='MERCARI_SHOPS');
   if(!ports.automatic||!old||old.actor!==actor||old.candidateId!==candidateId||old.state!=='REVIEW'||old.queuedAt||old.quantityDeferred||
      old.sourceId!==source.id||old.sourceVersion!==source.updatedAt||old.soldChannel!==soldChannel||old.remaining!==c.result!.remainingQuantity||
-     !stock||old.stockSnapshot?.fingerprint!==stock.fingerprint||old.availableQuantity!==available||available<=0||
+     !stock||!old.stockSnapshot||(old.stockSnapshot.fingerprint!==stock.fingerprint&&old.stockSnapshot.fingerprint!==stock.revalidatedFrom)||old.availableQuantity!==available||available<=0||
      !r||r.channel!=='MERCARI_SHOPS'||r.operation!=='STOCK'||!['READY','DONE'].includes(r.state)||r.targetQuantity!==available||
      old.rows.some(x=>x!==r&&x.state!=='DONE')||old.listingIds?.MERCARI_SHOPS!==r.externalId||
-     !await ports.desktopMercariComplete?.({candidateId,inventoryId:source.id,inventoryVersion:source.updatedAt,externalId:r.externalId,title:String(source.name),targetQuantity:available,stockSnapshot:stock}))
+     !await ports.desktopMercariComplete?.({candidateId,inventoryId:source.id,inventoryVersion:source.updatedAt,externalId:r.externalId,title:String(source.name),targetQuantity:available,stockSnapshot:stock},true))
     throw new PostSaleError('PCの数量確認と在庫版が一致しません。');
   const catalog=await ports.catalog(source.id);
   if(catalog.errors.length||channels.some(ch=>(catalog.channels[ch]?.[source.id]?.externalId??null)!==(old.listingIds?.[ch]??null)))throw new PostSaleError('出品先が変更されています。');
-  const plan:PostSalePlan={...old,rows:old.rows.map(x=>x===r?{...r,state:'DONE',message:'PCで変更後の数量を再取得し、販売可能数との一致を確認しました。'}:x),token:randomUUID(),expiresAt:Date.now()+600000,updatedAt:new Date().toISOString()};
+  const plan:PostSalePlan={...old,stockSnapshot:stock,rows:old.rows.map(x=>x===r?{...r,state:'DONE',message:'PCで変更後の数量を再取得し、販売可能数との一致を確認しました。'}:x),token:randomUUID(),expiresAt:Date.now()+600000,updatedAt:new Date().toISOString()};
   delete plan.nextAt;
   await db.send(new PutCommand({TableName:table,Item:{...plan,pk:key(candidateId).pk},ConditionExpression:'#state=:s AND #token=:t AND updatedAt=:u',ExpressionAttributeNames:{'#state':'state','#token':'token'},ExpressionAttributeValues:{':s':old.state,':t':old.token,':u':old.updatedAt}}));
   return plan;
@@ -517,7 +517,7 @@ async function readBackBaseStop(row:Row):Promise<Row>{
 }
 
 export interface PostSalePorts {
- readStock?:(source:Record<string,unknown>,remaining:number,expected?:import('./saleStock').SaleStockSnapshot,prior?:import('./saleStock').SaleStockSnapshot)=>Promise<import('./saleStock').SaleStockSnapshot>;
+ readStock?:(source:Record<string,unknown>,remaining:number,expected?:import('./saleStock').SaleStockSnapshot,prior?:import('./saleStock').SaleStockSnapshot,soldId?:string)=>Promise<import('./saleStock').SaleStockSnapshot>;
  automatic?:boolean;
  mercariRemovalEnabledAt?:string;
  automaticMercariRemoval?:(request:import('../listing/econveni/automaticMercariRemoval').MercariRemovalRequest)=>Promise<import('../listing/econveni/automaticMercariRemoval').MercariRemovalResult>;
@@ -530,5 +530,5 @@ export interface PostSalePorts {
  executeStop:(review:EcReview,actor:string)=>Promise<EcReview>;
  releaseStock?:(inventoryId:string,candidateId:string)=>Promise<void>;
  desktopMercari?:(request:{candidateId:string;inventoryId:string;inventoryVersion:string;externalId:string;title:string;targetQuantity:number;stockSnapshot?:import('./saleStock').SaleStockSnapshot})=>Promise<{status:'DONE'|'WAIT'|'REVIEW'|'VERIFY_REQUIRED';nextAt?:number;message:string}>;
- desktopMercariComplete?:(request:{candidateId:string;inventoryId:string;inventoryVersion:string;externalId:string;title:string;targetQuantity:number;stockSnapshot?:import('./saleStock').SaleStockSnapshot})=>Promise<boolean>;
+ desktopMercariComplete?:(request:{candidateId:string;inventoryId:string;inventoryVersion:string;externalId:string;title:string;targetQuantity:number;stockSnapshot?:import('./saleStock').SaleStockSnapshot},lateReceipt?:boolean)=>Promise<boolean>;
 }
