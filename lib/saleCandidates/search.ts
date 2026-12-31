@@ -8,9 +8,11 @@ export function saleNameScore(name:string,q:string){
  const words=key.split(/[\s/]+/).filter(w=>w.length>1);if(!words.length)return 0;
  const hits=words.filter(w=>n.includes(w)).length;return hits>=Math.min(2,words.length)?Math.round(hits/words.length*1000):0;
 }
+export const reserveCategory=(name:string)=>/^(複数在庫|在庫複数)未出品$/.test(name.replace(/\s/g,''));
 export function saleProductScope(masters:readonly {id:string;name:string}[]){
  const names=[['販売中','出品中'],['出品待ち'],['撮影待ち'],['補修待ち']];
  const priority=names.map(ns=>masters.filter(m=>ns.includes(m.name)).map(m=>m.id));
- const rank=(r:CategoryRecord)=>priority.findIndex(ids=>ids.some(id=>inventoryCategoryIds(r).includes(id)));
+ const reserve=new Set(masters.filter(m=>reserveCategory(m.name)).map(m=>m.id));
+ const rank=(r:CategoryRecord)=>inventoryCategoryIds(r).some(id=>reserve.has(id))?-1:priority.findIndex(ids=>ids.some(id=>inventoryCategoryIds(r).includes(id)));
  return {priority,categoryIds:priority.flat(),rank,label:(r:CategoryRecord)=>['販売中','出品待ち','撮影待ち','補修待ち'][rank(r)]??null};
 }

@@ -59,3 +59,12 @@ test('only a single current absent-to-null outbound edit qualifies for revalidat
  assert.ok(!onlyEmptyOutbound(h,'v1'));
  for(const changes of [[change,change],[{...change,field:'quantity'}],[{...change,after:{present:true,value:'出庫'}}]])assert.ok(!onlyEmptyOutbound({...h,entries:[{...entry,changes}]},'v2'));
 });
+
+import {saleProductScope} from './search';
+test('reserve rows are never sellable even with stale active category or shared listing',()=>{
+ for(const name of ['複数在庫 未出品','在庫複数未出品']){
+  const all=[...masters,{id:'reserve',name}],other=row('other',3,{categoryIds:['sale','reserve']});
+  assert.equal(saleProductScope(all).label(other),null);
+  assert.equal(aggregateSaleStock(row('s'),0,[other],all,{s:['PRODUCT:p'],other:['PRODUCT:p']}).quantity,0);
+ }
+});
