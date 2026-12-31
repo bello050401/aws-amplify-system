@@ -321,3 +321,27 @@ test('a missing source tag cannot make an auction day quantity a manual line',()
  const r=fixtureInventory('legacy',1,27027,{transactionType:'買受',transactionDate:'2026-12-09',counterpartyName:'リステージオークション',purchaseQuantity:17});
  assert.equal(daily(build([r])).acquisitionDaily!.total!.unknownAmount,1);
 });
+
+test('supplier settlement separates admission, prior date corrections and original freight',()=>{
+ const date='2026-12-18';
+ const entries=build([ledger('one',date,84645,10)]).purchaseAudit!;
+ const day={date,source:'RESTAGE',digest:receiptDigest(entries),lines:[['123',71250,1,10,0]],rate:1188,
+   settlement:{total:97878,admission:1650,freight:0,other:0,adjustments:[['456',9750,3]]}};
+ const [result]=applyPurchaseHistory(entries,[day]);
+ assert.equal(result.merchandiseAmount,96228);assert.equal(result.merchandiseQuantity,13);
+ assert.throws(()=>applyPurchaseHistory(entries,[{...day,settlement:{...day.settlement,total:100000}}]));
+ const [pending]=applyPurchaseHistory(entries,[{...day,settlement:{...day.settlement,other:null}}]);
+ assert.equal(pending.merchandiseAmount,null);
+ const [missing]=applyPurchaseHistory(entries,[{...day,unlinked:['123']}]);
+ assert.equal(missing.merchandiseAmount,null);
+});
+
+test('conflicting payment cannot fall through to day quantity; equipment refunds require allocation',()=>{
+ const date='2026-12-11';
+ const r=fixtureInventory('receipt',1,1000,{transactionType:'買受',transactionDate:date,purchaseQuantity:17,customFields:{entryMemo:'ヤフオク仕入れ オークションID a1234567890 かんたん決済 1000円'}});
+ assert.equal(daily(build([r])).acquisitionDaily!.total!.unknownAmount,1);
+ const entries=build([ledger('one',date,1188,1)]).purchaseAudit!;
+ const day={date,source:'RESTAGE',digest:receiptDigest(entries),lines:[['123',1000,1,1,1]],rate:1188,
+   settlement:{total:0,admission:0,freight:0,other:0,adjustments:[['123',-1000,-1]]}};
+ assert.equal(applyPurchaseHistory(entries,[day])[0].merchandiseQuantity,null);
+});

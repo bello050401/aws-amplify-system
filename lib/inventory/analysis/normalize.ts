@@ -377,6 +377,8 @@ export function acquisitionSources(rows:readonly AnalysisSource[],asOf:string) {
 /** Manual purchase facts require the original acquired quantity, never remaining stock. */
 export function manualAcquisitionLot(row:AnalysisSource,custom:Fields,asOf:string):AcquisitionLot|null {
   if (['__restageImport','__yahooPurchaseImport','__trefacImport'].some(key=>Object.hasOwn(custom,key)) || row.transactionType?.trim()!=='買受') return null;
+  if(/ヤフオク仕入れ|見積書|精算書伝票番号|注文メール画像|商品代金/.test(String(custom.entryMemo??''))||
+    /注文商品番号|レシート|山分け|共同購入|共同仕入|暫定/.test(receiptMemo(row)))return null;
   // A malformed or ambiguous importer receipt must not fall back to manual math.
   if(/トレファク 商品ID:|ヤフオク仕入れ \/ オークションID:|リステージ 商品ID:|領収書番号\s*|注文番号\s*:|メルカリ購入|商品ID\s*[:：]?\s*m\d{6,20}/.test(receiptMemo(row)))return null;
   const date=sourceDay(row.transactionDate,asOf);
