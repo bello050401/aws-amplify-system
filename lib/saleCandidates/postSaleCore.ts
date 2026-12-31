@@ -1,7 +1,7 @@
 import 'server-only';
 import {recordedActor,recordedPair} from './recordedContinuation';
 import {readYahooPublicSaleEvidence} from './yahooPublicSaleEvidence';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {futureMercariRemoval} from './mercariRemovalPolicy';
 import {GetCommand,PutCommand,ScanCommand,TransactWriteCommand} from '@aws-sdk/lib-dynamodb';
 import {candidateStore} from '@/lib/saleCandidates/store';
@@ -187,8 +187,27 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
  }
  const stock=await ports.readStock?.(source,c.result!.remainingQuantity);
  const available=stock?.quantity??c.result!.remainingQuantity;
+ let correction:string|undefined;
+ if(ports.automatic&&old&&old.rows.some(r=>r.operation==='STOCK'&&r.targetQuantity!==Math.floor(available/(r.unitsPerListing??1))&&r.channel!=='YAHOO')){
+  const base=old.rows.find(r=>r.channel==='BASE'),shop=old.rows.find(r=>r.channel==='MERCARI_SHOPS');
+  if(!assessment||!base?.adjustment||!shop||old.actor!==actor||old.candidateId!==candidateId||old.sourceId!==source.id||
+     old.sourceVersion!==source.updatedAt||soldChannel!=='YAHOO'||old.soldChannel!==soldChannel||available<=0||
+     old.rows.length!==2||base.operation!=='STOCK'||base.state!=='DONE'||shop.operation!=='STOCK'||shop.state!=='BLOCKED'||
+     base.targetQuantity!==shop.targetQuantity||!base.targetQuantity||base.targetQuantity>=available||old.previousStockRows||base.targetQuantity!==c.result!.remainingQuantity||
+     base.beforeQuantity!==available+c.result!.soldQuantity||old.availableQuantity!==available||old.stockSnapshot?.fingerprint!==stock?.fingerprint||
+     base.adjustment.listingId!==base.externalId||base.adjustment.productId!==old.productId||base.unitsPerListing!==1||
+     assessment.channels?.BASE?.listing!==base.externalId||assessment.channels.BASE.pack!==1||
+     assessment.channels.MERCARI_SHOPS?.listing!==shop.externalId||assessment.channels.MERCARI_SHOPS.pack!==1||
+     base.adjustment.candidateId!==candidateId||base.adjustment.quantity!==base.targetQuantity||!stock)
+   throw new PostSaleError('旧数量の反映状況を確認してください。変更は再送しません。');
+  const desktop=createHash('sha256').update(JSON.stringify(['BELLO_DESKTOP_V1','STOCK',candidateId,shop.externalId])).digest('hex');
+  const [receipt,parent,pc]=await Promise.all(['ECONVENI#SALE_ADJUST#'+source.id+'#'+candidateId+'#BASE','ECONVENI#SHOP_STOCK#'+source.id+'#'+candidateId,'SALE_DESKTOP#'+desktop].map(async pk=>(await db.send(new GetCommand({TableName:table,Key:{pk},ConsistentRead:true}))).Item));
+  if(parent||pc||receipt?.pending||receipt?.done?.join(',')!=='EDIT,STOCK'||receipt?.request?.fingerprint!==base.adjustment.fingerprint)
+    throw new PostSaleError('数量変更の送信履歴が不明です。再送しません。');
+  correction=createHash('sha256').update(JSON.stringify(['quantity-correction',candidateId,stock.fingerprint,base.adjustment.fingerprint])).digest('hex');
+ }
  const started=new Set(await Promise.all((old?.rows??[]).filter(r=>r.adjustment).map(async r=>await saleAdjustmentStarted(r.adjustment!)?r.channel:null)));
- const resuming=old?.rows.some(r=>started.has(r.channel)&&r.state!=='DONE');
+ const resuming=!correction&&old?.rows.some(r=>started.has(r.channel)&&r.state!=='DONE');
  const priorYahoo=old?.rows.find(r=>r.channel==='YAHOO'&&r.operation==='STOP'&&r.automaticYahooNoFee&&(r.state==='VERIFY_REQUIRED'||r.dispatchState==='MAY_HAVE_SENT'));
  const observed=await (resuming?Promise.resolve<Awaited<ReturnType<typeof reviewSaleBinding>>>({remote:null,reviews:{}}):reviewSaleBinding(source.id,actor,available===0?channels.filter(channel=>channel!==soldChannel&&!(ports.automatic&&ports.automaticBaseStop&&channel==='BASE')&&!((ports.automatic||priorYahoo)&&channel==='YAHOO')):[])).catch((e:unknown)=>{
   const code=String((e as {code?:string;name?:string})?.code||(e as Error)?.name||'Unknown');
@@ -207,7 +226,7 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
  const rows:Row[]=[];
  for(const channel of channels){
   if(channel===soldChannel&&(c.recordedEc||available===0))continue;
-  const prior=old?.rows.find(r=>r.channel===channel);
+  const prior=correction?undefined:old?.rows.find(r=>r.channel===channel);
   // Physical remainder is not necessarily the number of advertisements available.
   if(ports.automatic&&available>0&&assessment&&!prior&&(assessment.pieces>assessment.units||assessment.channels)){
    const listing=catalog.channels[channel]?.[source.id]?.externalId??remote?.channels[channel]?.listingId??(soldChannel===channel?c.externalListingId:undefined);
@@ -322,17 +341,18 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
     rows.push({channel,externalId:linked.externalId,operation:'MANUAL',state:'BLOCKED',message:'セット構成を確認してから数量を変更してください。'});continue;
    }
    const remote=await readBaseItem(linked.externalId);
+   if(correction&&(remote.quantity!==old?.rows.find(r=>r.channel==='BASE')?.targetQuantity||remote.hasVariations||!remote.visible))throw new PostSaleError('前回のBASE反映値を確認できません。');
    const pack=packSizes[channel]??prior?.unitsPerListing??1;
    if(!Number.isSafeInteger(pack)||pack<1||pack>10000)throw new PostSaleError('販売先の1商品あたりの点数を確認してください。');
     const target=Math.floor(available/pack);
    if(prior?.state==='VERIFY_REQUIRED'){
     rows.push({...prior,state:remote.quantity===prior.targetQuantity&&remote.title===(prior.targetTitle??stockCountTitle(remote.title,available))?'DONE':'VERIFY_REQUIRED',message:remote.quantity===prior.targetQuantity&&remote.title===(prior.targetTitle??stockCountTitle(remote.title,available))?'前回の数量更新を確認しました。':'前回の数量更新は未確認です。再送せずBASEで確認してください。'});continue;
    }
-   const adjustment=remote.hasVariations?null:await reviewSaleAdjustment({candidateId,inventoryId:source.id,channel,listingId:linked.externalId,remaining:available,pack,inventoryVersion:source.updatedAt});
+   const adjustment=remote.hasVariations?null:await reviewSaleAdjustment({candidateId:correction??candidateId,inventoryId:source.id,channel,listingId:linked.externalId,remaining:available,pack,inventoryVersion:source.updatedAt});
    rows.push({channel,externalId:linked.externalId,operation:'STOCK',state:remote.hasVariations?'BLOCKED':adjustment?'READY':remote.quantity===target&&stockCountTitle(remote.title,available)===remote.title?'DONE':'READY',message:remote.hasVariations?'バリエーション別の在庫はBASEで確認してください。':adjustment?'eコンビニの保存情報を揃えてからBASEの数量を変更します。':'BASEの在庫数量を変更します。',beforeQuantity:remote.quantity,beforeTitle:remote.title,targetTitle:stockCountTitle(remote.title,available),targetQuantity:target,unitsPerListing:pack,adjustment:adjustment??undefined,currentState:remote.visible?'出品中':'停止中'});
   }else rows.push({channel,externalId:linked.externalId,operation:'MANUAL',state:'BLOCKED',targetQuantity:available,message:channel==='MERCARI_SHOPS'?'メルカリShopsで残り数量を手動変更してください。出品の削除は行いません。':'出品中のヤフオクは、残り在庫に合わせて手動で確認してください。売却済みページの再出品とは別の操作です。',currentState:'出品中'});
  }
- const plan:PostSalePlan={stockSnapshot:stock,availableQuantity:available,listingIds:Object.fromEntries(channels.map(channel=>[channel,catalog.channels[channel]?.[source.id]?.externalId??null])),id:candidateId,candidateId,sourceId:source.id,sourceVersion:source.updatedAt,soldChannel,remaining:c.result!.remainingQuantity,quantityDeferred:c.result!.quantityDeferred===true,actor,expiresAt:Date.now()+600000,rows,state:'REVIEW',token:randomUUID(),updatedAt:new Date().toISOString(),title:String(source.name),productId:remote?.productId??old?.productId,checkedAt:new Date().toISOString()};
+ const plan:PostSalePlan={...(correction?{previousStockRows:old?.rows}:old?.previousStockRows?{previousStockRows:old.previousStockRows}:{}),stockSnapshot:stock,availableQuantity:available,listingIds:Object.fromEntries(channels.map(channel=>[channel,catalog.channels[channel]?.[source.id]?.externalId??null])),id:candidateId,candidateId,sourceId:source.id,sourceVersion:source.updatedAt,soldChannel,remaining:c.result!.remainingQuantity,quantityDeferred:c.result!.quantityDeferred===true,actor,expiresAt:Date.now()+600000,rows,state:'REVIEW',token:randomUUID(),updatedAt:new Date().toISOString(),title:String(source.name),productId:remote?.productId??old?.productId,checkedAt:new Date().toISOString()};
  await db.send(new PutCommand({TableName:table,Item:{pk:key(candidateId).pk,...plan},ConditionExpression:old?'#state=:state AND #token=:token':'attribute_not_exists(pk)',...(old?{ExpressionAttributeNames:{'#state':'state','#token':'token'},ExpressionAttributeValues:{':state':old.state,':token':old.token}}:{})}));return plan;
 }
 /** A separate explicit approval starts a new STOP attempt only after exact live revalidation.

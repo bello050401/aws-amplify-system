@@ -190,6 +190,10 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
     else {
      const c=await store.get(row.candidateId);
      if(c?.state==='DONE'&&c.completedAt&&(row.phase==='REVIEW'&&!row.saleAt||row.retryRequested))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0} as AutomationJob);
+     else if(c?.state==='DONE'&&c.completedBy===actor&&c.result&&c.channel==='YAHOO'&&row.phase==='REVIEW'&&row.reason==='EC_REVIEW_REQUIRED'&&row.officeOwner&&row.assessment&&!row.quantityRecheck&&Date.parse(c.receivedAt)>Date.now()-86400000){
+      const plan=(await db.send(new GetCommand({TableName:ECONVENI_WORKFLOW_TABLE,Key:{pk:'SALE_EC#'+c.id},ConsistentRead:true}))).Item as PostSalePlan|undefined;
+      if(plan?.state==='ATTENTION'&&plan.sourceId===c.result.sourceId&&plan.availableQuantity&&plan.rows.some(r=>r.channel==='BASE'&&r.operation==='STOCK'&&r.state==='DONE'&&r.targetQuantity===plan.remaining&&r.beforeQuantity===plan.availableQuantity!+c.result!.soldQuantity&&plan.availableQuantity!>plan.remaining)&&plan.rows.some(r=>r.channel==='MERCARI_SHOPS'&&r.operation==='STOCK'&&r.state==='BLOCKED'))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,quantityRecheck:true} as AutomationJob);
+     }
      else if(c?.state==='DONE'&&row.phase==='EC'&&row.reason==='PostSaleError'&&!row.desktopRecoveryVersion&&await pendingDesktopStockRecovery(c))jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,desktopRecoveryVersion:1} as AutomationJob);
      else if(c?.state==='DONE'&&row.phase==='REVIEW'&&row.reason==='EC_REVIEW_REQUIRED'&&(c.recordedEc&&!row.recordedReadback||!c.recordedEc&&c.completedBy===actor&&c.result?.remainingQuantity===0&&Date.parse(c.receivedAt)>=Math.max(Date.parse(enabledAt),Date.now()-86400000)&&(row.recordedReadback??0)<12&&Date.now()-Date.parse(row.updatedAt)>=60000)){
       jobs.set(row.id,{...row,state:'SALE_AUTO_ACTIVE',nextAt:0,recordedReadback:(row.recordedReadback??0)+1} as AutomationJob);
@@ -221,6 +225,7 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
     const manual=await get('EC_JOB:'+job.candidateId);
     if(manual?.state==='SALE_EC_ACTIVE')continue;
     let previous=await store.get(job.candidateId);
+    if(job.quantityRecheck&&(!previous?.result||previous.state!=='DONE'||previous.completedBy!==actor))continue;
     // A previously booked order may enter EC only. Never call sell again on this path.
     const matched=previous&&recentRecorded(previous,config.enabledAt,Date.now())&&await recordedSale(previous);
     // A held order must never fall through to normal registration if its sale was edited or removed.
