@@ -35,12 +35,21 @@ const hiddenNames=new Set('users_id action yShopping_flg ebay_flg mercari_flg me
 const textNames=new Set('products_name txtCount1 txtCount2 products_quantity products_price products_lowerprice products_willprice products_maker products_url products_category articleNumber item_code name product_category original_price price sale_price headline relevant_links cart_related_items ship_weight release_date sale_period_start sale_period_end sale_limit meta_key meta_desc hidden_page brand_code yahoo_product_code product_code jan spec1 spec2 spec3 spec4 spec5 spec6 spec7 spec8 spec9 spec10 mercari_name txtCountMercari1 txtCountMercari2 mercari_category_id mercari_brand_name mercari_size mercari_price mercariShops_name txtCountMercariShops1 txtCountMercariShops2 mercariShops_categoryId mercariShops_brandId mercariShops_price fril_name fril_category_id fril_size_id fril_brand_id fril_sell_price base_title base_price base_stock'.split(' '));
 const textareaNames=new Set('products_description products_size products_use products_newprice path YScaption abstract explanation additional1 additional2 additional3 sp_additional options inspections subcodes mercari_description mercariShops_description mercariShops_variants fril_detail base_detail variation variation_stock variation_identifier bikou'.split(' '));
 const selectNames=new Set('yahoo_setting_id yahoo_information_id yShopping_setting_id mercari_item_condition mercari_setting_id mercariShops_condition mercariShops_setting_id fril_status fril_setting_id base_category[]'.split(' '));
+/** DynamoDB maps have no property order; lists retain their exact order. */
+function canonicalObject(value:unknown):unknown{
+ if(Array.isArray(value))return value.map(canonicalObject);
+ if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([key,item])=>[key,canonicalObject(item)]));
+ return value;
+}
 /** Preserve control multiplicity and unchecked values too: unrelated edits invalidate a review. */
 export function editOnlyFingerprint(snapshot:Omit<EditOnlySnapshot,'fingerprint'>):string{
  // Character/byte counters are browser display helpers, recomputed when a page loads.
  // Keep their names/types/presence and preserve outgoing values, but compare actual titles.
  const form={...snapshot.form,fields:snapshot.form.fields.map(f=>({...f,value:counters.has(f.name)?'':normal(f.value)}))};
- return createHash('sha256').update(JSON.stringify({...snapshot,form})).digest('hex');
+ // Select explicit material so a persisted snapshot's own fingerprint can never
+ // enter the hash. Canonicalize map keys recursively, preserving every list.
+ const material={productId:snapshot.productId,accountId:snapshot.accountId,form,images:snapshot.images};
+ return createHash('sha256').update(JSON.stringify(canonicalObject(material))).digest('hex');
 }
 export function editOnlyView(snapshot:EditOnlySnapshot):EditOnlyChanges{
  const fields:EditOnlyChanges={};for(const f of snapshot.form.fields)if(EDIT_ONLY_FIELDS.includes(f.name as EditOnlyField))fields[f.name as EditOnlyField]=f.value;return fields;

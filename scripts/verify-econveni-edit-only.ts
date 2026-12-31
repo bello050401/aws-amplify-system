@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {EconveniHttpSession,EconveniHttpError,type HtmlPage,readForms} from '../lib/listing/econveni/httpSession';
 import {editOnlyChanges,editOnlyExpected,editOnlyFingerprint,editOnlyView,exactObject,validateEditOnlyForm,type EditOnlySnapshot} from '../lib/listing/econveni/editOnlyModel';
 import {EditOnlyWorkflow,type EditOnlyReceipt,type EditOnlyStore,type EditOnlySession} from '../lib/listing/econveni/editOnlyWorkflow';
@@ -11,6 +11,15 @@ const markup=`<form method="post" enctype="multipart/form-data" action="https://
 const page=(html=markup):HtmlPage=>({url,status:200,html});
 function snapshot(html=markup):EditOnlySnapshot{const raw={productId:'9997316',accountId:'9350',form:readForms(page(html))[0],images:['https://img.e-conveni.net/smart/products/9350/9997316_1.jpg']};validateEditOnlyForm(page(html),raw.form,raw.productId,raw.accountId);return {...raw,fingerprint:editOnlyFingerprint(raw)};}
 function mutate(snapshot:EditOnlySnapshot,name:string,value:string):EditOnlySnapshot{const raw={productId:snapshot.productId,accountId:snapshot.accountId,images:snapshot.images,form:{...snapshot.form,fields:snapshot.form.fields.map(f=>f.name===name?{...f,value}:f)}};return {...raw,fingerprint:editOnlyFingerprint(raw)};}
+function reorderMaps<T>(value:T):T{
+ if(Array.isArray(value))return value.map(reorderMaps) as T;
+ if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).reverse().map(([key,item])=>[key,reorderMaps(item)])) as T;
+ return value;
+}
+function legacyFingerprint(snapshot:EditOnlySnapshot):string{
+ const form={...snapshot.form,fields:snapshot.form.fields.map(f=>({...f,value:['txtCount1','txtCount2','txtCountMercari1','txtCountMercari2','txtCountMercariShops1','txtCountMercariShops2'].includes(f.name)?'':f.value.replace(/\r\n/g,'\n')}))};
+ return createHash('sha256').update(JSON.stringify({productId:snapshot.productId,accountId:snapshot.accountId,form,images:snapshot.images})).digest('hex');
+}
 
 async function formSecurity(){
  snapshot();assert.equal(editOnlyView(snapshot()).base_price,'360000');
@@ -27,6 +36,16 @@ async function formSecurity(){
  const titleReadback=mutate(mutate(titleExpected,'txtCount1','17'),'txtCount2','17');assert.equal(titleExpected.fingerprint,titleReadback.fingerprint);
  assert.notEqual(titleExpected.fingerprint,mutate(titleReadback,'products_name','Wrong product title').fingerprint);
  const malformed=markup.replace('<form method=','<table><form method=').replace('<input type="hidden" name="action"','<tr><td><input type="hidden" name="action"').replace('</form>','</td></tr></form></table>');assert.equal(snapshot(malformed).form.fields.length,snapshot().form.fields.length);
+ const protectedSnapshot=snapshot(markup.replace('</form>','<select name="yahoo_setting_id"><option value="one">One</option><option value="two">Two</option></select></form>'));
+ assert.equal(editOnlyFingerprint(protectedSnapshot),editOnlyFingerprint(reorderMaps(protectedSnapshot)),'Dynamo map key order must not change comparison');
+ const legacyFingerprintSnapshot:EditOnlySnapshot={...protectedSnapshot,fingerprint:'legacy-stored-hash'};
+ assert.equal(editOnlyFingerprint(legacyFingerprintSnapshot),editOnlyFingerprint(protectedSnapshot),'stored fingerprint must not hash itself');
+ for(const [key,value] of [['bikou','changed note'],['products_quantity','0'],['base_stock','0'],['products_id','123'],['users_id','123'],['action','product_delete'],['base_flg','changed-link'],['products_description','different content'],['products_price','1']])assert.notEqual(editOnlyFingerprint(mutate(protectedSnapshot,key,value)),editOnlyFingerprint(protectedSnapshot),key+' stays protected');
+ assert.notEqual(editOnlyFingerprint({...protectedSnapshot,accountId:'123'}),editOnlyFingerprint(protectedSnapshot));
+ assert.notEqual(editOnlyFingerprint({...protectedSnapshot,images:[...protectedSnapshot.images,'https://img.e-conveni.net/smart/products/9350/9997316_2.jpg']}),editOnlyFingerprint(protectedSnapshot));
+ assert.notEqual(editOnlyFingerprint({...protectedSnapshot,form:{...protectedSnapshot.form,action:'https://img.e-conveni.net/smart/functions.php?action=delete'}}),editOnlyFingerprint(protectedSnapshot));
+ assert.notEqual(editOnlyFingerprint({...protectedSnapshot,form:{...protectedSnapshot.form,fields:[...protectedSnapshot.form.fields].reverse()}}),editOnlyFingerprint(protectedSnapshot),'form list order stays protected');
+ assert.notEqual(editOnlyFingerprint({...protectedSnapshot,form:{...protectedSnapshot.form,fields:protectedSnapshot.form.fields.map(f=>f.name==='yahoo_setting_id'?{...f,options:[...f.options].reverse()}:f)}}),editOnlyFingerprint(protectedSnapshot),'option list order stays protected');
 }
 async function httpSafety(){
  let current=markup,updates=0,reserves=0,body='',redirectFollowed=false;
@@ -49,7 +68,7 @@ async function httpSafety(){
  current=markup.replace('value="1"','value="2"');
  await assert.rejects(session.updateOnlyProduct(before,{products_description:'changed'},async()=>{reserves++;}));assert.equal(reserves,0);assert.equal(updates,0);
  current=markup;
- await assert.rejects(session.updateOnlyProduct(before,{products_description:'changed'},async()=>{reserves++;}));
+ await assert.rejects(session.updateOnlyProduct(reorderMaps({...before,fingerprint:legacyFingerprint(before)}),{products_description:'changed'},async()=>{reserves++;}));
  assert.equal(updates,1);assert.equal(redirectFollowed,false);assert.match(body,/name="action"\r\n\r\nproduct_update/);assert.match(body,/KEEP NOTE WITHOUT INVENTORY BINDING/);assert.match(body,/keep-link/);assert.doesNotMatch(body,/filename=|BELLO_INVENTORY_ID=/);
  await assert.rejects(session.updateOnlyProduct(before,{products_description:'changed again'},async()=>{reserves++;}));assert.equal(updates,1);
  const failed=new EconveniHttpSession(transport);await failed.login({loginId:'user',password:'password'});const fresh=await failed.editOnlyProductSnapshot('9997316');
@@ -151,6 +170,14 @@ async function workflowSafety(){
  const auth=harness();auth.mode='timeout-unapplied';const authReview=await auth.workflow.load('9997316');assert(authReview.ok);const op=randomUUID();await auth.workflow.save({...input,snapshotToken:authReview.review.snapshotToken,requestId:op});
  auth.session.editOnlyProductSnapshot=async()=>{throw new EconveniHttpError('ACCESS_DENIED');};await assert.rejects(auth.workflow.reconcile('9997316',op),e=>e instanceof EconveniHttpError&&e.code==='ACCESS_DENIED');
  const denied=harness();denied.mode='access-denied';const deniedReview=await denied.workflow.load('9997316');assert(deniedReview.ok);await assert.rejects(denied.workflow.save({...input,snapshotToken:deniedReview.review.snapshotToken}),e=>e instanceof EconveniHttpError&&e.code==='ACCESS_DENIED');assert.equal(denied.receipt?.state,'PENDING');assert.equal(denied.writes,1);
+ // A pre-fix CONFLICT receipt must reconcile through a read only, without another send.
+ const legacy=harness();legacy.mode='timeout-unapplied';const legacyReview=await legacy.workflow.load('9997316');assert(legacyReview.ok);const legacyOperation=randomUUID();await legacy.workflow.save({...input,snapshotToken:legacyReview.review.snapshotToken,requestId:legacyOperation});
+ const legacyRecord=await legacy.store.read();assert(legacyRecord?.expected);
+ const legacyExpected=reorderMaps(legacyRecord.expected);legacyExpected.fingerprint=legacyFingerprint(legacyExpected);
+ assert.notEqual(legacyExpected.fingerprint,editOnlyFingerprint(legacyExpected));
+ await legacy.store.commit(legacyRecord,{...reorderMaps(legacyRecord),state:'CONFLICT',expected:legacyExpected});
+ legacy.session.editOnlyProductSnapshot=async()=>structuredClone(legacyRecord.expected!);
+ const verified=await legacy.workflow.reconcile('9997316',legacyOperation);assert(verified.ok);assert.equal(verified.status,'VERIFIED');assert.equal(legacy.writes,1);assert.equal(legacy.reservations,1);
 }
 async function durablePrimitive(){
  let transaction:TransactWriteCommandInput|undefined;

@@ -535,7 +535,8 @@ export class EconveniHttpSession {
   async updateOnlyProduct(before:EditOnlySnapshot,changes:EditOnlyChanges,reserve:()=>Promise<void>):Promise<void>{
     if(!this.authenticated||this.writeAttempted||typeof reserve!=='function')throw new EconveniHttpError('CONTRACT_CHANGED');
     const fresh=await this.editOnlyProductSnapshot(before.productId);
-    if(fresh.fingerprint!==before.fingerprint||fresh.accountId!==before.accountId)throw new EditOnlyError('CONFLICT');
+    // Recompute persisted snapshots too: older receipts used order-sensitive JSON.
+    if(editOnlyFingerprint(fresh)!==editOnlyFingerprint(before)||fresh.accountId!==before.accountId)throw new EditOnlyError('CONFLICT');
     const expected=editOnlyExpected(fresh,changes);
     const body=multipartForm(formValues(expected.form),[]);
     // Encoding and every contract/concurrency check complete before the durable one-send reservation.

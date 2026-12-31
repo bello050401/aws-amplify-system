@@ -1,6 +1,6 @@
 import 'server-only';
 import {randomUUID} from 'node:crypto';
-import {editOnlyChanges,editOnlyExpected,editOnlyProductId,editOnlyUuid,editOnlyView,EditOnlyError,type EditOnlyChanges,type EditOnlyResult,type EditOnlySnapshot} from './editOnlyModel';
+import {editOnlyChanges,editOnlyExpected,editOnlyFingerprint,editOnlyProductId,editOnlyUuid,editOnlyView,EditOnlyError,type EditOnlyChanges,type EditOnlyResult,type EditOnlySnapshot} from './editOnlyModel';
 import {EconveniHttpError} from './httpSession';
 
 export type EditOnlyReceipt={pk:string;inventoryId:string;revision:number;updatedAt:string;actor:string;state:'REVIEW'|'PENDING'|'VERIFIED'|'CONFLICT';snapshotToken:string;expiresAt:number;before:EditOnlySnapshot;expected?:EditOnlySnapshot;operationId?:string;changes?:EditOnlyChanges};
@@ -58,7 +58,9 @@ export class EditOnlyWorkflow{
    return result(record,'UNKNOWN');
   }
   if(actual.accountId!==record.before.accountId)throw new EditOnlyError('CONTRACT_CHANGED');
-  const state=actual.fingerprint===record.expected.fingerprint?'VERIFIED':'CONFLICT';
+  // Legacy receipts retain their original hash; compare complete canonical
+  // material rather than trusting either persisted order-sensitive string.
+  const state=editOnlyFingerprint(actual)===editOnlyFingerprint(record.expected)?'VERIFIED':'CONFLICT';
   const next=await this.store.commit(record,{...record,state});return result(next,state);
  }
 }
