@@ -30,6 +30,7 @@ export function aggregateSaleStock(source:Row,remaining:number,rows:readonly Row
   const conflict=namespaces.some(ns=>{const a=ownBindings.filter(k=>k.startsWith(ns)),b=other.filter(k=>k.startsWith(ns));return a.length>0&&b.length>0&&!a.some(k=>b.includes(k));});
   // A stable split ancestry survives staff title/location edits. Explicit EC identity also works.
   const family=stockFamilyRoot(row,byId)===root,shared=ownBindings.some(key=>other.includes(key));
+  if(conflict&&shared&&ownBindings.some(k=>k.startsWith("CHANNEL:")&&other.includes(k)))throw Error("共有ページの他販路が一致しません。");
   if(conflict||!family&&!shared)continue;
   if(row.unit!==source.unit||String(row.damageNotes??'')!==String(source.damageNotes??''))throw Error('同一商品の単位・状態が異なります。販売可能数を確認してください。');
   if(typeof row.quantity!=='number'||!Number.isSafeInteger(row.quantity)||row.quantity<0||typeof row.updatedAt!=='string')throw Error('同一商品の販売可能数を確認できません。');

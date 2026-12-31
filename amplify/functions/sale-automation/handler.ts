@@ -1,3 +1,5 @@
+import type {InventoryTransaction} from '../../../lib/inventory/categoryPersistence';
+import {pageAllocation} from '../../../lib/saleCandidates/sharedPageServer';
 import {baseOrderOwner,refreshBaseOrderLink} from '../../../lib/listing/econveni/saleAdjustment';
 import {attachRecorded} from './recorded';
 import {recentRecorded,recoverHeld} from '../../../lib/saleCandidates/recordedContinuation';
@@ -233,6 +235,8 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
      }else{job.state='SALE_AUTO_ATTENTION';job.phase='REVIEW';job.reason='EC_REVIEW_REQUIRED';await save(job);attention++;}
      continue;
     }
+    let transferPage:((actor:string)=>Promise<InventoryTransaction>)|undefined;
+    let pageWrites:InventoryTransaction=[];
     const result=await runAutomaticSale(job,{now:Date.now,candidate:()=>store.get(job.candidateId),save,decide:async current=>{
      let c=await freshBase(current);
      if(await recordedSale(c))return {kind:'REVIEW',reason:c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON};
@@ -249,22 +253,34 @@ export async function handler(event?:{mode?:string;ids?:unknown}){
        if(resolved.length===1&&resolved[0]===owner)ids=resolved;
       }
      }
+     transferPage=undefined;
+     let allocatedVersion:unknown;
+     if(ids.length>1||ids.length===1&&c.channel==='BASE'&&(await getInventoryRaw(ids[0]))?.saleEndDate){
+      const allocation=await pageAllocation(c,ids);
+      if(!allocation)return {kind:'REVIEW',reason:'NOT_UNIQUE'};
+      ids=[String(allocation.item.id)];
+      allocatedVersion=allocation.item.updatedAt;
+      if('transfer' in allocation)transferPage=allocation.transfer;
+     }
      if(c.yahooSaleEvidence?.source==='TRUSTED_NOTICE_LINKED_CLOSED_LISTING'){
       const proof=c.yahooSaleEvidence,item=ids.length===1?await getInventoryRaw(ids[0]):null;
       if(ids.length!==1||ids[0]!==proof.inventoryId||!item||item.updatedAt!==proof.inventoryVersion)return {kind:'REVIEW',reason:'STOCK_CHANGED'};
      }
-     return automaticSaleDecision(c,ids,ids.length===1?(await getInventoryRaw(ids[0])??null):null,fees,config.enabledAt);
+     const selected=ids.length===1?(await getInventoryRaw(ids[0])??null):null;
+     if(allocatedVersion&&selected?.updatedAt!==allocatedVersion)return {kind:'REVIEW',reason:'STOCK_CHANGED'};
+     return automaticSaleDecision(c,ids,selected,fees,config.enabledAt);
     },identify:resolveMercariSale,prepare:async(c,request)=>{
      if(await recordedSale(c,true))return {status:'REVIEW',reason:c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON};
      if(!await claimAutomationStock(db,table(),request.inventoryId,c.id))return {status:'WAIT',reason:'PREVIOUS_SALE_PENDING'};
      job.inventoryId=request.inventoryId;await save(job);
+     pageWrites=transferPage?await transferPage(actor):[];
      const channel=c.channel==='MERCARI'?'MERCARI_SHOPS':c.channel;
-     if(channel==='DIRECT'||!await ensureAutomaticSaleBinding(request.inventoryId,channel,c.externalListingId??'',actor))return {status:'REVIEW',reason:'ECONVENI_BINDING_REQUIRED'};
+     if(channel==='DIRECT'||!pageWrites.length&&!await ensureAutomaticSaleBinding(request.inventoryId,channel,c.externalListingId??'',actor))return {status:'REVIEW',reason:'ECONVENI_BINDING_REQUIRED'};
      const inventory=await getInventoryRaw(request.inventoryId);
      if(!inventory||inventory.updatedAt!==request.expectedUpdatedAt)return {status:'REVIEW',reason:'STOCK_CHANGED'};
      if(c.channel==='MERCARI'){const verified=await verifyMercariSale(c,inventory);return {...verified,reason:verified.status==='DONE'?undefined:'MERCARI_DESKTOP_VERIFICATION'};}
      return {status:'DONE'};
-    },sell:async(c,request)=>{if(await recordedSale(c,true))throw Error(c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON);return createSoldOutService({db,table:inventoryTable,...stock,yahooPayment:yahooPaymentPlan(c),saleCommit:(result,now)=>[...automationStockGuard(table(),request.inventoryId,c.id),...store.commit(c,actor,result,now)]})(request,actor);},review:id=>reviewPostSaleCore(ec,id,actor),execute:p=>executePostSaleCore(ec,p.candidateId,actor,p.token,true,config.yahooRelistTerms===true)});
+    },sell:async(c,request)=>{if(await recordedSale(c,true))throw Error(c.channel==='MERCARI'?MERCARI_RECORDED_SALE_REASON:CHANNEL_RECORDED_SALE_REASON);return createSoldOutService({db,table:inventoryTable,...stock,yahooPayment:yahooPaymentPlan(c),saleCommit:(result,now)=>[...pageWrites,...automationStockGuard(table(),request.inventoryId,c.id),...store.commit(c,actor,result,now)]})(request,actor);},review:id=>reviewPostSaleCore(ec,id,actor),execute:p=>executePostSaleCore(ec,p.candidateId,actor,p.token,true,config.yahooRelistTerms===true)});
     if(result.state==='SALE_AUTO_COMPLETE'&&result.inventoryId)await releaseAutomationStock(db,table(),result.inventoryId,result.candidateId);
     if(result.state==='SALE_AUTO_ATTENTION'&&result.reason)await reportSaleAutomationFailure(result.candidateId,result.phase,result.reason);
     await officeRefresh(result.candidateId,true);

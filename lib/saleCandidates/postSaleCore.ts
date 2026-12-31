@@ -120,7 +120,7 @@ export async function verifyRecordedStops(ports:PostSalePorts,candidateId:string
  const plan=(await db.send(new GetCommand({TableName:table,Key:key(candidateId),ConsistentRead:true}))).Item as PostSalePlan|undefined;
  if(!plan||plan.candidateId!==candidateId||plan.actor!==actor||plan.id!==candidateId)throw new PostSaleError('停止受付を確認できません。');
  if(plan.state==='COMPLETE')return plan;
- if(plan.state!=='ATTENTION'||!plan.rows.length||plan.rows.some(r=>r.operation!=='STOP'||!['BLOCKED','DONE'].includes(r.state)||!['YAHOO','BASE'].includes(r.channel)))return plan;
+ if(plan.state!=='ATTENTION'||!plan.rows.length||plan.rows.some(r=>r.operation!=='STOP'||!['BLOCKED','DONE'].includes(r.state)||!['YAHOO','BASE'].includes(r.channel)&&!(r.channel==='MERCARI_SHOPS'&&r.state==='DONE'&&!!r.externalId)))return plan;
  const {c,source,soldChannel}=await context(candidateId);
  const automatic=c.state==='DONE'&&actor==='BELLO_SALE_AUTOMATION'&&c.completedBy===actor&&c.result?.remainingQuantity===0&&plan.remaining===0&&plan.availableQuantity===0&&c.result.updatedAt===source.updatedAt&&
   !!soldChannel&&!!c.externalListingId&&plan.listingIds?.[soldChannel]===c.externalListingId&&channels.every(ch=>ch===soldChannel||!plan.listingIds?.[ch]||plan.rows.some(r=>r.channel===ch));
@@ -130,6 +130,11 @@ export async function verifyRecordedStops(ports:PostSalePorts,candidateId:string
  const catalog=await ports.catalog(source.id);
  if(catalog.errors.length||channels.some(ch=>(catalog.channels[ch]?.[source.id]?.externalId??null)!==(plan.listingIds?.[ch]??null)))return plan;
  for(const r of plan.rows){
+  // A verified Shops removal can clear its listing ID. Keep the receipt; never resend it.
+  if(r.channel==='MERCARI_SHOPS'){
+   if(soldChannel===r.channel||r.state!=='DONE'||!r.externalId||plan.listingIds?.[r.channel]&&r.externalId!==plan.listingIds[r.channel])return plan;
+   continue;
+  }
   if(!r.externalId||r.channel===soldChannel||r.externalId!==plan.listingIds?.[r.channel])return plan;
   if(r.channel==='BASE'){
    const checked=await readBackBaseStop(r);if(checked.state!=='DONE')return plan;
