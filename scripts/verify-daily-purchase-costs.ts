@@ -29,7 +29,7 @@ assert.equal(result.acquisitionDaily!.points.reduce((n,p)=>n+p.amount,0),result.
 assert.equal(result.acquisitionDaily!.points[0].amount,1400);
 assert.equal(result.acquisitionDaily!.points.find(p=>p.date==='2026-11-03')!.amount,0);
 assert.equal(result.acquisitionDaily!.points.find(p=>p.date==='2026-11-04')!.returns,500);
-assert.ok(result.acquisitionDaily!.unlocatedRecords>=1);
+assert.equal(result.acquisitionDaily!.unlocatedRecords,0); // Undated founding records are outside the dated audit.
 assert.equal(dailyPurchaseResult('2026-10',result).status,'error');
 const old=structuredClone(build);delete old.metadata.acquisitionDailyVersion;
 assert.equal(queryAnalysis(old,req).status,'missing');
@@ -38,4 +38,5 @@ const future=queryAnalysis(build,dailyPurchaseRequest('2026-12'));assert.equal(f
 const duplicate=structuredClone(build);duplicate.acquisitions.push(duplicate.acquisitions[0]);assert.equal(queryAnalysis(duplicate,req).status,'error');
 const explicit=buildAnalysis([fixtureInventory('m',0,999,{transactionType:'買受',transactionDate:'2026-11-02',purchaseQuantity:8})],analysisFixtureWorkflow,[fixtureLot('reviewed','2026-11-02',8,1234),fixtureAssignment('m',null,{lotState:'confirmed',lotId:'fixture-supplier:reviewed'})],asOf,asOf);
 assert.equal(take(explicit).summary.amount,1234);assert.equal(take(explicit).summary.records,1);
+assert.equal(take(explicit).acquisitionDaily!.total!.amount,1234);assert.equal(take(explicit).acquisitionDaily!.total!.unknownAmount,0);
 console.log('Daily purchase costs verified: month history, sold roots, import/split dedupe, JST cutoff, manual original quantity, known zero, unknown, returns, version gate and wrong-period rejection.');

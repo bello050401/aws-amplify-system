@@ -36,6 +36,9 @@ export interface AcquisitionLot {
 export type Metadata = Taxonomy | ProductKind | InventoryMetadata | AcquisitionLot;
 export interface MetadataRow { id:string; revision:number; value:Metadata }
 export interface AnalysisSource extends ValueSource {
+  shippingCost?:number|null;
+  dailyPurchaseTotal?:number|null; counterpartyName?:string|null; usedGoodsItemType?:string|null;
+  adminMemo?:string|null; note?:string|null; barcode?:string|null;
   name?:string|null; sku?:string|null; saleStartDate?:string|null; transactionDate?:string|null; transactionType?:string|null; purchaseQuantity?:number|null;
   salePrice?:number|null; saleCommission?:number|null; sourceSystem?:string|null; sourceInventoryId?:string|null;
   customFields?:unknown; images?:unknown; market?:string|null;
@@ -83,7 +86,7 @@ export interface AnalysisMetadata {
   sourceRecordCount:number; unlocatedAcquisitionRecords:number; unlocatedSalesRecords?:number;
   inventorySkuVersion?:1;
   wholesaleVersion?:1|2;
-  acquisitionDailyVersion?:1;
+  acquisitionDailyVersion?:1|2;
   /** Read-time inventory availability; never changes the stored captured generation. */
   inventoryHistoryAvailableDays?:string[];
   inventoryHistoryComparableDays?:string[];
@@ -93,6 +96,7 @@ export interface AnalysisMetadata {
 }
 export interface AnalysisBuild {
   estimatedStockHistory?:import('../estimatedStockHistory').StockHistory;
+  purchaseAudit?:PurchaseAuditEntry[];
   metadata:AnalysisMetadata; inventoryValue:InventoryValue;
   categories:ProductCategory[];
   inventory:Fact[]; sales:Fact[]; acquisitions:Fact[]; retailReference:Fact[];
@@ -131,5 +135,14 @@ export type DetailResult =
 
 
 
-export interface AcquisitionDailyPoint { date:string; amount:number; gross:number; returns:number; quantity:number; lots:number; records:number; unknownAmount:number; unknownQuantity:number }
-export interface AcquisitionDailySummary { points:AcquisitionDailyPoint[]; unlocatedRecords:number }
+export interface AcquisitionDailyPoint { date:string; amount:number; gross:number; returns:number; quantity:number; lots:number; records:number; unknownAmount:number; unknownQuantity:number; unknownLots?:number }
+export interface AcquisitionDailySummary { points:AcquisitionDailyPoint[]; unlocatedRecords:number; audit?:PurchaseAuditEntry[]; total?:{amount:number;quantity:number;unknownAmount:number;unknownQuantity:number;records:number}; }
+
+/** Supplier-day evidence is not a product lot or a category allocation. */
+export interface PurchaseAuditEntry {
+  date:string; supplier:string; inventoryIds:string[]; lotIds:string[];
+  status:'confirmed'|'unresolved'|'excluded'; basis:string; issues:string[];
+  amount:number|null; quantity:number|null;
+  merchandiseAmount:number|null; merchandiseQuantity:number|null;
+  otherAmount:number|null; otherQuantity:number|null; lots:number|null;
+}

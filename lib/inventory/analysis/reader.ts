@@ -1,7 +1,7 @@
 import {INVENTORY_VALUE_VERSION} from '../inventoryValue';
 import { BatchGetCommand, GetCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { dateOnly, jstDay, shiftDay } from './period';
-import { ANALYSIS_RETAIN_DAILY, ANALYSIS_RETAIN_GENERATIONS, ANALYSIS_TARGETS, dailyKey, generationKey, historyDailyKey, historyShardKey, isAnalysisGeneration, parseAnalysisManifest, parseAnalysisShard, shardKey } from './publicationFormat';
+import { ANALYSIS_RETAIN_DAILY, ANALYSIS_RETAIN_GENERATIONS, ANALYSIS_TARGETS, dailyKey, generationKey, historyDailyKey, historyShardKey, isAnalysisGeneration, parseAnalysisManifest, parseAnalysisShard, shardKey, decodePurchaseAudit, auditKey, hashPayload, ANALYSIS_SHARD_BYTES } from './publicationFormat';
 import { drilldownAnalysis, queryAnalysis } from './query';
 import { isSkuDimension, isSkuGroupKey } from './skus';
 import type { AnalysisBuild, AnalysisRequest, AnalysisResult, DetailResult, Dimension, DrilldownRequest } from './types';
@@ -170,9 +170,17 @@ export async function loadAnalysis(db: Db, table: string, request: AnalysisReque
     if (request.daily && manifest.header.metadata.coverageEnd !== request.daily) return { status: 'error' };
     const descriptors = manifest.targets[request.target];
     const keys = descriptors.map((_, index) => (archived?historyShardKey:shardKey)(pointer.generation, request.target, index));
-    const found = await readShards(db, table, keys);
+    const parts=request.target==='acquisitions'?manifest.header.purchaseAuditParts:undefined;
+    const auditKeys=parts?.map((_,i)=>auditKey(pointer.generation,i))??[];
+    const found=await readShards(db,table,[...keys,...auditKeys]);
+    if(parts)manifest.header.purchaseAuditGzip=auditKeys.map((key,i)=>{
+      const value=found.get(key);
+      if(typeof value!=='string'||value.length>ANALYSIS_SHARD_BYTES||hashPayload(value)!==parts[i])throw Error('ANALYSIS_AUDIT_INCOMPLETE');
+      return value;
+    }).join('');
+    if(request.target==='acquisitions'&&manifest.header.metadata.acquisitionDailyVersion===2&&!manifest.header.purchaseAuditGzip)throw Error('ANALYSIS_AUDIT_MISSING');
     const build: AnalysisBuild = {
-      ...manifest.header, inventory: [], sales: [], acquisitions: [], retailReference: [],
+      ...manifest.header, purchaseAudit:request.target==='acquisitions'?decodePurchaseAudit(manifest.header):undefined, inventory: [], sales: [], acquisitions: [], retailReference: [],
       [request.target]: descriptors.flatMap((descriptor, index) => parseAnalysisShard(found.get(keys[index]), descriptor)),
     };
     if(request.target==='inventory'&&!request.daily){

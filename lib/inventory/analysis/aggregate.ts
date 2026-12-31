@@ -2,7 +2,8 @@ import {estimateStockHistory} from '../estimatedStockHistory';
 import { buildInventoryValue, selectInventoryValueRow } from '../inventoryValue';
 import { withCurrentHoldingCounts } from './holdings';
 import { categoryFromTitle, TITLE_CATEGORIES, TITLE_CATEGORY_VERSION } from './categoryFromTitle';
-import { fields, hasEvidence, imageReference, importedLot, manualAcquisitionLot, integer, nonnegative, positive, productCategories, quantityBand, quantityClass, readSources, sourceKey, text } from './normalize';
+import { fields, hasEvidence, imageReference, acquisitionSources, manualAcquisitionLot, integer, nonnegative, positive, productCategories, quantityBand, quantityClass, readSources, sourceKey, text } from './normalize';
+import {reconcilePurchaseDays} from './purchaseAudit';
 import { jstDay, recordedDay, rollingPeriod, shiftDay, sourceDay } from './period';
 import { normalizedCapturedSalesRecords } from './salesProjection';
 import { inventorySku } from './skus';
@@ -102,6 +103,7 @@ export function buildAnalysis(
   const metadata = metadataIndex(metadataRows);
   const taxonomy = productCategories(metadataRows);
   const sources = readSources(rows);
+  const receiptLots = acquisitionSources(rows, asOf);
 
   const lotCandidates = new Map<string, LotOrigin>();
   const ambiguousLots = new Set<string>();
@@ -109,7 +111,7 @@ export function buildAnalysis(
   for (const row of rows) {
     if (row.deletedAt || sources.roots.get(row.id) !== row.id) continue;
     const manualAssignment = metadata.inventory.get(row.id);
-    const imported = importedLot(row, sources.custom.get(row.id)!, asOf) ??
+    const imported = receiptLots.get(row.id) ??
       (manualAssignment?.lotState === 'confirmed' && manualAssignment.lotId ? null : manualAcquisitionLot(row, sources.custom.get(row.id)!, asOf));
     const nonMerchandise = selectInventoryValueRow(row, masters).labels.includes('事務所備品');
     const lot = imported && { ...imported, merchandise: !nonMerchandise };
@@ -232,7 +234,7 @@ export function buildAnalysis(
       amountBasis: '金額は円表示。在庫は登録購入単価、売上は確定販売総額、仕入れ・小売原価は確認済み金額で集計。',
       metadataVersions: Object.fromEntries(metadata.versions),
       coverageStart, coverageEnd: today, accuracy: 'captured-current-source',
-      sourceRecordCount: rows.length, unlocatedAcquisitionRecords: 0, unlocatedSalesRecords: 0, inventorySkuVersion: 1, wholesaleVersion: 2, acquisitionDailyVersion: 1,
+      sourceRecordCount: rows.length, unlocatedAcquisitionRecords: 0, unlocatedSalesRecords: 0, inventorySkuVersion: 1, wholesaleVersion: 2, acquisitionDailyVersion: 2,
     },
     inventoryValue,
     estimatedStockHistory:estimateStockHistory(rows,masters,today),
@@ -350,6 +352,7 @@ export function buildAnalysis(
     }));
   }
   result.inventory = withCurrentHoldingCounts(result.inventory);
+  result.purchaseAudit = reconcilePurchaseDays(rows, workflowCategories, result.acquisitions, asOf, metadataRows);
   result.metadata.metadataVersions['title-category-rules'] = TITLE_CATEGORY_VERSION;
   return result;
 }

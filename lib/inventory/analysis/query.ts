@@ -4,6 +4,7 @@ import { withInventoryDisplayCategories } from './displayCategories';
 import { withCurrentHoldingCounts } from './holdings';
 import { positive } from './normalize';
 import { cumulativeSales } from './cumulativeSales';
+import {purchaseDaily} from './purchaseDaily';
 import { summarizeWholesale } from './wholesale';
 import { dateOnly, monthPeriod, requestedPeriod, rollingPeriod } from './period';
 import { currentSkus, isSkuDimension, isSkuGroupKey, skuDimensionKey, type CurrentSku } from './skus';
@@ -182,9 +183,9 @@ function select(build: AnalysisBuild, request: AnalysisRequest): Selection {
     }
   } else if (target === 'acquisitions' && (start !== undefined || end !== undefined)) {
     if (start === undefined || end === undefined) return {status:'error'};
-    if (build.metadata.acquisitionDailyVersion !== 1) return {status:'missing'};
+    if (build.metadata.acquisitionDailyVersion !== 1 && build.metadata.acquisitionDailyVersion !== 2) return {status:'missing'};
     period = requestedPeriod(start,end,asOf);
-    if (period.start < coverageStart || period.start > coverageEnd) return {status:'missing'};
+    if ((period.start < coverageStart && !build.purchaseAudit?.some(e=>e.date<=period!.end)) || period.start > coverageEnd) return {status:'missing'};
     if (period.end > coverageEnd) {
       const currentMonth = monthPeriod(coverageEnd.slice(0,7),asOf);
       if (period.start !== currentMonth.start || period.end !== currentMonth.end) return {status:'missing'};
@@ -220,6 +221,7 @@ export function queryAnalysis(build: AnalysisBuild, request: AnalysisRequest, on
     if (request.target === 'inventory') build = withInventoryDisplayCategories(build);
     const selected = select(build, request);
     if (selected.status !== 'ok') return selected;
+    if(request.target==='acquisitions'&&new Set(selected.facts.map(f=>f.id)).size!==selected.facts.length)throw Error('DUPLICATE_ACQUISITION_FACT');
     // Recover global identity only from this capture's full facts, never workflow membership.
     let inventoryValue=build.inventoryValue;
     if(inventoryValue.version===3 && build.metadata.inventorySkuVersion===1 &&
@@ -233,8 +235,10 @@ export function queryAnalysis(build: AnalysisBuild, request: AnalysisRequest, on
       status: 'ok', target: request.target, metadata: build.metadata, period: selected.period,
       summary: summarize(build, request.target, selected.facts),
       inventoryValue, referenceExclusions: build.referenceExclusions,
-      ...(request.target === 'acquisitions' && build.metadata.acquisitionDailyVersion === 1 && selected.period
-        ? {acquisitionDaily:summarizeAcquisitionDays(selected.facts,build.metadata.unlocatedAcquisitionRecords)} : {}),
+      ...(request.target === 'acquisitions' && (build.metadata.acquisitionDailyVersion === 1 || build.metadata.acquisitionDailyVersion === 2) && selected.period
+        ? {acquisitionDaily:build.metadata.acquisitionDailyVersion===2 && build.purchaseAudit
+          ? purchaseDaily(build.purchaseAudit,selected.period.start,selected.period.end)
+          : summarizeAcquisitionDays(selected.facts,build.metadata.unlocatedAcquisitionRecords)} : {}),
       ...(request.target === 'sales' ? {cumulativeSales:cumulativeSales(build,referenceInstant)} : {}),
       ...(request.target === 'sales' && (build.metadata.wholesaleVersion === 1 || build.metadata.wholesaleVersion === 2) && selected.period
         ? {wholesale:summarizeWholesale(selected.facts,selected.period,build.metadata.coverageEnd)} : {}),

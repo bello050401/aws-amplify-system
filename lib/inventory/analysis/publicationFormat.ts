@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
+import {gzipSync,gunzipSync} from 'node:zlib';
 import { parseInventoryValue } from '../inventoryValue';
 import { dateOnly, jstDay } from './period';
-import { ANALYSIS_VERSION, type AnalysisBuild, type Fact, type Target } from './types';
+import { ANALYSIS_VERSION, type AnalysisBuild, type Fact, type Target, type PurchaseAuditEntry } from './types';
 
 export const ANALYSIS_SHARD_BYTES = 240 * 1024;
 export const ANALYSIS_MAX_SHARDS = 128;
@@ -10,7 +11,7 @@ export const ANALYSIS_RETAIN_GENERATIONS = 7 * 86400;
 export const ANALYSIS_RETAIN_DAILY = 90 * 86400;
 export const ANALYSIS_RETENTION_INDEX = 'AnalysisRetention';
 export const ANALYSIS_TARGETS = ['inventory', 'sales', 'acquisitions', 'retailReference'] as const;
-export const ANALYSIS_INVENTORY_PROJECTION = 'id, sku, #n, saleEndDate, salePrice, saleCommission, purchasePrice, shippingCost, deletedAt, quantity, categoryId, categoryIds, listingPartition, sourceInventoryId, sourceSystem, customFields, saleStartDate, transactionDate, transactionType, purchaseQuantity, market, images';
+export const ANALYSIS_INVENTORY_PROJECTION = 'id, sku, #n, saleEndDate, salePrice, saleCommission, purchasePrice, shippingCost, deletedAt, quantity, categoryId, categoryIds, listingPartition, sourceInventoryId, sourceSystem, customFields, saleStartDate, transactionDate, transactionType, purchaseQuantity, dailyPurchaseTotal, counterpartyName, usedGoodsItemType, adminMemo, note, barcode, market, images';
 
 export function isAnalysisGeneration(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return false;
@@ -27,17 +28,20 @@ export const HISTORY_DAILY_GROUP = 'history-v3-daily';
 export const HISTORY_GENERATION_GROUP = 'history-v3-generation';
 export const hashPayload = (json: string) => createHash('sha256').update(json).digest('hex');
 
-type Header = Omit<AnalysisBuild, Target>;
+export const auditKey=(generation:string,index:number)=>'analysis:s:'+generation+':purchaseAudit:'+index;
+type Header = Omit<AnalysisBuild, Target> & {purchaseAuditGzip?:string; purchaseAuditParts?:string[]};
 type Shard = { hash: string; bytes: number; records: number };
 export type AnalysisManifest = { version: typeof ANALYSIS_VERSION; header: Header; targets: Record<Target, Shard[]> };
 export type AnalysisShard = { id: string; json: string };
 
 export function makeAnalysisManifest(build: AnalysisBuild, historyBasis?: 'current-v3') {
-  const { metadata, inventoryValue, categories, referenceExclusions } = build;
+  const { metadata, inventoryValue, categories, referenceExclusions, purchaseAudit } = build;
   if (!isAnalysisGeneration(metadata.generation) || metadata.generation !== metadata.asOf ||
       metadata.coverageEnd !== jstDay(metadata.asOf) || inventoryValue.asOf !== metadata.asOf) throw new Error('ANALYSIS_BUILD_GENERATION');
   const targets = {} as AnalysisManifest['targets'];
-  const manifest: AnalysisManifest = { version: ANALYSIS_VERSION, header: { metadata, inventoryValue, categories, referenceExclusions }, targets };
+  const auditJson=purchaseAudit && metadata.accuracy!=='reference-reconstructed'?JSON.stringify(purchaseAudit):undefined;
+  if(auditJson && Buffer.byteLength(auditJson)>ANALYSIS_MAX_TARGET_BYTES)throw Error('ANALYSIS_AUDIT_LIMIT');
+  const manifest: AnalysisManifest = { version: ANALYSIS_VERSION, header: { metadata, inventoryValue, categories, referenceExclusions, ...(auditJson ? {purchaseAuditGzip:gzipSync(auditJson).toString('base64')} : {}) }, targets };
   const shards: AnalysisShard[] = [];
   for (const target of ANALYSIS_TARGETS) {
     const entries: Shard[] = [];
@@ -65,11 +69,36 @@ export function makeAnalysisManifest(build: AnalysisBuild, historyBasis?: 'curre
     }
     flush();
   }
+  const packed=manifest.header.purchaseAuditGzip;
+  if(packed&&packed.length>96*1024){
+    delete manifest.header.purchaseAuditGzip;
+    const parts=manifest.header.purchaseAuditParts=[] as string[];
+    for(let i=0;i<packed.length;i+=ANALYSIS_SHARD_BYTES){
+      if(shards.length>=ANALYSIS_MAX_SHARDS)throw Error('ANALYSIS_SHARD_LIMIT');
+      const json=packed.slice(i,i+ANALYSIS_SHARD_BYTES);
+      shards.push({id:auditKey(metadata.generation,parts.length),json});
+      parts.push(hashPayload(json));
+    }
+  }
   const dailyManifest: AnalysisManifest = {
-    ...manifest,
+    ...manifest, header:{metadata,inventoryValue,categories,referenceExclusions},
     targets: { inventory: targets.inventory, sales: [], acquisitions: [], retailReference: [] },
   };
   return { manifest, shards, dailyManifest };
+}
+
+export function decodePurchaseAudit(header:Header):PurchaseAuditEntry[]|undefined {
+  if(header.purchaseAuditGzip!==undefined) {
+    if(typeof header.purchaseAuditGzip!=='string')throw Error('ANALYSIS_AUDIT_INVALID');
+    const audit=JSON.parse(gunzipSync(Buffer.from(header.purchaseAuditGzip,'base64'),{maxOutputLength:ANALYSIS_MAX_TARGET_BYTES}).toString('utf8')) as PurchaseAuditEntry[];
+    const number=(v:unknown)=>v===null||Number.isSafeInteger(v);
+    if(!Array.isArray(audit)||audit.some(e=>!e||typeof e.date!=='string'||dateOnly(e.date)!==e.date||typeof e.supplier!=='string'||
+      !['confirmed','unresolved','excluded'].includes(e.status)||typeof e.basis!=='string'||
+      ![e.inventoryIds,e.lotIds,e.issues].every(a=>Array.isArray(a)&&a.every(v=>typeof v==='string'))||
+      ![e.amount,e.quantity,e.merchandiseAmount,e.merchandiseQuantity,e.otherAmount,e.otherQuantity,e.lots].every(number)))throw Error('ANALYSIS_AUDIT_INVALID');
+    return audit;
+  }
+  return undefined;
 }
 
 export function parseAnalysisManifest(json: unknown, generation: string): AnalysisManifest {
@@ -82,6 +111,7 @@ export function parseAnalysisManifest(json: unknown, generation: string): Analys
       meta.timezone !== 'Asia/Tokyo' || !Array.isArray(manifest.header.categories) || manifest.header.categories.length > 100 ||
       !manifest.header.referenceExclusions || manifest.header.inventoryValue?.asOf !== generation) throw new Error('ANALYSIS_MANIFEST_INVALID');
   parseInventoryValue(JSON.stringify(manifest.header.inventoryValue), true);
+  decodePurchaseAudit(manifest.header);
   if(meta.accuracy!=='captured-current-source'&&meta.accuracy!=='reference-reconstructed')throw new Error('ANALYSIS_MANIFEST_INVALID');
   if(meta.accuracy==='reference-reconstructed'){
     const h=meta.inventoryHistory,integer=(n:unknown)=>Number.isSafeInteger(n)&&Number(n)>=0;
@@ -106,6 +136,11 @@ export function parseAnalysisManifest(json: unknown, generation: string): Analys
       bytes += entry.bytes;
     }
     if (bytes > ANALYSIS_MAX_TARGET_BYTES) throw new Error('ANALYSIS_MANIFEST_INVALID');
+  }
+  const parts=manifest.header.purchaseAuditParts;
+  if(parts!==undefined){
+    if(!Array.isArray(parts)||!parts.length||manifest.header.purchaseAuditGzip!==undefined||parts.some(h=>typeof h!=='string'||!/^[a-f0-9]{64}$/.test(h)))throw Error('ANALYSIS_AUDIT_INVALID');
+    shardCount+=parts.length;
   }
   if (shardCount > ANALYSIS_MAX_SHARDS) throw new Error('ANALYSIS_MANIFEST_INVALID');
   return manifest;

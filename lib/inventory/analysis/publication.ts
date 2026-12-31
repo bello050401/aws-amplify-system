@@ -2,7 +2,8 @@ import { ConditionalCheckFailedException, TransactionCanceledException } from '@
 import { BatchWriteCommand, DeleteCommand, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand, type BatchWriteCommandInput, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { SALES_AGGREGATE_SNAPSHOT_ID, serializeSnapshotMonths } from '../salesAggregateSnapshot';
 import type { SalesMonthlyAggregateRow } from '../salesAggregate';
-import { ANALYSIS_MAX_SHARDS, ANALYSIS_RETAIN_DAILY, ANALYSIS_RETAIN_GENERATIONS, ANALYSIS_RETENTION_INDEX, dailyKey, generationKey, historyDailyKey, historyGenerationKey, historyShardKey, HISTORY_DAILY_GROUP, HISTORY_GENERATION_GROUP, isAnalysisGeneration, makeAnalysisManifest, parseAnalysisManifest, shardKey, ANALYSIS_TARGETS } from './publicationFormat';
+import { auditKey, ANALYSIS_MAX_SHARDS, ANALYSIS_RETAIN_DAILY, ANALYSIS_RETAIN_GENERATIONS, ANALYSIS_RETENTION_INDEX, dailyKey, generationKey, historyDailyKey, historyGenerationKey, historyShardKey, HISTORY_DAILY_GROUP, HISTORY_GENERATION_GROUP, isAnalysisGeneration, makeAnalysisManifest, parseAnalysisManifest, shardKey, ANALYSIS_TARGETS } from './publicationFormat';
+import {applyPurchaseHistory,purchaseHistoryKey} from './purchaseHistory';
 import { jstDay } from './period';
 import type { AnalysisBuild } from './types';
 
@@ -35,6 +36,10 @@ async function writeBatch(db: Db, table: string, mutations: Mutation[]) {
 }
 
 export async function publishAnalysis(db: Db, table: string, build: AnalysisBuild, months: SalesMonthlyAggregateRow[], actor: string) {
+  if(build.purchaseAudit?.length){
+    const history=await get(db,table,purchaseHistoryKey);
+    if(history?.receiptDaysJson)build={...build,purchaseAudit:applyPurchaseHistory(build.purchaseAudit,JSON.parse(String(history.receiptDaysJson)))};
+  }
   const { manifest, dailyManifest, shards } = makeAnalysisManifest(build);
   const { generation, sourceRecordCount, coverageEnd } = manifest.header.metadata;
   const manifestJson = JSON.stringify(manifest);
@@ -101,6 +106,7 @@ function cleanupIds(item: Item) {
   if (!isAnalysisGeneration(item.generation) || item.id !== generationKey(item.generation) ||
       !Array.isArray(item.analysisShardIds) || item.analysisShardIds.length > ANALYSIS_MAX_SHARDS) throw new Error('ANALYSIS_RETENTION_INVALID');
   const allowed = new Set(ANALYSIS_TARGETS.flatMap(target => Array.from({ length: ANALYSIS_MAX_SHARDS }, (_, i) => shardKey(item.generation as string, target, i))));
+  for(let i=0;i<ANALYSIS_MAX_SHARDS;i++)allowed.add(auditKey(item.generation,i));
   if (!item.analysisShardIds.every(id => allowed.has(id))) throw new Error('ANALYSIS_RETENTION_INVALID');
   return item.analysisShardIds as string[];
 }

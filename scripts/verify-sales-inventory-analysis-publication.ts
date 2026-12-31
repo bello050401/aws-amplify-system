@@ -15,14 +15,15 @@ const SECOND = '2026-11-14T06:00:00.000Z';
 const workflow = [{ id: 'for-sale', name: '販売中' }];
 const rows = [{ id: 'chair', sku: 'C-1', name: '椅子', quantity: 5, purchasePrice: 1500, categoryId: 'for-sale' }];
 const firstBuild = buildAnalysis(rows, workflow, [], FIRST, FIRST);
-const { inventorySkuVersion: _version, ...legacyMetadata } = firstBuild.metadata;
+const legacyMetadata = {...firstBuild.metadata};
+delete legacyMetadata.inventorySkuVersion;
 const first = { ...firstBuild, metadata: legacyMetadata,
-  inventory: firstBuild.inventory.map(({ holdingCount: _count, holdingBasis: _basis, sku: _sku, ...fact }) => fact) };
+  inventory: firstBuild.inventory.map(row=>{const fact={...row};delete fact.holdingCount;delete fact.holdingBasis;delete fact.sku;return fact;}) };
 const second = buildAnalysis(rows.map(row => ({ ...row, quantity: 2 })), workflow, [], SECOND, SECOND);
 const legacy = buildMonthlyAggregates([{ id: 'sales-fixture', displayId: 'S-1', sku: 'S-1', name: '椅子',
   saleEndDate: '2026-11-10', salePrice: 5000, purchasePrice: 1500, shippingCost: 0 }]);
 
-type Row = Record<string, any>;
+type Row = Record<string, ReturnType<typeof JSON.parse>>;
 
 function fixtureDb() {
   const items = new Map<string, Row>();
@@ -109,7 +110,7 @@ async function publication() {
   assert.equal((await loadAnalysis(f.db, table, { target: 'inventory' }, now)).status, 'missing');
   assert.equal(await publishAnalysis(f.db, table, first, legacy, 'fixture'), true);
   const legacyCurrent = f.items.get('snapshot//current')!;
-  assert.equal(legacyCurrent.inventoryValueJson, JSON.stringify(buildInventoryValue(rows, workflow, FIRST)));
+  assert.equal(legacyCurrent.inventoryValueJson, JSON.stringify({...buildInventoryValue(rows, workflow, FIRST),estimatedStockHistory:first.estimatedStockHistory}));
   assert.equal(legacyCurrent.monthsJson, serializeSnapshotMonths(legacy));
   assert.equal(JSON.parse(legacyCurrent.analysisManifestJson).header.metadata.generation, FIRST);
   assert(f.trace.indexOf('BatchWriteCommand') < f.trace.indexOf('TransactWriteCommand'));

@@ -1,0 +1,32 @@
+import React from 'react';
+Object.assign(globalThis,{React});
+import assert from 'node:assert/strict';
+import {mock} from "node:test";
+import {renderToStaticMarkup} from 'react-dom/server';
+import {buildAnalysis} from '../lib/inventory/analysis/aggregate';
+import {queryAnalysis} from '../lib/inventory/analysis/query';
+import {dailyPurchaseRequest} from '../lib/inventory/analysisUi/dailyPurchase';
+import {fixtureInventory,analysisFixtureWorkflow} from '../lib/inventory/analysis/fixtures';
+import type {AnalysisResult} from '../lib/inventory/analysis/types';
+const state=globalThis as typeof globalThis & {__purchaseScreenResult:AnalysisResult|null};
+async function verify(){
+mock.module('../lib/inventory/analysisUi/useAnalysis.ts',{namedExports:{useAnalysis:()=>({data:state.__purchaseScreenResult,retry(){}})}});
+const {DailyPurchaseCosts}=await import('../app/inventory/(protected)/sales/DailyPurchaseCosts');
+const asOf='2026-12-30T14:33:18.625Z';
+const rows=[fixtureInventory('manual',0,19599,{sourceSystem:'ZAICO',sourceInventoryId:'cassina',transactionDate:'2026-12-25',transactionType:'買受',purchaseQuantity:1,shippingCost:0,adminMemo:'メルカリ 商品ID:m12345678901\n購入日時:2026/12/25 10:00\n19,999-400=19,599円\n送料込み・出品者負担'}),fixtureInventory('yahoo',0,11440,{transactionDate:'2026-12-01',transactionType:'買受',dailyPurchaseTotal:11440,purchaseQuantity:1,shippingCost:1440,customFields:{__yahooPurchaseImport:{auctionId:'a123456789',date:'2026-12-01',quantity:1,itemTotal:10000,shipping:1440}}}),fixtureInventory('unresolved',999,12775,{transactionDate:'2026-12-14',transactionType:'買受',dailyPurchaseTotal:53300,purchaseQuantity:5,counterpartyName:'ACTUS'})];
+const result=queryAnalysis(buildAnalysis(rows,analysisFixtureWorkflow,[],asOf,asOf),dailyPurchaseRequest('2026-12'));
+assert.equal(result.status,'ok');
+state.__purchaseScreenResult=result;
+const html=renderToStaticMarkup(<DailyPurchaseCosts month="2026-12" load={async()=>result}/>);
+assert.match(html,/日別仕入原価/);assert.match(html,/¥19,599/);assert.match(html,/確認できた分/);
+assert.match(html,/¥31,039/);assert.match(html,/¥11,440/);
+assert.match(html,/ACTUS/);assert.match(html,/未確定/);assert.match(html,/事務所備品/);
+assert.doesNotMatch(html,/¥63,875/);assert.match(html,/日付不明の創業初期記録は対象外/);
+if(result.status==='ok')result.metadata.acquisitionDailyVersion=1;
+const stale=renderToStaticMarkup(<DailyPurchaseCosts month="2026-12" load={async()=>result}/>);
+assert.match(stale,/監査済み仕入集計は未作成/);assert.doesNotMatch(stale,/¥19,599/);
+state.__purchaseScreenResult={status:'error'};
+assert.match(renderToStaticMarkup(<DailyPurchaseCosts month="2026-12" offline load={async()=>result}/>),/通信できる状態で/);
+console.log('PASS: actual DailyPurchaseCosts component renders audited totals, unknowns, source scope and equipment; stale generation and offline states. SSR with mocked transport, not staging browser verification.');
+}
+void verify();

@@ -8,7 +8,7 @@ export function dailyPurchaseResult(month:string,result:AnalysisResult) {
   const request=dailyPurchaseRequest(month);
   if (result.status!=='ok') return result;
   if(result.target!=='acquisitions'||result.period?.start!==request.start||result.period?.end!==request.end) return {status:'error' as const};
-  if(!result.acquisitionDaily || result.metadata.acquisitionDailyVersion!==1) return {status:'missing' as const};
+  if(!result.acquisitionDaily || result.metadata.acquisitionDailyVersion!==2 || !result.acquisitionDaily.total) return {status:'missing' as const};
   return result;
 }
 export const purchaseYen=(value:number)=>'¥'+value.toLocaleString('ja-JP');
