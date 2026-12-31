@@ -1,3 +1,4 @@
+import {protectedStop,protectedPageMessage} from '@/lib/listing/soldPageGuard';
 import 'server-only';
 import {manualLinkedStop} from './econveni/manualStop';
 import {refreshSaleBinding} from './econveni/saleAdjustment';
@@ -12,6 +13,7 @@ import type {InventoryTransaction} from '@/lib/inventory/categoryPersistence';
 export async function stopListing(id:string,channel:EcChannel,actor:string,token?:string,pinnedTarget?:{productId:string;listingId:string},guard?:{checks:()=>Promise<InventoryTransaction>;beforeSend:()=>Promise<void>;claimToken?:string},reconcileOnly=false):Promise<EcReview>{
  const base:EcReview={inventoryId:id,channel,operation:'STOP',title:'',status:'BLOCKED',message:'停止結果を確認できません。'};
  if(!actor||!['BASE','YAHOO','MERCARI_SHOPS'].includes(channel))return base;
+ if(!reconcileOnly&&await protectedStop(id,channel))return {...base,message:protectedPageMessage};
  const manual=await manualLinkedStop(id,channel,actor,token,undefined,pinnedTarget,guard?.beforeSend,reconcileOnly);if(manual)return manual;
  if(!token)await refreshSaleBinding(id);
  const native=channel==='BASE'?await getChannelListing(id,'BASE'):null;

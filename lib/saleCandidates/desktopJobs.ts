@@ -67,6 +67,7 @@ export async function postSaleMercariComplete(input:{candidateId:string;inventor
 export async function postSaleMercari(input:{candidateId:string;inventoryId:string;inventoryVersion:string;externalId:string;title:string;targetQuantity:number;stockSnapshot?:import('./saleStock').SaleStockSnapshot}):Promise<{status:'DONE'|'WAIT'|'REVIEW'|'VERIFY_REQUIRED';nextAt?:number;message:string}> {
  const [item,candidate]=await Promise.all([getInventoryRaw(input.inventoryId),candidateStore().get(input.candidateId)]);
  if(!item||item.updatedAt!==input.inventoryVersion||candidate?.state!=='DONE'||candidate.result?.sourceId!==input.inventoryId||!candidate.orderId)return {status:'REVIEW',message:'在庫と注文の対応を確認してください。'};
+ if(candidate.channel==='MERCARI'&&input.targetQuantity===0)return {status:'REVIEW',message:'売却元のメルカリShopsページは停止できません。'};
  const existing=await desktopJobs.get(desktopJobs.id({purpose:'STOCK',candidateId:input.candidateId,externalId:input.externalId}));
  const stockSnapshot=await readSaleStock(item,candidate.result.remainingQuantity,input.stockSnapshot??existing?.stockSnapshot);
  if(stockSnapshot.quantity!==input.targetQuantity)return {status:'REVIEW',message:'別の保管場所を含む在庫数が変更されています。確認をやり直してください。'};

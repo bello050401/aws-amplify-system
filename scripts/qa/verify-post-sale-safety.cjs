@@ -19,7 +19,7 @@ const mods={
  '@/lib/inventory/soldOutInput':inputModule.exports,
  '@/lib/inventory/unlistedSaleGuard':{verifyUnlistedSale:async()=>{unlistedChecks++;if(unlistedGuardFailure)throw Error('local EC evidence remains');return []; }},
  '@/lib/saleCandidates/store':{candidateConfig:()=>({tableName:'candidates'}),candidateStore:()=>({get:async()=>candidate()})},
- './desktopJobs':{postSaleMercariComplete:async()=>false},'./automationStockLock':{releaseAutomationStock:async()=>{}},'@/lib/inventory/categoryPersistence':{inventoryDdb:{},inventoryTable:()=> 'Inventory',getInventoryRaw:async id=>({id,updatedBy:blankFromSync?'ZAICO暫定同期':'owner',quantity:blankFromSync?undefined:id==='source'?(sourceCount??(fullSale?2:remaining)):soldCount,deletedAt:deleted?'2026-10-31':null,isDeleted:nullDeletion?null:undefined,updatedAt:id==='sold'?(soldVersion??version):version,market:unlisted?'直接取引':'メルカリSHOP',externalProductId:soldOrder,customFields:{...(deferred?{__belloYahooPayment:{state:'WAITING',quantityDeferred:true,candidateId:'c',auctionId:'order',request:{quantity:2}}}:{}),__belloSale:{sourceInventoryId:saleIdentity?'source':'wrong',physicalQuantity:2,...(unlisted&&unlistedMarker?{withoutEconveniListing:true}:{})}}})},
+ './desktopJobs':{postSaleMercariComplete:async()=>false},'./automationStockLock':{releaseAutomationStock:async()=>{}},'@/lib/inventory/categoryPersistence':{inventoryDdb:{},inventoryTable:()=> 'Inventory',getInventoryRaw:async id=>({id,updatedBy:blankFromSync?'ZAICO暫定同期':'owner',quantity:blankFromSync?undefined:id==='source'?(sourceCount??(fullSale?2:remaining)):soldCount,deletedAt:deleted?'2026-10-31':null,isDeleted:nullDeletion?null:undefined,updatedAt:id==='sold'?(soldVersion??version):version,market:unlisted?'直接取引':market==='BASE'?'ベイス':market==='YAHOO'?'ヤフオク':'メルカリSHOP',externalProductId:soldOrder,customFields:{...(deferred?{__belloYahooPayment:{state:'WAITING',quantityDeferred:true,candidateId:'c',auctionId:'order',request:{quantity:2}}}:{}),__belloSale:{sourceInventoryId:saleIdentity?'source':'wrong',physicalQuantity:2,...(unlisted&&unlistedMarker?{withoutEconveniListing:true}:{})}}})},
  '@/lib/listing/econveni/saleAdjustment':{reviewSaleBinding:async()=>{if(reviewFailure)throw Object.assign(Error('fixture'),{code:'BUSY_OR_STOPPED'});return observation;},reviewSaleAdjustment:async()=>null,saleAdjustmentStarted:async()=>false},
  '@/lib/inventory/categories':{inventoryCategoryIds:()=>selling?['selling']:soldCategory?['sold']:[]},'@/lib/inventory/queries':{listCategories:async()=>[{id:'selling',name:'販売中'},{id:'sold',name:'売り切れ'}]},
  '@/lib/inventory/stockCountTitle':{stockCountTitle:(title,q)=>title.replace(/在庫[0-9]+/, '在庫'+q)},
@@ -51,9 +51,8 @@ const {reviewPostSale,executePostSale}=module.exports;const reset=()=>{paymentSt
   mods['./store'].candidateStore=()=>({get:async()=>({...candidate(),externalListingId:'order'})});
   plans.set('SALE_EC#c',{state:'REVIEW',token:'prior',rows:[{channel:'BASE',state:'VERIFY_REQUIRED',operation:'STOCK',adjustment:{channel:'BASE'}}]});
   const resumed=await reviewPostSale('c','owner');
-  assert.equal(resumed.rows.find(row=>row.channel==='YAHOO').state,'READY');
-  assert.equal(resumed.rows.find(row=>row.channel==='YAHOO').targetQuantity,1);
-  assert.equal(verified,1);
+  assert(!resumed.rows.some(row=>row.channel==='YAHOO'));
+  assert.equal(verified,0);
   assert.equal(calls.length,0);
   mods['./store'].candidateStore=originalGet;
   adapter.reviewSaleAdjustment=originalReview;
@@ -82,7 +81,7 @@ const {reviewPostSale,executePostSale}=module.exports;const reset=()=>{paymentSt
   observation={remote:{productId:'bound',channels:{BASE:{listingId:'BASE-id',state:'ACTIVE'},MERCARI_SHOPS:{listingId:'MERCARI_SHOPS-id',state:'ACTIVE'},YAHOO:{listingId:'order',state:'INACTIVE'}}},reviews:{}};
   mods['@/lib/listing/econveni/saleAdjustment'].reviewSaleAdjustment=async request=>({...request,quantity:1});
   const revived=await reviewPostSale('c','owner');
-  assert.equal(revived.rows.find(r=>r.channel==='YAHOO').targetQuantity,1);
+  assert(!revived.rows.some(r=>r.channel==='YAHOO'));
   plans.clear(); soldQuantity=0;
   await assert.rejects(()=>reviewPostSale('c','owner'),/数量または注文/);
   soldQuantity=null; matches.push('duplicate');
@@ -125,7 +124,7 @@ reset();remaining=3;market='YAHOO';soldVersion='v2';soldOrder='different';await 
 reset();remaining=3;market='YAHOO';fullSale=false;paymentState='WAITING';
 p=await reviewPostSale('c','owner');assert.equal(p.quantityDeferred,false);assert.equal(p.rows.find(r=>r.channel==='YAHOO').operation,'MANUAL');assert.equal(p.rows.find(r=>r.channel==='YAHOO').state,'BLOCKED');
 await executePostSale('c','owner',p.token,true);assert(!calls.some(c=>c[0]==='RELIST'));assert.equal(sourceCount,null);assert.equal(plans.get('SALE_EC#c').state,'ATTENTION');
-paymentState='APPLIED';p=await reviewPostSale('c','owner');assert.equal(p.rows.find(r=>r.channel==='YAHOO').operation,'RELIST');
+paymentState='APPLIED';p=await reviewPostSale('c','owner');assert(!p.rows.some(r=>r.channel==='YAHOO'));
 reset();remaining=0;market='YAHOO';fullSale=true;paymentState='WAITING';p=await reviewPostSale('c','owner');assert.equal(p.rows.length,2);assert(!p.rows.some(r=>r.channel==='YAHOO'));assert.equal(calls.length,0);await executePostSale('c','owner',p.token,true);assert.deepEqual(calls,[['STOP','BASE'],['STOP','MERCARI_SHOPS']]);
 reset();remaining=0;market='YAHOO';fullSale=true;paymentState='APPLIED';version='v2';p=await reviewPostSale('c','owner');await executePostSale('c','owner',p.token,true);assert.deepEqual(calls,[['STOP','BASE'],['STOP','MERCARI_SHOPS']]);
 
@@ -197,14 +196,22 @@ for(const saleChannel of ['BASE','YAHOO','MERCARI'])for(const count of [0,3]){
  mods['@/lib/listing/econveni/saleAdjustment'].executeSaleAdjustment=async input=>{calls.push(['RELIST',input.channel,input.remaining]);return {status:'DONE',message:'new page confirmed; old page retained',newListingId:'new-yahoo-id'};};
  let plan=await module.exports.reviewPostSaleCore(auto,'c','owner');
  const soldEc=saleChannel==='MERCARI'?'MERCARI_SHOPS':saleChannel;
+ // Replayed legacy rows must fail before any external operation.
+ const stored=plans.get('SALE_EC#c');
+ for(const operation of ['STOP','RELIST']){
+  plans.set('SALE_EC#c',{...stored,rows:[{operation,channel:soldEc,state:'READY',externalId:'sold'}]});
+  await assert.rejects(()=>module.exports.executePostSaleCore(auto,'c','owner',plan.token,true,true),/確認期限|販売先/);
+  assert.equal(calls.length,0);
+ }
+ plans.set('SALE_EC#c',stored);
  if(count===0){assert(!plan.rows.some(r=>r.channel===soldEc));assert(plan.rows.every(r=>r.operation==='STOP'));}
  else{
   assert(!plan.rows.some(r=>r.channel==='YAHOO'&&saleChannel!=='YAHOO'));
   assert(plan.rows.filter(r=>r.channel==='MERCARI_SHOPS').every(r=>r.operation==='STOCK'&&r.targetQuantity===3));
-  if(saleChannel==='YAHOO'){assert.equal(plan.rows.find(r=>r.channel==='YAHOO').operation,'RELIST');await assert.rejects(()=>module.exports.executePostSaleCore(auto,'c','owner',plan.token,true,false),/ガイドライン/);assert.equal(calls.length,0);}
+  if(saleChannel==='YAHOO')assert(!plan.rows.some(r=>r.channel==='YAHOO'));
  }
  const done=await module.exports.executePostSaleCore(auto,'c','owner',plan.token,true,true);assert.equal(done.state,count===0&&saleChannel!=='YAHOO'?'ATTENTION':'COMPLETE');if(count===0&&saleChannel!=='YAHOO'){assert.equal(done.rows.find(r=>r.channel==='YAHOO').state,'BLOCKED');assert.match(done.rows.find(r=>r.channel==='YAHOO').message,/手数料なし取消/);}assert(!calls.some(r=>r[0]==='STOP'&&r[1]==='YAHOO'));const once=calls.length;await module.exports.executePostSaleCore(auto,'c','owner',plan.token,true,true);assert.equal(calls.length,once);
- assert(calls.filter(r=>r[0]==='DESKTOP').every(r=>r[2]===count));if(saleChannel!=='YAHOO')assert(!calls.some(r=>r.includes('RELIST')));
+ assert(calls.filter(r=>r[0]==='DESKTOP').every(r=>r[2]===count));assert(!calls.some(r=>r.includes('RELIST')));
 }
 // Configured automatic STOP uses only the no-fee adapter; unknown children are read back on ordinary retry.
 let noFeeResult='DONE';const noFee={...auto,automaticYahooStop:async request=>{calls.push(['SAFE_YAHOO',request.externalId,request.reconcileOnly===true]);return {status:noFeeResult,message:'safe adapter result'};}};
@@ -356,7 +363,7 @@ let old=plans.get('SALE_EC#c');old.state='ATTENTION';old.rows=old.rows.filter(r=
 await assert.rejects(()=>module.exports.recoverBaseStopCore(auto,'c','owner','wrong','BASE-id'),/受付/);
 await assert.rejects(()=>module.exports.recoverBaseStopCore(auto,'c','owner',p.token,'other'),/受付/);
 const recovered=await module.exports.recoverBaseStopCore(auto,'c','owner',p.token,'BASE-id');assert.equal(recovered.rows[0].state,'READY');assert.notEqual(recovered.token,p.token);assert.equal(recovered.baseStopHistory[0].row.state,'VERIFY_REQUIRED');assert.equal(calls.length,0);
-const resultText='PASS: unknown BASE STOP exact official readback, active/error/identity rejection, binding guards and no resend; automatic Yahoo STOP fee HOLD including persisted/unknown plans; six seller/stock branches; absolute BASE stock; Yahoo relist authorization and old-page retention; unsold Yahoo untouched; desktop six-hour WAIT; exact payment successor rebase; background queue and stale/unknown outcome safety; unlisted full/partial local completion, no EC review/write, provenance rejection, linkage guard and preservation of existing EC plans.';
+const resultText='PASS: unknown BASE STOP exact official readback, active/error/identity rejection, binding guards and no resend; automatic Yahoo STOP fee HOLD including persisted/unknown plans; six seller/stock branches; absolute BASE stock; Yahoo relist prevention and old-page retention; unsold Yahoo untouched; desktop six-hour WAIT; exact payment successor rebase; background queue and stale/unknown outcome safety; unlisted full/partial local completion, no EC review/write, provenance rejection, linkage guard and preservation of existing EC plans.';
 fs.mkdirSync('artifacts/sale-shipping-link-20261031',{recursive:true});fs.writeFileSync('artifacts/sale-shipping-link-20261031/post-sale-safety.txt',resultText);console.log(resultText);
 })().catch(e=>{console.error(e);process.exitCode=1;});
 

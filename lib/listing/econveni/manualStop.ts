@@ -1,3 +1,4 @@
+import {protectedStop,protectedPageMessage} from '@/lib/listing/soldPageGuard';
 import 'server-only';
 import {GetCommand,ScanCommand,type ScanCommandInput} from '@aws-sdk/lib-dynamodb';
 import {econveniDatabase as db,ECONVENI_WORKFLOW_TABLE as table,econveniStore} from './runtimeStore';
@@ -26,6 +27,7 @@ export async function manualLinkedStop(id:string,channel:EcChannel,actor:string,
  if(!actor)return {...base,message:'ログイン状態を確認してください。'};
  try{
   const [item,snapshot]=await Promise.all([getInventoryRaw(id),db.send(new GetCommand({TableName:table,Key:{pk:'ECONVENI#OBSERVED_CATALOG'},ConsistentRead:true}))]);
+ if(!reconcileOnly&&await protectedStop(id,channel,item))return {...base,message:protectedPageMessage};
   if(!item||item.isDeleted||item.deletedAt)return base;
   const cached=preflight?.remote.channels[channel]??(snapshot.Item as ExternalSnapshot|undefined)?.products.find(p=>p.productId===link.productId)?.channels[channel];
   const prior=pinnedTarget?(await db.send(new GetCommand({TableName:table,Key:{pk:stopReceiptKey(id,channel)},ConsistentRead:true}))).Item as StopReceipt|undefined:undefined;

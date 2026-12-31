@@ -1,3 +1,4 @@
+import {protectedStop,protectedPageMessage} from '@/lib/listing/soldPageGuard';
 import 'server-only';
 import {randomUUID} from 'node:crypto';
 import sharp from 'sharp';
@@ -81,6 +82,7 @@ function display(state:EconveniWorkflow,channel:EconveniChannel){
 export async function econveniOperation(id:string,channel:EconveniChannel,operation:'PUBLISH'|'STOP',actor:string,token?:string,terms=false):Promise<EcReview>{
   let base:EcReview={inventoryId:id,channel,operation,title:'',status:'BLOCKED',message:'処理を確認できませんでした。'};
   try{
+ if(operation==='STOP'&&await protectedStop(id,channel))return {...base,message:protectedPageMessage};
     const restriction=await manualWriteRestriction(id,channel);if(restriction)return {...base,message:restriction};
     const prepared=operation==='PUBLISH'?await source(id):null;
     const store=econveniStore(id),session=new EconveniHttpSession();

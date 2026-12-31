@@ -1,4 +1,5 @@
 "use server";
+import {protectedStop,protectedPageMessage} from '@/lib/listing/soldPageGuard';
 import {econveniListingAction} from './econveniListing';
 import {manualWriteRestriction} from '@/lib/listing/econveni/manualWriteGuard';
 import {refreshSaleBinding} from '@/lib/listing/econveni/saleAdjustment';
@@ -147,6 +148,7 @@ export async function executeEcListingAction(
   const id = review.inventoryId;
   try {
     if(review.operation==='STOP'){
+      if(await protectedStop(id,review.channel))return {...failed,message:protectedPageMessage};
       const result=await manualLinkedStop(id,review.channel,(await getCurrentInventoryUserSub())??'',review.token);
       if(result){if(result.status==='DONE')revalidatePath('/inventory/listings');return result;}
     }
