@@ -5,7 +5,8 @@ export type NativeOperation='PUBLISH'|'CLEAR'|'STOP';
 export const NATIVE_LABEL={PUBLISH:'出',CLEAR:'消',STOP:'止'} as const;
 export const NATIVE_DESCRIPTION={PUBLISH:'eコンビニに保存した内容で出品',CLEAR:'eコンビニの出品番号を解除（ECの商品は残す）',STOP:'販売先の出品を終了'} as const;
 export type NativeRequest={inventoryId:string;productId:string;channel:EcChannel;operation:NativeOperation};
-export type NativeJob=NativeRequest & {id:string;actor:string;title:string;state:'EC_NATIVE_ACTIVE'|'EC_NATIVE_DONE'|'EC_NATIVE_ATTENTION';phase:'QUEUED'|'SENDING'|'COMPLETE'|'ATTENTION';fingerprint:string;inventoryVersion:string;stockFingerprint?:string;before:ExternalProduct;nextAt:number;createdAt:string;updatedAt:string;attempts:number;reason?:string;terms:boolean;result?:ExternalProduct};
+// New jobs always set the ByState sort key; only legacy persisted jobs may omit it.
+export type NativeJob=NativeRequest & {id:string;actor:string;title:string;state:'EC_NATIVE_ACTIVE'|'EC_NATIVE_DONE'|'EC_NATIVE_ATTENTION';phase:'QUEUED'|'SENDING'|'COMPLETE'|'ATTENTION';fingerprint:string;inventoryVersion:string;stockFingerprint?:string;before:ExternalProduct;nextAt:number;createdAt:string;receivedAt?:string;updatedAt:string;attempts:number;reason?:string;terms:boolean;result?:ExternalProduct};
 export function nativePublicationQuantity(remote:ExternalProduct,channel:EcChannel){return channel==='YAHOO'?remote.quantity:remote.publicationQuantities?.[channel];}
 export function nativeAllowed(request:NativeRequest,remote:ExternalProduct,item:{quantity?:number;saleEndDate?:string;isDeleted?:boolean;deletedAt?:string;listingPartition?:string;customFields?:unknown},protectedSale:boolean):string|null{
  if(!['BASE','YAHOO','MERCARI_SHOPS'].includes(request.channel)||!['PUBLISH','CLEAR','STOP'].includes(request.operation))return '操作を確認してください。';

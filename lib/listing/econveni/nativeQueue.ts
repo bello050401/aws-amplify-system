@@ -14,7 +14,13 @@ import {econveniCredentialStore} from './credentials';
 import {nativeAllowed,nativeResultMatches,nativePublicationQuantity,type NativeRequest,type NativeJob} from './nativeModel';
 import {manualLinkKey,type ExternalProduct} from './manualSyncModel';
 import {markInventoryPublished} from '../publicationCategory';
-export const nativeFingerprint=(remote:ExternalProduct,channel:NativeRequest['channel'],operation?:NativeRequest['operation'])=>{const {publicationQuantities,...common}=remote;return createHash('sha256').update(JSON.stringify({...common,...(channel==='YAHOO'||operation!=='PUBLISH'?{}:{publicationQuantity:publicationQuantities?.[channel]}),channels:{[channel]:remote.channels[channel]}})).digest('hex');};
+/** DynamoDB map keys are unordered; preserve all list order and fingerprint material. */
+function canonicalNativeMaterial(value:unknown):unknown{
+ if(Array.isArray(value))return value.map(canonicalNativeMaterial);
+ if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([key,item])=>[key,canonicalNativeMaterial(item)]));
+ return value;
+}
+export const nativeFingerprint=(remote:ExternalProduct,channel:NativeRequest['channel'],operation?:NativeRequest['operation'])=>{const {publicationQuantities,...common}=remote;const material={...common,...(channel==='YAHOO'||operation!=='PUBLISH'?{}:{publicationQuantity:publicationQuantities?.[channel]}),channels:{[channel]:remote.channels[channel]}};return createHash('sha256').update(JSON.stringify(canonicalNativeMaterial(material))).digest('hex');};
 const stockFingerprint=(item:NonNullable<Awaited<ReturnType<typeof getInventoryRaw>>>)=>createHash('sha256').update(JSON.stringify([item.name,item.quantity,item.saleEndDate,item.market,item.isDeleted,item.deletedAt,item.listingPartition,parseCustomFields(item.customFields)?.__belloYahooPayment])).digest('hex');
 let masterCache:{expires:number;rows:{id:string;name:string}[]}|undefined;
 async function workerCategories(){if(masterCache&&masterCache.expires>Date.now())return masterCache.rows;const rows:{id:string;name:string}[]=[];let key:Record<string,unknown>|undefined;do{const r=await db.send(new ScanCommand({TableName:inventoryTable('Category'),ProjectionExpression:'id,#n,isActive',ExpressionAttributeNames:{'#n':'name'},ExclusiveStartKey:key}));rows.push(...(r.Items??[]).filter(x=>x.isActive!==false).map(x=>({id:x.id,name:x.name})));key=r.LastEvaluatedKey;}while(key);masterCache={expires:Date.now()+60000,rows};return rows;}
@@ -67,7 +73,7 @@ export async function enqueueNative(r:NativeRequest&{requestId:string;fingerprin
  if(review.fingerprint!==r.fingerprint||review.inventoryVersion!==r.inventoryVersion)throw Error('確認後に商品が変更されました。もう一度確認してください。');
  if(r.channel==='YAHOO'&&r.operation==='PUBLISH'&&!r.terms)throw Error('Yahoo!オークションのガイドラインへの同意を確認してください。');
  const ctx=await context(r,shared),now=new Date().toISOString();
- const job:NativeJob={id,actor,inventoryId:r.inventoryId,productId:r.productId,channel:r.channel,operation:r.operation,title:review.title,fingerprint:r.fingerprint,inventoryVersion:r.inventoryVersion,stockFingerprint:stockFingerprint(ctx.item),before,terms:r.terms,state:'EC_NATIVE_ACTIVE',phase:'QUEUED',nextAt:0,createdAt:now,updatedAt:now,attempts:0};
+ const job:NativeJob={id,actor,inventoryId:r.inventoryId,productId:r.productId,channel:r.channel,operation:r.operation,title:review.title,fingerprint:r.fingerprint,inventoryVersion:r.inventoryVersion,stockFingerprint:stockFingerprint(ctx.item),before,terms:r.terms,state:'EC_NATIVE_ACTIVE',phase:'QUEUED',nextAt:0,createdAt:now,receivedAt:now,updatedAt:now,attempts:0};
  try{await db.send(new TransactWriteCommand({TransactItems:[
   {Put:{TableName:queueTable(),Item:job,ConditionExpression:'attribute_not_exists(id)'}},
   {Put:{TableName:table,Item:{...targetKey(r),jobId:id,active:true},ConditionExpression:'attribute_not_exists(active) OR active=:no',ExpressionAttributeValues:{':no':false}}},
@@ -123,7 +129,9 @@ export async function runNativeJob(job:NativeJob){
   }
   if(!await authorized(job.actor))throw Error('依頼したアカウントの編集権限が無効です。');
   const ctx=await context(job),remote=await session.readExternalProduct(job.productId);
-  if((job.stockFingerprint?stockFingerprint(ctx.item)!==job.stockFingerprint:ctx.item.updatedAt!==job.inventoryVersion)||nativeFingerprint(remote,job.channel,job.operation)!==job.fingerprint)throw Error('受付後に商品・数量・出品状態が変更されました。再確認してください。');
+  // Existing queued jobs retain their old order-sensitive hash. The durable
+  // before snapshot is the approved material; compare both sides canonically.
+  if((job.stockFingerprint?stockFingerprint(ctx.item)!==job.stockFingerprint:ctx.item.updatedAt!==job.inventoryVersion)||nativeFingerprint(remote,job.channel,job.operation)!==nativeFingerprint(job.before,job.channel,job.operation))throw Error('受付後に商品・数量・出品状態が変更されました。再確認してください。');
   const reason=nativeAllowed(job,remote,ctx.item,ctx.protectedSale);if(reason)throw Error(reason);
   if(job.operation==='PUBLISH')for(const id of ctx.siblingIds){const sibling=await session.readExternalProduct(id);if(sibling.channels[job.channel].state==='ACTIVE')throw Error('同じ在庫の別ページがこの販売先に出品中です。重複出品を防ぐため停止しました。');}
   const command=await session.nativePreview(job.productId,job.channel,job.operation);
