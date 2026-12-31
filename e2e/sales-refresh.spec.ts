@@ -26,9 +26,9 @@ for(const width of [390,1440])test(`sales refresh page preserves KPIs and indepe
  await page.context().addCookies([{name:'__inv_e2e_role',value:'ADMIN:'+token,url:baseURL!}]);
  await page.setViewportSize({width,height:900});
  await page.goto('/inventory/sales');
- await expect(page.getByRole('heading',{name:'売上',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'経営分析',level:1,exact:true})).toBeVisible();
  await expect(page.getByText('売上高',{exact:true}).first()).toBeVisible();
- await expect(page.getByText('直近12ヶ月の推移',{exact:true})).toBeVisible();
+ await expect(page.getByText('直近1年の推移',{exact:true})).toBeVisible();
  await expect(page.getByRole('region',{name:'日別仕入原価',exact:true})).toBeVisible();
  await expect(page.getByRole('region',{name:'今月の目標設定',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'数量帯を詳しく',exact:true})).toHaveCount(0);

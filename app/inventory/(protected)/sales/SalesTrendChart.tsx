@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { SalesTrendPoint } from "../../../../lib/inventory/salesViewTypes";
-import { inventoryTrendLabel } from "../../../../lib/inventory/salesInventoryTrend";
+import {type TrendPoint as SalesTrendPoint, trendInventoryLabel as inventoryTrendLabel, periodLabel,axisLabel,dotSize} from "../../../../lib/inventory/salesTrendPeriods";
 import { salesChart } from "../../../../lib/inventory/salesChart";
 
 
@@ -31,11 +30,12 @@ const PADDING = { top: 28, right: 16, bottom: 24, left: 8 };
  * しまうため。
  */
 export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
-  const WIDTH = Math.max(640, points.length * 30 + 68);
+  const WIDTH = 640;
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
   const { plotWidth, plotHeight, xFor, yFor, salesPath, profitPath, inventoryPath, inventoryYFor, inventoryMax, padding } = salesChart(points, WIDTH, HEIGHT);
 
+  const radius=dotSize(points.length,plotWidth);
   const hovered = hoverIndex != null ? points[hoverIndex] : null;
   const yen = (n: number) => `¥${n.toLocaleString("ja-JP")}`;
   const statusLabel = (status: SalesTrendPoint["status"]) => (status === "missing" ? "未集計" : status === "error" ? "取得エラー" : null);
@@ -54,19 +54,19 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
         <span className="flex items-center gap-1"><span className="inline-block h-0.5 w-3 bg-amber-600" aria-hidden />在庫金額（右軸・円）</span>
         {hovered && (
           <span className="ml-auto font-bold text-gray-700">
-            {hovered.year}年{hovered.month}月:{" "}
+            {periodLabel(hovered)}:{" "}
             {hovered.status === "ok"
               ? `売上高 ${yen(hovered.totalSales)} / 粗利益 ${yen(hovered.totalGrossProfit)}`
               : statusLabel(hovered.status)} / {inventoryTrendLabel(hovered)}
           </span>
         )}
       </div>
-      <div className="overflow-x-auto">
-      <svg style={{minWidth:points.length > 12 ? WIDTH : undefined}} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full" role="img" aria-label={"直近"+points.length+"ヶ月の売上高・粗利益・在庫金額推移"}>
+      <div>
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full" role="img" aria-label={(points[0]?.average?"3か月ごとの月平均":"直近"+points.length+"ヶ月")+"の売上高・粗利益・在庫金額推移"}>
         {/* 横軸ラベル(年またぎが分かるよう、1月は「2026/1」、それ以外は「3」のように表示) */}
         {points.map((p, i) => (
-          <text key={`x-${i}`} x={xFor(i)} y={HEIGHT - 6} textAnchor="middle" className="fill-gray-400" style={{ fontSize: 9 }}>
-            {p.month === 1 ? `${p.year}/${p.month}` : p.month}
+          <text key={`x-${i}`} x={xFor(i)} y={HEIGHT - 6} textAnchor={i===0?"start":"middle"} className="fill-gray-500" style={{ fontSize: 11 }}>
+            {axisLabel(p,i,points.length,plotWidth)}
           </text>
         ))}
 
@@ -84,14 +84,14 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
             <g key={`pt-${i}`}>
               {p.status === "ok" ? (
                 <>
-                  <circle cx={xFor(i)} cy={yFor(p.totalSales)} r={3} fill="#111827" />
-                  <circle cx={xFor(i)} cy={yFor(p.totalGrossProfit)} r={3} fill="#10b981" />
+                  <circle cx={xFor(i)} cy={yFor(p.totalSales)} r={radius} fill="#111827" />
+                  <circle cx={xFor(i)} cy={yFor(p.totalGrossProfit)} r={radius} fill="#10b981" />
                 </>
               ) : (
                 // 値を持たない月は塗りつぶさない輪1つだけ(0円の位置に点を打たない)。
-                <circle cx={xFor(i)} cy={yFor(0)} r={3} fill="white" stroke={ringColor} strokeWidth={1.5} />
+                <circle cx={xFor(i)} cy={yFor(0)} r={radius} fill="white" stroke={ringColor} strokeWidth={1.5} />
               )}
-              {p.inventory?.status === 'ok' && p.inventory.total !== undefined && <circle cx={xFor(i)} cy={inventoryYFor(p.inventory.total)} r={3} fill="#d97706" />}
+              {p.inventory?.status === 'ok' && p.inventory.total !== undefined && <circle cx={xFor(i)} cy={inventoryYFor(p.inventory.total)} r={radius} fill="#d97706" />}
               {/* ホバー/フォーカス用の透明な当たり判定列 — 点そのものは小さいため、月ごとに縦に細長い矩形を敷いて操作しやすくする。 */}
               <rect
                 x={xFor(i) - plotWidth / Math.max(points.length, 1) / 2}
@@ -103,11 +103,12 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
                 role="button"
                 aria-label={`${inventoryTrendLabel(p)} / ${
                   p.status === "ok"
-                    ? `${p.year}年${p.month}月: 売上高 ${yen(p.totalSales)}, 粗利益 ${yen(p.totalGrossProfit)}`
-                    : `${p.year}年${p.month}月: ${label}`
+                    ? `${periodLabel(p)}: 売上高 ${yen(p.totalSales)}, 粗利益 ${yen(p.totalGrossProfit)}`
+                    : `${periodLabel(p)}: ${label}`
                 }`}
                 onClick={() => setHoverIndex(i)}
                 onMouseEnter={() => setHoverIndex(i)}
+                onKeyDown={e=>{if(e.key==="Enter"||e.key===" ")setHoverIndex(i);}}
                 onMouseLeave={() => setHoverIndex(null)}
                 onFocus={() => setHoverIndex(i)}
                 onBlur={() => setHoverIndex(null)}
@@ -117,7 +118,7 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
                     `<title>`はHTMLのRCDATA要素でコメントが解釈されず生の
                     文字列になるため、hydrationがテキストノードを見つけられず
                     「Hydration failed」で落ちる(実際に売上画面で発生していた)。 */}
-                <title>{`${p.year}年${p.month}月: ${p.status === "ok" ? `売上高 ${yen(p.totalSales)} / 粗利益 ${yen(p.totalGrossProfit)}` : label} / ${inventoryTrendLabel(p)}`}</title>
+                <title>{`${periodLabel(p)}: ${p.status === "ok" ? `売上高 ${yen(p.totalSales)} / 粗利益 ${yen(p.totalGrossProfit)}` : label} / ${inventoryTrendLabel(p)}`}</title>
               </rect>
             </g>
           );

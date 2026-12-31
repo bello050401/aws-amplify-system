@@ -1,3 +1,4 @@
+import {quarterAverages,averageHint} from './salesTrendPeriods';
 import {useState} from 'react';
 import type {SalesSummaryView} from './salesViewTypes';
 
@@ -8,6 +9,7 @@ const label = (p:{year:number;month:number})=>p.year+'年'+p.month+'月';
 // Parent remounts on month or snapshot change. Each extra request is one existing 12-month summary.
 export function useSalesTrend(initial:Block,read:ReadYear) {
   const [history,setHistory]=useState<Block[]>([]);
+  const [interval,setIntervalMonths]=useState(1);
   const [years,setYears]=useState(1);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -38,10 +40,10 @@ export function useSalesTrend(initial:Block,read:ReadYear) {
     }catch{setError('過去の推移を取得できませんでした。もう一度期間を選んでください。');}
     finally{setBusy(false);}
   }
-  const choices=[1,2,3].filter(n=>n<=maxYears).map(n=>({n,text:n*12+'ヶ月'}));
-  if(years>3)choices.push({n:years-1,text:'1年短く'});
-  if(years>=3&&years<maxYears)choices.push({n:years+1,text:'さらに1年'});
+  const choices=Array.from({length:maxYears},(_,i)=>({n:i+1,text:(i+1)+'年'}));
+  const intervals=[{n:1,text:'1か月ごと'},{n:3,text:'3か月ごと'}];
   const range=points.length ? label(points[0])+' ～ '+label(points[points.length-1]) : '';
-  return {points,years,choices,select,busy,range,
+  return {points:interval===3?quarterAverages(points,first):points,years,choices,select,busy,range,
+    interval,setIntervalMonths,intervals,hint:interval===3?averageHint:'',
     note:busy?'読み込み中…':error||(years>=maxYears&&first?'売上記録は'+first.replace('-','年')+'月からです。':'')};
 }

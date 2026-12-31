@@ -30,7 +30,7 @@ test('native components preserve analysis state after opening a product',async (
   await expect(page.getByText('¥888,000',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('tab',{name:'在庫金額',exact:true})).toBeVisible();
   await expect(page.getByRole('tab',{name:'SKU内訳',exact:true})).toBeVisible();
-  await expect(page.getByText('直近12ヶ月の推移',{exact:true})).toBeVisible();
+  await expect(page.getByText('直近1年の推移',{exact:true})).toBeVisible();
   await expect(page.locator('path[stroke="#111827"]')).toHaveCount(1);
   const currentMonth = page.getByRole('button',{name:'2026年11月を選択',exact:true});
   await expect(currentMonth).toBeVisible();
