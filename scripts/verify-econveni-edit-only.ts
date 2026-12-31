@@ -30,7 +30,7 @@ async function formSecurity(){
 }
 async function httpSafety(){
  let current=markup,updates=0,reserves=0,body='',redirectFollowed=false;
- const login='<form method="post" action="https://member.e-conveni.net/login.php?action=process"><input name="users_account"><input name="users_passwd"></form>';
+ const login='<form method="post" action="https://member.e-conveni.net/login.php?action=process"><input name="users_account"><input type="password" name="users_passwd"><input type="hidden" name="server_name" value="smart10"></form>';
  const html=(text:string)=>new Response(text,{headers:{'content-type':'text/html;charset=utf-8'}});
  const transport:typeof fetch=async(input,init)=>{
   const target=String(input);
@@ -74,6 +74,58 @@ async function httpSafety(){
    followed=true;throw Error('forbidden login redirect');
   },{editOnly:true});
   await assert.rejects(strict.login({loginId:'user',password:'password'}));assert.equal(followed,false);
+ }
+ // The observed public form uses server_name=smart10 and a trailing empty '&'.
+ // Send only the fixed canonical endpoint; extra keys, aliases and routing remain closed.
+ for(const suffix of ['','&','&&'])for(const route of ['smart1','smart7','smart10','smart99']){
+  let credentialPosts=0;
+  const observed=login.replace('?action=process',`?action=process${suffix}`).replace('value="smart10"',`value="${route}"`);
+  const strict=new EconveniHttpSession(async(input,init)=>{
+   const target=String(input);if(target.includes('default.php'))return html(observed);
+   if(init?.method==='POST'){assert.equal(target,'https://member.e-conveni.net/login.php?action=process');const sent=new URLSearchParams(String(init.body));assert.equal(sent.get('server_name'),route);for(const key of ['server_name','users_account','users_passwd'])assert.equal(sent.getAll(key).length,1);assert.equal([...sent.keys()].length,3);credentialPosts++;return html('ok');}
+   if(target.includes('action=product_add'))return html(markup);throw Error('unexpected request');
+  },{editOnly:true});
+  await strict.login({loginId:'user',password:'password'});assert.equal(credentialPosts,1);
+ }
+ for(const extra of ['&operation=delete','&action=process','#delete','#']){
+  let credentialPosts=0;const strict=new EconveniHttpSession(async(input,init)=>{if(init?.method==='POST')credentialPosts++;return html(login.replace('?action=process',`?action=process${extra}`));},{editOnly:true});
+  await assert.rejects(strict.login({loginId:'user',password:'password'}));assert.equal(credentialPosts,0);
+ }
+ for(const routing of ['smart','smart0','smart00','smart01','smart100','other','smart10/','smart10\n',' smart10','https://evil.invalid','smart10&action=delete']){
+  let credentialPosts=0;const strict=new EconveniHttpSession(async(input,init)=>{if(init?.method==='POST')credentialPosts++;return html(login.replace('value="smart10"',`value="${routing}"`));},{editOnly:true});
+  await assert.rejects(strict.login({loginId:'user',password:'password'}));assert.equal(credentialPosts,0);
+ }
+ for(const changed of [login.replace('name="users_account"','type="hidden" name="users_account"'),login.replace('type="password"','type="hidden"'),login.replace('<input type="hidden" name="server_name" value="smart10">',''),login.replace('</form>','<input type="hidden" name="server_name" value="smart10"></form>'),login.replace('member.e-conveni.net','evil.invalid'),login.replace('member.e-conveni.net','user:pass@member.e-conveni.net'),login.replace('/login.php','/functions.php')]){
+  let credentialPosts=0;const strict=new EconveniHttpSession(async(input,init)=>{if(init?.method==='POST')credentialPosts++;return html(changed);},{editOnly:true});await assert.rejects(strict.login({loginId:'user',password:'password'}));assert.equal(credentialPosts,0);
+ }
+ for(const destination of ['https://smart.e-conveni.net/','https://smart.e-conveni.net/default.php'])for(const status of [302,303]){
+  let credentialPosts=0,landings=0;
+  const strict=new EconveniHttpSession(async(input,init)=>{
+   const target=String(input);
+   if(init?.method==='POST'){credentialPosts++;return new Response(null,{status,headers:{location:destination}});}
+   if(target===destination&&credentialPosts){landings++;assert.equal(init?.method,'GET');assert.equal(init?.body,undefined);return html('inert home');}
+   if(target==='https://smart.e-conveni.net/default.php')return html(login);
+   if(target.includes('action=product_add'))return html(markup);throw Error('unexpected request');
+  },{editOnly:true});
+  await strict.login({loginId:'user',password:'password'});assert.equal(credentialPosts,1);assert.equal(landings,1);
+ }
+ for(const destination of ['https://smart.e-conveni.net/?action=delete','https://smart.e-conveni.net/?','https://smart.e-conveni.net/#','https://smart.e-conveni.net/#delete','https://smart.e-conveni.net/functions.php?action=delete_product','https://member.e-conveni.net/','https://user:pass@smart.e-conveni.net/','https://evil.invalid/']){
+  let followed=false;const strict=new EconveniHttpSession(async(input,init)=>{
+   if(init?.method==='POST')return new Response(null,{status:302,headers:{location:destination}});
+   if(String(input)==='https://smart.e-conveni.net/default.php')return html(login);followed=true;throw Error('forbidden redirect');
+  },{editOnly:true});await assert.rejects(strict.login({loginId:'user',password:'password'}));assert.equal(followed,false);
+ }
+ for(const status of [307,308]){
+  let posts=0,followed=false;const strict=new EconveniHttpSession(async(input,init)=>{if(init?.method==='POST'){posts++;return new Response(null,{status,headers:{location:'https://smart.e-conveni.net/'}});}if(String(input)==='https://smart.e-conveni.net/default.php')return html(login);followed=true;throw Error('replayed credentials');},{editOnly:true});await assert.rejects(strict.login({loginId:'user',password:'password'}));assert.equal(posts,1);assert.equal(followed,false);
+ }
+ // The one approved auth redirect grants no permission to follow another GET redirect.
+ {
+  let rootGets=0,commandFollowed=false;const strict=new EconveniHttpSession(async(input,init)=>{
+   const target=String(input);if(target==='https://smart.e-conveni.net/default.php')return html(login);
+   if(init?.method==='POST')return new Response(null,{status:302,headers:{location:'https://smart.e-conveni.net/'}});
+   if(target==='https://smart.e-conveni.net/'){rootGets++;return new Response(null,{status:302,headers:{location:'https://smart.e-conveni.net/functions.php?action=delete_product'}});}
+   commandFollowed=true;throw Error('forbidden second hop');
+  },{editOnly:true});await assert.rejects(strict.login({loginId:'user',password:'password'}));assert.equal(rootGets,1);assert.equal(commandFollowed,false);
  }
 }
 function harness(){

@@ -342,10 +342,10 @@ export class EconveniHttpSession {
         const next = response.headers.get("location");
         if (!next) throw new EconveniHttpError("CONTRACT_CHANGED");
         if(this.options.editOnly){
-          // Only the credential exchange may redirect, and only to the inert home page.
+          // Only the credential exchange may redirect, and only to an exact inert landing page.
           // Every edit-only GET and update POST refuses redirects before any follow-up.
           const redirect=allowedUrl(next,url.href);
-          if(method!=='POST'||url.origin!==MEMBER||url.pathname!=='/login.php'||redirect.href!==SMART+'/default.php')throw new EconveniHttpError('CONTRACT_CHANGED');
+          if(method!=='POST'||url.origin!==MEMBER||url.pathname!=='/login.php'||![SMART+'/',SMART+'/default.php'].includes(redirect.href))throw new EconveniHttpError('CONTRACT_CHANGED');
         }
         // Never replay a credential POST to a redirect target.
         if (method === "POST" && [307, 308].includes(response.status)) throw new EconveniHttpError("CONTRACT_CHANGED");
@@ -370,11 +370,18 @@ export class EconveniHttpSession {
     const form = forms[0], action = allowedUrl(form.action);
     if (action.origin !== MEMBER || action.pathname !== "/login.php" || action.searchParams.get("action") !== "process" || form.method !== "POST") throw new EconveniHttpError("CONTRACT_CHANGED");
     if(this.options.editOnly){
-      if(action.href!==MEMBER+'/login.php?action=process'||form.enctype!=='application/x-www-form-urlencoded'||form.fields.some(f=>!['users_account','users_passwd','server_name'].includes(f.name)||form.fields.filter(x=>x.name===f.name).length!==1||f.name==='server_name'&&(f.type!=='hidden'||f.value!=='smart'))||form.fields.filter(f=>f.name==='users_account').length!==1||form.fields.filter(f=>f.name==='users_passwd').length!==1)throw new EconveniHttpError('CONTRACT_CHANGED');
+      // The normal login form has a trailing empty '&'. Compare its single
+      // semantic parameter, then send only the fixed canonical login endpoint.
+      // Public login pages select numbered smart7/smart10-style routing shards.
+      // This token comes only from that fresh form and cannot change our endpoint.
+      const params=[...action.searchParams];
+      if(action.href.includes('#')||params.length!==1||params[0][0]!=='action'||params[0][1]!=='process'||form.enctype!=='application/x-www-form-urlencoded'||form.fields.some(f=>!['users_account','users_passwd','server_name'].includes(f.name)||form.fields.filter(x=>x.name===f.name).length!==1||f.name==='server_name'&&(f.type!=='hidden'||f.value.trim()!==f.value||!/^smart(?:[1-9]|[1-9][0-9])$/.test(f.value))||f.name==='users_account'&&f.type!=='text'||f.name==='users_passwd'&&f.type!=='password')||['users_account','users_passwd','server_name'].some(name=>form.fields.filter(f=>f.name===name).length!==1))throw new EconveniHttpError('CONTRACT_CHANGED');
     }
-    const fields: [string, string][] = form.fields.filter(f => f.type === "hidden").map(f => [f.name, f.value]);
-    fields.push(["users_account", credentials.loginId], ["users_passwd", credentials.password]);
-    await this.request(action.href, "POST", encodeForm(fields));
+    const fields: [string, string][] = this.options.editOnly?
+      [['server_name',form.fields.find(f=>f.name==='server_name')!.value],['users_account',credentials.loginId],['users_passwd',credentials.password]]:
+      form.fields.filter(f => f.type === "hidden").map(f => [f.name, f.value]);
+    if(!this.options.editOnly)fields.push(["users_account", credentials.loginId], ["users_passwd", credentials.password]);
+    await this.request(this.options.editOnly?MEMBER+'/login.php?action=process':action.href, "POST", encodeForm(fields));
     const registration = await this.request(SMART + "/product.php?action=product_add");
     const registrationForms = readForms(registration).filter(f => f.fields.some(x => x.name === "products_name") && f.fields.some(x => x.name === "products_image"));
     if (registrationForms.length !== 1) {
