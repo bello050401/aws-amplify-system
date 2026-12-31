@@ -1,8 +1,33 @@
+import {acquisitionUnitPrice} from '../purchaseCost';
 import {selectInventoryValueRow} from '../inventoryValue';
 import {supplierKey} from '../usedGoodsLedgerEvidence';
 import {fields, acquisitionSources, manualAcquisitionLot, nonnegative, positive, readSources} from './normalize';
 import {sourceDay} from './period';
 import type {AcquisitionLot, AnalysisSource, Fact, PurchaseAuditEntry, MetadataRow} from './types';
+
+// Estimate only a standalone root, never a supplier-day row or a split copy.
+function estimate(row:AnalysisSource,supplier:string) {
+  const unit=positive(acquisitionUnitPrice(row));
+  const note=[row.note,row.adminMemo].join(' ').normalize('NFKC');
+  if(!unit||(row.transactionType?.trim()&&row.transactionType.trim()!=='買受')||
+     /返品|キャンセル|取消|取り消し|重複登録|仕入対象外/.test(note))return;
+  let count=1,reason='登録価格1件分（購入点数は未照合）';
+  const terms=note.match(/(\d+)点\s*([\d,]+)円購入/);
+  const bundle=note.match(/まとめて取引[、, ]*(\d+)点各([\d,]+)円/);
+  const purchased=positive(row.purchaseQuantity);
+  if(/山分け|共同購入|共同仕入/.test(note)){
+    if(!terms||!purchased||purchased>=Number(terms[1])||
+       Math.round(Number(terms[2].replaceAll(',',''))/Number(terms[1]))!==unit)return;
+    count=purchased;reason='共同購入の登録単価 × 自社購入数 '+count+'点';
+  }else if(bundle&&Number(bundle[2].replaceAll(',',''))===unit){
+    count=Number(bundle[1]);reason='購入メモの単価 × '+count+'点';
+  }else if(purchased&&row.sourceSystem!=='ZAICO'&&!/リステージ|トレファク|トレジャー/.test(supplier)){
+    count=purchased;reason='登録単価 × 購入数量 '+count+'点';
+  }
+  if(count>0&&Number.isSafeInteger(unit*count))return {
+    provisionalAmount:unit*count,provisionalBasis:reason+'（別記送料は除外）'
+  };
+}
 
 type Member={row:AnalysisSource;lot:AcquisitionLot|null;other:boolean};
 const sum=(values:(number|null)[])=>values.every(v=>v!==null)&&Number.isSafeInteger(values.reduce<number>((s,v)=>s+(v??0),0)) ? values.reduce<number>((s,v)=>s+v!,0) : null;
@@ -42,6 +67,23 @@ export function reconcilePurchaseDays(rows:readonly AnalysisSource[], workflows:
     const groupSupplier=member.lot?.source==='RESTAGE'?'リステージオークション':supplier;
     const key=member.lot?.source==='RESTAGE'||identified ? JSON.stringify([groupDate,groupSupplier]) : JSON.stringify([groupDate,groupSupplier,member.lot?.id??row.id]);
     groups.set(key,[...(groups.get(key)??[]),member]);
+  }
+  // Repeated import keys and separately registered bundled auction IDs may
+  // represent the same cost. Never include either as an extra estimate.
+  const duplicates=new Set<string>(),owner=new Map<string,string>();
+  for(const group of groups.values())for(const {row} of group){
+    const keys:string[]=[];
+    if(row.sourceSystem&&row.sourceInventoryId)keys.push(row.sourceSystem+':'+row.sourceInventoryId);
+    const yahoo=fields(sources.custom.get(row.id)?.__yahooPurchaseImport)?.auctionId;
+    if(typeof yahoo==='string')keys.push('auction:'+yahoo.replace(/^[a-z]/i,''));
+    for(const match of [row.note,row.adminMemo].join(' ').normalize('NFKC').matchAll(/(?:ヤフオク仕入れ:|オークションID:|ヤフオク商品ID:|[(](?=[a-z][0-9]{9,12}[)]とまとめて取引)) *[a-z]?([0-9]{9,12})(?![0-9])/gi)){
+      keys.push('auction:'+match[1]);
+    }
+    for(const key of keys){
+      const previous=owner.get(key);
+      if(previous&&previous!==row.id){duplicates.add(previous);duplicates.add(row.id);}
+      owner.set(key,row.id);
+    }
   }
   const reconciledGroups:Member[][]=[];
   for(const members of groups.values()) {
@@ -164,6 +206,10 @@ export function reconcilePurchaseDays(rows:readonly AnalysisSource[], workflows:
       if(members.some(m=>/送料.*(未確認|要確認|暫定)/.test(m.row.note??'')))entry.issues.push('仕入送料を要確認');
     }
     if(entry.status==='unresolved'&&members.some(m=>/返品|取消/.test(m.row.transactionType??'')))entry.issues.push('返品・取消の原本IDと差引数量・金額を要確認');
+    if(entry.status==='unresolved'&&entry.merchandiseAmount===null&&!conflict&&!daily&&members.length===1&&
+        !first.other&&!duplicates.has(first.row.id)&&!assignments.has(first.row.id)&&!restage&&(!first.lot||first.lot.source==='ZAICO'||first.lot.source==='BELLO_MANUAL')){
+      Object.assign(entry,estimate(first.row,supplier));
+    }
     entry.issues.sort();
     result.push(entry);
   }

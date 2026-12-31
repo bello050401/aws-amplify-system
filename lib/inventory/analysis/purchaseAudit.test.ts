@@ -345,3 +345,30 @@ test('conflicting payment cannot fall through to day quantity; equipment refunds
    settlement:{total:0,admission:0,freight:0,other:0,adjustments:[['123',-1000,-1]]}};
  assert.equal(applyPurchaseHistory(entries,[day])[0].merchandiseQuantity,null);
 });
+
+test('provisional purchase costs do not change verified totals or multiply by stock or a ledger quantity',()=>{
+  const base={sourceSystem:'ZAICO',transactionDate:'2026-12-02',transactionType:'買受'};
+  const rows=[
+    fixtureInventory('manual-est',54,50000,{...base,purchaseQuantity:6,note:'レシート'}),
+    fixtureInventory('joint-est',999,36117,{...base,purchaseQuantity:2,note:'6点216700円購入 山分け'}),
+    fixtureInventory('bundle-est',0,2000,{...base,purchaseQuantity:1,note:'まとめて取引、2点各2,000円',shippingCost:4510}),
+    fixtureInventory('gear-est',5,5000,{...base,categoryId:'office'}),
+    fixtureInventory('cancel-est',8,100000,{...base,note:'キャンセル'}),
+  ];
+  const group=daily(build(rows)).acquisitionDaily!;
+  assert.equal(group.total!.amount,0);
+  assert.equal(group.total!.provisionalCount,3);
+  assert.equal(group.total!.combinedAmount,126234);
+  assert.equal(group.points[0].provisionalAmount,126234);
+  assert.deepEqual(daily(build(rows.toReversed())).acquisitionDaily,group);
+});
+test('provisional unit estimates protect against duplicated IDs, unknown shared costs and daily totals',()=>{
+  const base={sourceSystem:'ZAICO',transactionDate:'2026-12-02',transactionType:'買受'};
+  const rows=[
+    fixtureInventory('x',1,36000,{...base,adminMemo:'ヤフオク商品ID：a1234567890'}),
+    fixtureInventory('y',1,36000,{...base,note:'ヤフオク仕入れ：1234567890'}),
+    fixtureInventory('z',6,216700,{...base,note:'共同購入',purchaseQuantity:6}),
+    fixtureInventory('ledger',12,3000,{...base,dailyPurchaseTotal:50000,purchaseQuantity:10})
+  ];
+  assert.equal(daily(build(rows)).acquisitionDaily!.total!.provisionalAmount,0);
+});

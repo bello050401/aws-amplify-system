@@ -93,6 +93,7 @@ export function decodePurchaseAudit(header:Header):PurchaseAuditEntry[]|undefine
     const audit=JSON.parse(gunzipSync(Buffer.from(header.purchaseAuditGzip,'base64'),{maxOutputLength:ANALYSIS_MAX_TARGET_BYTES}).toString('utf8')) as PurchaseAuditEntry[];
     const number=(v:unknown)=>v===null||Number.isSafeInteger(v);
     if(!Array.isArray(audit)||audit.some(e=>!e||typeof e.date!=='string'||dateOnly(e.date)!==e.date||typeof e.supplier!=='string'||
+      (e.provisionalAmount!==undefined&&(e.status!=='unresolved'||e.merchandiseAmount!==null||!Number.isSafeInteger(e.provisionalAmount)||e.provisionalAmount<=0||typeof e.provisionalBasis!=='string'))||
       !['confirmed','unresolved','excluded'].includes(e.status)||typeof e.basis!=='string'||
       ![e.inventoryIds,e.lotIds,e.issues].every(a=>Array.isArray(a)&&a.every(v=>typeof v==='string'))||
       ![e.amount,e.quantity,e.merchandiseAmount,e.merchandiseQuantity,e.otherAmount,e.otherQuantity,e.lots].every(number)))throw Error('ANALYSIS_AUDIT_INVALID');

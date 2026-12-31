@@ -12,3 +12,13 @@ export function dailyPurchaseResult(month:string,result:AnalysisResult) {
   return result;
 }
 export const purchaseYen=(value:number)=>'¥'+value.toLocaleString('ja-JP');
+
+type CostLine={amount:number;unknownAmount:number;records:number;combinedAmount?:number;provisionalAmount?:number;provisionalCount?:number};
+export function purchaseDisplay(line:CostLine) {
+  const count=line.provisionalCount??0, missing=line.unknownAmount-count;
+  const total=missing>0&&missing===line.records?'未確定':purchaseYen(line.combinedAmount??line.amount);
+  const estimate=count?'うち未照合 '+purchaseYen(line.provisionalAmount??0)+'（'+count+'件）':'';
+  const held=missing?'金額保留 '+missing+'件（合計外）':'';
+  const label=(count?'（暫定含む）':'')+(missing?'（確認できた分）':'');
+  return {total,estimate,held,label,confirmed:line.records===line.unknownAmount?'—':purchaseYen(line.amount)};
+}

@@ -45,7 +45,7 @@ export function applyPurchaseHistory(audit:PurchaseAuditEntry[],raw:unknown){
     const group=groups.get(key);
     if(!group)continue;
     if(receiptDigest(group)!==digest){
-      groups.set(key,group.map(e=>({...e,issues:[...e.issues,'仕入記録が照合後に変更されたため再確認が必要です。']})));
+      groups.set(key,group.map(e=>({...e,provisionalAmount:undefined,provisionalBasis:undefined,issues:[...e.issues,'仕入記録が照合後に変更されたため再確認が必要です。']})));
       continue;
     }
     const ids=new Set<string>();
@@ -95,7 +95,9 @@ export function applyPurchaseHistory(audit:PurchaseAuditEntry[],raw:unknown){
       if(day.unlinked.some(id=>!ids.has(id))||new Set(day.unlinked).size!==day.unlinked.length)throw Error('INVALID_UNLINKED_ID');
       for(const [id,hammer,units,pieces] of lines)if(day.unlinked.includes(id)&&!group.some(e=>e.lotIds.some(l=>decodeURIComponent(l).split(/[:#]/).includes(id)))){
         out.push({date,supplier:source==='RESTAGE'?'リステージオークション':'トレファクライブネットオークション',inventoryIds:[],lotIds:[source+':'+date+'#'+id],
-          status:'unresolved',basis:'落札原本にあり、商品登録との対応未確認。商品ID '+id,issues:['備品・キャンセル・共同購入等の区分確認まで合計対象外'],
+          status:'unresolved',basis:'落札原本にあり、商品登録との対応未確認。商品ID '+id,issues:['備品・キャンセル・共同購入等の区分は未確認'],
+          ...(group.every(e=>e.merchandiseAmount!==null)&&!day.lines.find(l=>l[0]===id)?.[4]
+            ?{provisionalAmount:Math.round(hammer*units*rate/1000),provisionalBasis:'商品登録未照合の落札明細（手数料等込み）'}:{}),
           amount:Math.round(hammer*units*rate/1000),quantity:pieces,merchandiseAmount:null,merchandiseQuantity:null,otherAmount:null,otherQuantity:null,lots:null});
       }
       continue;

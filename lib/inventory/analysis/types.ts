@@ -135,11 +135,13 @@ export type DetailResult =
 
 
 
-export interface AcquisitionDailyPoint { date:string; amount:number; gross:number; returns:number; quantity:number; lots:number; records:number; unknownAmount:number; unknownQuantity:number; unknownLots?:number }
-export interface AcquisitionDailySummary { points:AcquisitionDailyPoint[]; unlocatedRecords:number; audit?:PurchaseAuditEntry[]; total?:{amount:number;quantity:number;unknownAmount:number;unknownQuantity:number;records:number}; }
+interface ProvisionalAmounts { provisionalAmount?:number; provisionalCount?:number; combinedAmount?:number }
+export interface AcquisitionDailyPoint extends ProvisionalAmounts { date:string; amount:number; gross:number; returns:number; quantity:number; lots:number; records:number; unknownAmount:number; unknownQuantity:number; unknownLots?:number }
+export interface AcquisitionDailySummary { points:AcquisitionDailyPoint[]; unlocatedRecords:number; audit?:PurchaseAuditEntry[]; total?:ProvisionalAmounts & {amount:number;quantity:number;unknownAmount:number;unknownQuantity:number;records:number}; }
 
 /** Supplier-day evidence is not a product lot or a category allocation. */
 export interface PurchaseAuditEntry {
+  provisionalAmount?:number; provisionalBasis?:string;
   date:string; supplier:string; inventoryIds:string[]; lotIds:string[];
   status:'confirmed'|'unresolved'|'excluded'; basis:string; issues:string[];
   amount:number|null; quantity:number|null;
