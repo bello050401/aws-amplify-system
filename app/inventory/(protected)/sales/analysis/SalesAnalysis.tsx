@@ -211,7 +211,7 @@ export function AnalysisResultView({data,retry,request,metric,detailed,toggleBan
       {period && <p>{period.start.replaceAll('-','/')} ～ {period.end.replaceAll('-','/')}{period.partial ? '（途中）' : ''}</p>}
       <p>{formatJstDateTime(metadata.asOf)} JST 時点</p>
       <p>{metadata.amountBasis}</p>
-      {acquisition && <p>商品として仕入れた分を集計しています。販売済み・業販予定分を含みます。{metadata.unlocatedAcquisitionRecords > 0 && ' 仕入日や元明細を確認できない記録 '+metadata.unlocatedAcquisitionRecords.toLocaleString('ja-JP')+'件。'}</p>}
+      {acquisition && <p>販売済み・業販予定含む{metadata.unlocatedAcquisitionRecords > 0 && ' 仕入日や元明細を確認できない記録 '+metadata.unlocatedAcquisitionRecords.toLocaleString('ja-JP')+'件。'}</p>}
       {unknownList.some(([,count])=>count>0) && <p>{unknownList.filter(([,count])=>count>0).map(([label,count])=>label+' '+count.toLocaleString('ja-JP')+'件').join(' · ')}</p>}
       {gross && <p>円グラフは返品前の構成です。返品・取消 {formatMetric(returned,metric)} · 差引 {formatMetric(net,metric)}</p>}
       {target === 'retailReference' && <p>確認済みの小売実績の参考配分。販路未確認 {data.referenceExclusions.unknownChannel}件 · 原価未確認 {data.referenceExclusions.unknownCost}件 · 取得元未確認 {data.referenceExclusions.unverifiedOrigin}件 · その他の対象外 {data.referenceExclusions.excluded}件（対象外の売上 {formatMetric(data.referenceExclusions.salesAmount,'amount')}）</p>}
@@ -229,7 +229,7 @@ export function AnalysisResultView({data,retry,request,metric,detailed,toggleBan
     {target === 'sales' && <WholesaleSales key={metadata.generation+':'+period?.start+':'+period?.end} summary={data.wholesale}/>}
     {metric === 'skus' && showSkuNotes && <details className="analysis-sku-notes">
       <summary>SKUの集計方法</summary>
-      <p>管理SKUごとに1 SKUとして集計します。</p>
+
       {(summary.unknownSkuRecords ?? 0) > 0 && <p>管理SKUが未登録の在庫 {summary.unknownSkuRecords?.toLocaleString('ja-JP')}件は集計の対象外です。</p>}
     </details>}
   </section>;

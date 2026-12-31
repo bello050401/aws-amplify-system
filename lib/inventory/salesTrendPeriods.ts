@@ -47,7 +47,7 @@ export function periodLabel(p:TrendPoint){
 export function trendInventoryLabel(p:TrendPoint){
   const v=p.inventory;
   if(v?.status!=='ok'||v.total===undefined)return inventoryTrendLabel(p);
-  const total=p.average?'平均在庫金額 ¥'+v.total.toLocaleString('ja-JP')+'（'+p.average.inventoryCount+'か月分）'+(v.estimated?'推計含む':''):inventoryTrendLabel(p);
+  const total=p.average?'平均在庫金額 ¥'+v.total.toLocaleString('ja-JP')+'（'+p.average.inventoryCount+'か月分）'+(v.estimated?'推計含む':''):'在庫金額 ¥'+v.total.toLocaleString('ja-JP')+(v.estimated?'（推計）':v.current?'（途中）':'');
   const selling=v.selling===undefined?'データなし':'¥'+v.selling.toLocaleString('ja-JP')+
     (p.average?'（'+p.average.sellingCount+'か月分）':'')+(v.sellingEstimated?(p.average?'推計含む':'（推計）'):'');
   return total+' / 販売中 '+selling;

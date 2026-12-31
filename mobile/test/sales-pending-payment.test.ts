@@ -32,7 +32,7 @@ test('full-width unpaid tile shows current registered-price subtotal and disclos
   assert.ok(tile);assert.match(text(tile),/入金待ち ¥42,350【¥42,450】 価格未登録1件/);
   const group=nodes(tree).find(n=>n.props.children===tile);
   assert.ok(group);assert.equal(nodes(group).filter(n=>n.type==='View').length,2);assert.doesNotMatch(text(tree),/送料（参考）/);
-  assert.match(text(tree),/入金待ちは集計時点の全件です。/);ui.dispose();
+  assert.match(text(tree),/入金待ち（全期間）/);ui.dispose();
 });
 
 test('current pending amount remains available for missing historical month; zero, unpriced and unaggregated differ',async()=>{
@@ -45,7 +45,7 @@ test('current pending amount remains available for missing historical month; zer
   ] as const){
     const ui=harness(),props={...baseProps,legacyMonth:{year:2026,month:11},load:async()=>response(pending,11,'missing')};
     ui.render(props);await flush();const tree=ui.render(props);assert.match(text(pendingTile(tree)),expected);
-    assert.match(text(tree),/この月は未集計/);assert.match(text(tree),/集計時点の全件/);ui.dispose();
+    assert.match(text(tree),/この月は未集計/);assert.match(text(tree),/入金待ち（全期間）/);ui.dispose();
   }
 });
 

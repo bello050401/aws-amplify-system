@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import {type TrendPoint as SalesTrendPoint, trendInventoryLabel as inventoryTrendLabel, stockEstimateHint,periodLabel,axisLabel,dotSize} from "../../../../lib/inventory/salesTrendPeriods";
+import {type TrendPoint as SalesTrendPoint, trendInventoryLabel as inventoryTrendLabel,periodLabel,axisLabel,dotSize} from "../../../../lib/inventory/salesTrendPeriods";
 import { salesChart } from "../../../../lib/inventory/salesChart";
 
 
@@ -123,7 +123,6 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
           <div>{inventoryTrendLabel(hovered)}</div>
         </>:'グラフにマウスを合わせるか、タップすると内訳を表示します。'}
       </div>
-      {points.some(p=>p.inventory?.estimated||p.inventory?.sellingEstimated)&&<p className="mt-2 text-xs text-gray-500">{stockEstimateHint}</p>}
       </div>
     </div>
   );

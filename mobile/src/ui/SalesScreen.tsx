@@ -135,7 +135,7 @@ function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,l
         {loaded.pendingUnavailable&&<Text style={s.hint}>未入金額を確認できないため、着地予測は算出できません。</Text>}
         {loaded.forecastUnavailable?<Text style={s.hint}>集計日時を確認できないため、着地予測は算出できません。</Text>:null}
         <View style={s.tiles}>{totals&&[["売上高",yen(totals.totalSales)],["原価",yen(totals.totalCost)],["粗利益",yen(totals.totalProfit)],["原価率",totals.costRate.toFixed(1)+"%"],["販売件数",totals.count+"件"],["平均販売単価",yen(totals.averageSalePrice)]].map(([label,value])=>tile(label,view.status==="ok"?value:"—"))}</View><View style={s.tiles}>{tile('入金待ち',pendingValue+(loaded.combined!=null?"【"+yen(loaded.combined)+"】":""),pendingNote)}</View>
-        <Text style={s.note}>{loaded.combined!=null?"【 】内は今月の売上高＋未入金額です。":""}入金待ちは集計時点の全件です。金額は全期間の価格登録済み分です。</Text>
+        <Text style={s.note}>{loaded.combined!=null?"【 】売上＋未入金　":""}入金待ち（全期間）</Text>
         <Text style={s.note}>{disposalSummaryLabel(view.disposalSummary)}</Text>
         <View style={s.chart}><SalesTrendPanel key={[month.year,month.month,view.aggregateGeneration,view.aggregateRebuiltAt].join("-")} initial={view} read={async(y,m)=>(await load(y,m)).view}/></View>
         {analysisState.tab==='sales' && <NativeAnalysis state={{...analysisState,preset:'month',saleMonth:month.year+'-'+String(month.month).padStart(2,'0')}} change={onAnalysisChange} ports={analysis} offline={offline} onOpen={onOpen} today={analysisToday} salesGeneration={view.aggregateGeneration}/>}

@@ -9,12 +9,11 @@ const yen = (value:number|null) => value===null ? '—' : value.toLocaleString('
 export function WholesaleSales({summary}:{summary?:WholesaleSummary}) {
   return <section className="analysis-card wholesale-sales" aria-label="業販売上">
     <h2>業販売上</h2>
-    <p className="analysis-note">リステージ・トレファク業者間・バッタヤ・その他の業者。上で選択した売上期間の販売終了日で集計しています。</p>
     {!summary ? <p role="status">業販の集計は更新待ちです。</p> : <>
       <div className="wholesale-totals">
         {[['売上（手数料控除後）',yen(summary.sales)],['原価',yen(summary.cost)],['粗利',yen(summary.profit)],['原価率',summary.costRate===null?'—':summary.costRate.toFixed(1)+'%']].map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}
       </div>
-      <p className="analysis-note">{summary.records.toLocaleString('ja-JP')}件 · 登録された販売手数料を控除。原価は登録購入金額の合計です。</p>
+      <p className="analysis-note">{summary.records.toLocaleString('ja-JP')}件</p>
       <table className="wholesale-table">
         <caption>販売先別の業販売上</caption>
         <thead><tr>{['販売先','売上（手数料控除後）','原価','粗利','原価率'].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -47,6 +46,5 @@ function WholesaleTrend({points}:{points:WholesaleSummary['points']}) {
     <label className="analysis-field">日別金額を確認<select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">日付を選択</option>{points.map(p=><option key={p.date}>{p.date}</option>)}</select></label>
     {chosen && <p aria-live="polite" className="analysis-note">{chosen.date} · 当日売上 {yen(chosen.sales)} · 当日原価 {yen(chosen.cost)} · 累計売上 {yen(cumulativeChosen?.sales??null)} · 累計原価 {yen(cumulativeChosen?.cost??null)}</p>}
     <details><summary>日別金額の一覧</summary><table className="wholesale-table"><caption>業販の日別売上・原価（円）</caption><thead><tr><th scope="col">日付</th><th scope="col">売上（手数料控除後）</th><th scope="col">原価</th></tr></thead><tbody>{points.map(point=><tr key={point.date}><th scope="row">{point.date}</th><td data-label="売上">{yen(point.sales)}</td><td data-label="原価">{yen(point.cost)}</td></tr>)}</tbody></table></details>
-    <p className="analysis-note">選択期間の初日からの累計売上と、その売上に対応する累計原価を共通の円軸で表示します。売上・原価が0円の日は前日と同額です。未確認の金額がある系列は、その日以降の累計を「—」とし、線を描きません。</p>
   </div>;
 }

@@ -1,6 +1,6 @@
 "use client";
 import {useState} from 'react';
-import {barAmount,barDetail,barYear,barsHint,type SalesBar} from '@/lib/inventory/salesBars';
+import {barAmount,barDetail,barYear,type SalesBar} from '@/lib/inventory/salesBars';
 import {readSalesTrendYear} from '@/app/actions/salesTrend';
 import {useSalesTrend} from '@/lib/inventory/useSalesTrend';
 import type {SalesSummaryView} from '@/lib/inventory/salesViewTypes';
@@ -24,11 +24,9 @@ export function SalesTrendPanel({initial}:{initial:SalesSummaryView}){
         </label>
       </div>
     </div>
-    <p className="my-2 text-xs text-gray-600" aria-live="polite">{t.range}　{t.note}</p>
-    {t.hint&&<p className="mb-2 text-xs text-gray-500">{t.hint}</p>}
+    <p className="my-2 text-xs text-gray-600" aria-live="polite">{t.range}</p>
     <SalesTrendChart key={t.years+'-'+t.interval} points={t.points}/>
     {initial.salesBars?.years.length ? <div className="mt-5 border-t pt-4">
-      <p className="text-xs leading-5 text-gray-500">売上記録の開始から選択月まで。{barsHint}</p>
       <BarChart title="半年ごとの売上高" bars={initial.salesBars.halves}/>
       <BarChart title="年商" bars={initial.salesBars.years}/>
     </div> : <p className="mt-3 text-xs text-gray-500">半年ごとの売上高・年商は集計データがありません。</p>}

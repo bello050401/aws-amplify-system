@@ -94,7 +94,7 @@ export function NativeAnalysis({state,change,ports,offline,onOpen,today=jstDay()
         <Text style={s.total}>{unknown ? '—' : formatMetric(summary.amount,'amount')}</Text>
         {target === 'acquisitions' && <>
           <Text style={s.note}>確認できた仕入数量 {formatMetric(summary.quantity,'quantity')} · {formatMetric(summary.lots,'lots')}</Text>
-          <Text style={s.note}>商品として仕入れた分を集計しています。販売済み・業販予定分を含みます。{metadata.unlocatedAcquisitionRecords > 0 && ' 仕入日や元明細を確認できない記録 '+metadata.unlocatedAcquisitionRecords+'件。'}</Text>
+          <Text style={s.note}>販売済み・業販予定含む{metadata.unlocatedAcquisitionRecords > 0 && ' 仕入日や元明細を確認できない記録 '+metadata.unlocatedAcquisitionRecords+'件。'}</Text>
         </>}
         {period && <Text style={s.note}>{period.start.replace(/-/g,'/')} ～ {period.end.replace(/-/g,'/')}{period.partial ? '（途中）' : ''}</Text>}
         <Text style={s.note}>{formatJstDateTime(metadata.asOf)} JST 時点</Text>
@@ -200,8 +200,8 @@ function NativeComparison({current,prior,currentRequest,priorRequest,metric,deta
         </View>)}
         {(current.summary.unknown.cost>0 || prior.summary.unknown.cost>0) && metric==='amount' && <Text style={s.note}>確認できた原価で比較しています。原価未登録：過去 {prior.summary.unknown.cost}件・現在 {current.summary.unknown.cost}件。</Text>}
         {metric==='skus' && ((current.summary.unknownSkuRecords??0)>0 || (prior.summary.unknownSkuRecords??0)>0) && <Text style={s.note}>管理SKU未登録のため対象外：過去 {prior.summary.unknownSkuRecords??0}件・現在 {current.summary.unknownSkuRecords??0}件。</Text>}
-        {categoryCounts && <Text style={s.note}>SKU数はSKU内訳と同じ分類です。分類が異なる同一SKUは未分類に含むため、各行の合計は全体と一致しない場合があります。</Text>}
-        <Text style={s.note}>{dimension==='skuHoldingCount'?skuHoldingNote:metric==='amount'?inventoryCompositionNote(metric):'管理SKUごとに1 SKUとして集計します。'} 増減は現在−過去、ptは構成比の差です。</Text>
+        {categoryCounts && <Text style={s.note}>複数分類のSKUは未分類に集約</Text>}
+        <Text style={s.note}>{dimension==='skuHoldingCount'?skuHoldingNote:metric==='amount'?inventoryCompositionNote(metric):'SKU単位'}</Text>
       </View>;
     })}
   </View>;

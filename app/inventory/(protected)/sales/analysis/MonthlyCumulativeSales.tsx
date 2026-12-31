@@ -33,6 +33,5 @@ export function MonthlyCumulativeSales({data}:{data?:CumulativeSales}){
     </svg>
     <label className="analysis-field">比較する日<select aria-label="累計売上を比較する日" value={activeDay} onChange={event=>setSelected(Number(event.target.value))}>{Array.from({length:31},(_,i)=><option key={i} value={i+1}>{i+1}日</option>)}</select></label>
     <div className="cumulative-tooltip" role="status" aria-live="polite"><strong>{activeDay}日時点の累計</strong>{months.map((m,index)=><div key={m.label} style={{color:colors[index]}}><span>{m.label}{hidden.includes(m.label)?'（非表示）':''}</span><strong>{money(m.values[activeDay-1])}</strong></div>)}</div>
-    <p className="analysis-note">売上のない日は前日までの累計を維持（初日は0円）。未集計・未来日・その月にない日は「—」。凡例で線を切り替え、グラフに触れるか日付を選んで比較できます。</p>
   </section>;
 }

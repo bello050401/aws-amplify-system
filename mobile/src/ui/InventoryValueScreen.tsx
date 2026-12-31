@@ -45,7 +45,7 @@ function Breakdown({value:v,metric,comparison}:{value:InventoryValue;metric:Work
         <View style={s.pair}>{(['prior','current'] as const).map(period=><View key={period} style={s.cell}><Text numberOfLines={1} adjustsFontSizeToFit style={s.comparisonValue}>{cell(row[period].value)}</Text><CountLine>{countLabel(row[period].quantity,row[period].skuCount)}</CountLine><Text style={s.date}>{percent(row[period].percent)}</Text></View>)}<View style={s.cell}><Text numberOfLines={1} adjustsFontSizeToFit style={s.comparisonValue}>{signedChange(row.change,display)}</Text><CountLine>{countChange(row.quantityChange,row.skuChange)}</CountLine><Text style={s.date}>{formatPercentagePointDelta(row.points)}</Text></View></View>
       </View>)}
       {amount&&(v.unpricedCount>0||prior.unpricedCount>0)&&<Text style={s.note}>確認できた原価で比較しています。原価未登録：過去 {prior.unpricedCount}件・現在 {v.unpricedCount}件。</Text>}
-      <Text style={s.note}>区分をまたぐSKUは各区分に含みます。総SKUは重複を除いて数えます。</Text><Text style={s.note}>カテゴリ別と同じ {comparison.day.replace(/-/g,'/')} の記録です。増減は現在−過去、ptは構成比の差です。</Text>
+      <Text style={s.note}>比較日 {comparison.day.replace(/-/g,'/')}</Text>
     </View>;
   }
   return <View style={s.card}>
@@ -57,7 +57,6 @@ function Breakdown({value:v,metric,comparison}:{value:InventoryValue;metric:Work
       <View style={{flex:1}}><Text style={s.label}>{g.label}</Text></View>
       <View style={{alignItems:'flex-end',flexShrink:1}}><Text numberOfLines={1} adjustsFontSizeToFit style={s.amount}>{unknown ? '—' : display(g[metric])}</Text><CountLine>{countLabel(g.quantity,g.skuCount)}</CountLine><Text style={s.date}>{unknown ? '—' : (total?(g[metric]/total*100).toFixed(1):'0.0')+'%'}</Text></View>
     </View>)}</View>
-    <Text style={s.note}>区分をまたぐSKUは各区分に含みます。総SKUは重複を除いて数えます。</Text>
   </View>;
 }
 export function InventoryValueScreen({load,offline,month,setMonth,analysis,analysisView,comparison,header}:{header?:React.ReactNode;load:(month?:string)=>Promise<InventoryValueView>;offline:boolean;month?:string;setMonth:(month?:string)=>void;analysis?:React.ReactNode;analysisView?:InventoryValueView;comparison?:WorkflowComparison}) {

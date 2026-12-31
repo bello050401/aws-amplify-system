@@ -13,10 +13,9 @@ export function NativeWholesaleSales({summary}:{summary?:WholesaleSummary}) {
   const cumulativePoint=chart.cumulative[selectedIndex];
   return <View accessibilityLabel="業販売上" style={s.card}>
     <Text accessibilityRole="header" style={s.heading}>業販売上</Text>
-    <Text style={s.note}>リステージ・トレファク業者間・バッタヤ・その他の業者。上で選択した売上期間の販売終了日で集計しています。</Text>
     {!summary ? <Text style={s.note}>業販の集計は更新待ちです。</Text> : <>
       <View style={s.totals}>{[['売上（手数料控除後）',yen(summary.sales)],['原価',yen(summary.cost)],['粗利',yen(summary.profit)],['原価率',summary.costRate===null?'—':summary.costRate.toFixed(1)+'%']].map(([label,value])=><View key={label} style={s.tile}><Text style={s.note}>{label}</Text><Text style={s.value}>{value}</Text></View>)}</View>
-      <Text style={s.note}>{summary.records}件 · 登録された販売手数料を控除。原価は登録購入金額の合計です。</Text>
+      <Text style={s.note}>{summary.records}件</Text>
       <View accessibilityLabel="販売先別の業販売上" style={{gap:12}}>
         <Text accessibilityRole="header" style={s.heading}>販売先別の業販売上</Text>
         {[...summary.markets,{label:'合計',...summary}].map(row=><View key={row.label} style={{borderTopWidth:1,borderColor:'#e0e8e2',paddingTop:8,gap:5}}>
@@ -38,7 +37,6 @@ export function NativeWholesaleSales({summary}:{summary?:WholesaleSummary}) {
           <SvgText x={chart.left} y={215} fontSize={12} fill="#526359">{points[0]?.date}</SvgText><SvgText x={660-chart.right} y={215} fontSize={12} fill="#526359" textAnchor="end">{points[points.length-1]?.date}</SvgText>
         </Svg>
         {point&&<><Text accessibilityLiveRegion="polite" style={s.note}>{point.date} · 当日売上 {yen(point.sales)} · 当日原価 {yen(point.cost)} · 累計売上 {yen(cumulativePoint?.sales??null)} · 累計原価 {yen(cumulativePoint?.cost??null)}</Text><View style={s.controls}>{[['前の日',-1],['次の日',1]].map(([label,delta])=><Pressable key={label} accessibilityRole="button" accessibilityLabel={String(label)} disabled={selectedIndex+Number(delta)<0||selectedIndex+Number(delta)>=points.length} onPress={()=>setIndex(selectedIndex+Number(delta))} style={s.button}><Text style={s.note}>{label}</Text></Pressable>)}</View></>}
-        <Text style={s.note}>選択期間の初日からの累計売上と、その売上に対応する累計原価を共通の円軸で表示します。売上・原価が0円の日は前日と同額です。未確認の金額がある系列は、その日以降の累計を「—」とし、線を描きません。</Text>
       </>}
     </>}
   </View>;

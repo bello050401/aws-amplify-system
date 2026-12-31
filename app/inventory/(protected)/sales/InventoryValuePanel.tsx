@@ -9,7 +9,6 @@ const yen=(n:number)=>'¥'+n.toLocaleString('ja-JP');
 const counts=(quantity:number|null|undefined,sku:number|null|undefined)=>`${quantity==null?'—':quantity.toLocaleString('ja-JP')}点・${sku==null?'—':sku.toLocaleString('ja-JP')} SKU`;
 const countDelta=(quantity:number|null,sku:number|null)=>`${signedChange(quantity,n=>n.toLocaleString('ja-JP')+'点')}・${signedChange(sku,n=>n.toLocaleString('ja-JP')+' SKU')}`;
 const countStyle={fontSize:'clamp(8px,2.2vw,11px)',whiteSpace:'nowrap' as const,fontWeight:400};
-const skuScopeNote='区分をまたぐSKUは各区分に含みます。総SKUは重複を除いて数えます。';
 export function WorkflowBreakdownComparison({value,comparison,metric}:{value:InventoryValue;comparison:WorkflowComparison;metric:WorkflowMetric}) {
   const title=metric==='amount'?'作業状況別の在庫金額':'作業状況別の在庫数量';
   const display=(n:number)=>metric==='amount'?yen(n):n.toLocaleString('ja-JP')+'点';
@@ -41,7 +40,6 @@ export function WorkflowBreakdownComparison({value,comparison,metric}:{value:Inv
       </div>)}
     </div>
     {metric==='amount'&&(value.unpricedCount>0||prior.unpricedCount>0)&&<p className="analysis-note">確認できた原価で比較しています。原価未登録：過去 {prior.unpricedCount}件・現在 {value.unpricedCount}件。</p>}
-    <p className="analysis-note">増減は現在−過去、ptは構成比の差です。</p><p className="analysis-note">{skuScopeNote}</p>
   </section>;
 }
 function Breakdown({value:v,metric}:{value:InventoryValue;metric:'amount'|'quantity'}) {
@@ -64,7 +62,6 @@ function Breakdown({value:v,metric}:{value:InventoryValue;metric:'amount'|'quant
         <dd className="text-right"><span className="block text-xl font-semibold tabular-nums">{unknown ? '—' : display(g[metric])}</span><span className="block text-slate-500 tabular-nums" style={countStyle}>{counts(g.quantity,g.skuCount)}</span><span className="mt-1 block text-xs text-slate-500 tabular-nums">{unknown ? '—' : (total>0?(g[metric]/total*100).toFixed(1):'0.0')+'%'}</span></dd>
       </div>)}</dl>
     </div>
-    <p className="mt-3 text-xs text-slate-500">{skuScopeNote}</p>
   </section>;
 }
 export function InventoryValuePicker({month,query,action='/inventory/sales'}:{month?:string;query?:Record<string,string>;action?:string}) {

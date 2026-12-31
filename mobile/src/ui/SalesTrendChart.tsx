@@ -1,9 +1,9 @@
 import React, { useState } from "react";
-import {barAmount,barDetail,barYear,barsHint,type SalesBar} from "../../../lib/inventory/salesBars";
+import {barAmount,barDetail,barYear,type SalesBar} from "../../../lib/inventory/salesBars";
 import {useSalesTrend} from "../../../lib/inventory/useSalesTrend";
 import { Platform, ScrollView, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line, Path, Text as SvgText } from "react-native-svg";
-import {type TrendPoint as SalesTrendPoint,trendInventoryLabel as inventoryTrendLabel,stockEstimateHint,periodLabel,axisLabel,dotSize} from "../../../lib/inventory/salesTrendPeriods";
+import {type TrendPoint as SalesTrendPoint,trendInventoryLabel as inventoryTrendLabel,periodLabel,axisLabel,dotSize} from "../../../lib/inventory/salesTrendPeriods";
 import { salesChart } from "../../../lib/inventory/salesChart";
 
 const yen = (value: number) => `¥${Math.round(value).toLocaleString("ja-JP")}`;
@@ -13,8 +13,8 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
   const height = 180;
   const chart = salesChart(points, width, height);
   const radius=dotSize(points.length,chart.plotWidth);
-  const selected = active === null ? null : points[active];
-  const pointLabel = (point: SalesTrendPoint) => `${periodLabel(point)}：${point.status === "ok" ? `売上高 ${yen(point.totalSales)}、粗利益 ${yen(point.totalGrossProfit)}` : point.status === "missing" ? "未集計" : "取得エラー"} / ${inventoryTrendLabel(point)}`;
+  const selected = points[active ?? points.length - 1];
+  const pointLabel = (point: SalesTrendPoint) => `${periodLabel(point)}\n${point.status === "ok" ? `売上高 ${yen(point.totalSales)}　粗利益 ${yen(point.totalGrossProfit)}` : point.status === "missing" ? "未集計" : "取得エラー"}\n${inventoryTrendLabel(point)}`;
   return <View onLayout={event => setWidth(Math.max(200, event.nativeEvent.layout.width))}>
     <View style={s.legend}><View style={s.key}><View style={[s.line,{backgroundColor:"#111827"}]}/><Text style={s.label}>売上高</Text></View><View style={s.key}><View style={[s.line,{backgroundColor:"#10b981"}]}/><Text style={s.label}>粗利益</Text></View><View style={s.key}><View style={[s.line,{backgroundColor:"#d97706"}]}/><Text style={s.label}>在庫金額（右軸・円）</Text></View><View style={s.key}><View style={[s.line,{backgroundColor:"#2563eb"}]}/><Text style={s.label}>販売中（右軸・円）</Text></View></View>
     <View style={{height,width}}>
@@ -44,11 +44,10 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
       </View>
     </View>
 
-    <Text style={s.readout} accessibilityLiveRegion="polite">{selected ? pointLabel(selected) : "グラフをタップすると金額を表示します"}</Text>
-    {points.some(p=>p.inventory?.estimated||p.inventory?.sellingEstimated)&&<Text style={s.label}>{stockEstimateHint}</Text>}
+    <Text style={s.readout} accessibilityLiveRegion="polite">{selected ? pointLabel(selected) : "データなし"}</Text>
   </View>;
 }
-const s=StyleSheet.create({legend:{flexDirection:"row",flexWrap:"wrap",gap:12,marginBottom:8},key:{flexDirection:"row",alignItems:"center",gap:5},line:{width:16,height:2},label:{fontSize:12,color:"#4b5563"},readout:{fontSize:12,lineHeight:18,color:"#4b5563",minHeight:108,marginTop:6}});
+const s=StyleSheet.create({legend:{flexDirection:"row",flexWrap:"wrap",gap:12,marginBottom:8},key:{flexDirection:"row",alignItems:"center",gap:5},line:{width:16,height:2},label:{fontSize:12,color:"#4b5563"},readout:{fontSize:13,lineHeight:21,fontWeight:"600",fontVariant:["tabular-nums"],color:"#233b34",minHeight:63,marginTop:6}});
 export function SalesTrendPanel({initial,read}:{initial:Parameters<typeof useSalesTrend>[0];read:Parameters<typeof useSalesTrend>[1]}){
   const t=useSalesTrend(initial,read);
   return <View style={{gap:8}}>
@@ -57,11 +56,9 @@ export function SalesTrendPanel({initial,read}:{initial:Parameters<typeof useSal
       <TrendSelect label="表示期間" options={t.choices} value={t.years} change={t.select} disabled={t.busy}/>
       <TrendSelect label="集計単位" options={t.intervals} value={t.interval} change={t.setIntervalMonths}/>
     </View>
-    <Text style={s.label} accessibilityLiveRegion="polite">{t.range}　{t.note}</Text>
-    {!!t.hint&&<Text style={s.label}>{t.hint}</Text>}
+    <Text style={s.label} accessibilityLiveRegion="polite">{t.range}</Text>
     <SalesTrendChart key={t.years+'-'+t.interval} points={t.points}/>
     {initial.salesBars?.years.length ? <>
-      <Text style={[s.label,{marginTop:10,lineHeight:18}]}>売上記録の開始から選択月まで。{barsHint}</Text>
       <BarChart title="半年ごとの売上高" bars={initial.salesBars.halves}/>
       <BarChart title="年商" bars={initial.salesBars.years}/>
     </> : <Text style={s.label}>半年ごとの売上高・年商は集計データがありません。</Text>}

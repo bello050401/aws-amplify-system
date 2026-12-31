@@ -41,3 +41,11 @@ test('future months in the current quarter do not reduce the average',()=>{
   assert.equal(p.totalSales,900);
   assert.match(periodLabel(p),/4月 月平均（1か月分）・当月途中/);
 });
+
+test('monthly readout keeps amounts and estimate flags without restoration notes',()=>{
+ const p=point(12,100,10149458);
+ Object.assign(p.inventory!,{selling:7154268,source:'復元',asOf:'2026-12-31'});
+ assert.equal(trendInventoryLabel(p),'在庫金額 ¥10,149,458 / 販売中 ¥7,154,268');
+ Object.assign(p.inventory!,{estimated:true,sellingEstimated:true});
+ assert.equal(trendInventoryLabel(p),'在庫金額 ¥10,149,458（推計） / 販売中 ¥7,154,268（推計）');
+});
