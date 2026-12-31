@@ -34,13 +34,19 @@ type Review = Pick<
   EcReview,
   "status" | "message" | "token" | "price" | "quantity" | "imageCount" | "nextAt" | "details"
 > & { title?: string };
-export async function readBaseItem(id: string): Promise<BaseManualItem> {
+export async function readBaseItem(id:string):Promise<BaseManualItem>{
+ const item=await readBaseStopEvidence(id);
+ if(!item)throw Error('BASE_ITEM_ABSENT');
+ return item;
+}
+export async function readBaseStopEvidence(id: string): Promise<BaseManualItem|null> {
   if (!/^[1-9][0-9]*$/.test(id)) throw Error("ID");
   const response = await fetchWithTimeout(
     `https://api.thebase.in/1/items/detail/${id}?max_image_no=20`,
     { headers: { Authorization: `Bearer ${await getAccessToken()}` }, cache: "no-store" },
     { label: "BASE商品確認" },
   );
+  if(response.status===404)return null;
   if (!response.ok) throw classifyBaseHttpStatus(response.status, await response.text());
   const data = (await response.json()).item;
   if (

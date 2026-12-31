@@ -185,7 +185,7 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
  const started=new Set(await Promise.all((old?.rows??[]).filter(r=>r.adjustment).map(async r=>await saleAdjustmentStarted(r.adjustment!)?r.channel:null)));
  const resuming=old?.rows.some(r=>started.has(r.channel)&&r.state!=='DONE');
  const priorYahoo=old?.rows.find(r=>r.channel==='YAHOO'&&r.operation==='STOP'&&r.automaticYahooNoFee&&(r.state==='VERIFY_REQUIRED'||r.dispatchState==='MAY_HAVE_SENT'));
- const observed=await (resuming?Promise.resolve<Awaited<ReturnType<typeof reviewSaleBinding>>>({remote:null,reviews:{}}):reviewSaleBinding(source.id,actor,available===0?channels.filter(channel=>channel!==soldChannel&&!((ports.automatic||priorYahoo)&&channel==='YAHOO')):[])).catch((e:unknown)=>{
+ const observed=await (resuming?Promise.resolve<Awaited<ReturnType<typeof reviewSaleBinding>>>({remote:null,reviews:{}}):reviewSaleBinding(source.id,actor,available===0?channels.filter(channel=>channel!==soldChannel&&!(ports.automatic&&ports.automaticBaseStop&&channel==='BASE')&&!((ports.automatic||priorYahoo)&&channel==='YAHOO')):[])).catch((e:unknown)=>{
   const code=String((e as {code?:string;name?:string})?.code||(e as Error)?.name||'Unknown');
   console.error('SALE_EC_REVIEW_FAILED',{phase:'binding',code:/^[A-Za-z_]{1,64}$/.test(code)?code:'Unknown'});
   throw new PostSaleError('売却登録と保存済みの紐付けは保持されています。eコンビニの最新状態を取得できませんでした。少し待って「結果を再確認」を押してください。');
@@ -215,7 +215,7 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
   }
   if(ports.automatic&&channel==='YAHOO'&&channel!==soldChannel&&available>0){
    const id=catalog.channels.YAHOO?.[source.id]?.externalId;
-   if(!id||!c.recordedEc)continue;
+   if(!id)continue;
    // The auction adapter publishes one unit per auction. Do not cancel/relist a live auction to change its quantity.
    const actual=await readYahooPublicSaleEvidence(id).catch(()=>null);
    const ok=actual?.status==='open'&&actual.quantity===1;
@@ -234,7 +234,7 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
     const linked=catalog.channels[channel]?.[source.id],fresh=remote?.channels[channel];
     if(!linked?.externalId)continue;
     if(fresh?.listingId!==linked.externalId||!remote?.productId)throw new PostSaleError('メルカリShopsの出品IDと親商品を照合してください。');
-    rows.push({channel,externalId:linked.externalId,operation:'STOP',state:ports.automaticMercariRemoval?'READY':'BLOCKED',mercariRemoval:true,mercariRemovalProductId:remote.productId,message:'eコンビニ経由でこのメルカリShops出品だけを削除して停止し、親商品を保持します。'});continue;
+    rows.push({channel,externalId:linked.externalId,operation:'STOP',state:ports.automaticMercariRemoval?'READY':'BLOCKED',mercariRemoval:true,mercariRemovalProductId:observed.productIds?.MERCARI_SHOPS??remote.productId,message:'eコンビニ経由でこのメルカリShops出品だけを削除して停止し、親商品を保持します。'});continue;
    }
    const linked=catalog.channels[channel]?.[source.id];
    const externalId=linked?.externalId||(soldChannel===channel?c.externalListingId:'');
@@ -252,6 +252,21 @@ export async function reviewPostSaleCore(ports:PostSalePorts,candidateId:string,
   if(prior?.adjustment&&started.has(channel)){if(packSizes[channel]!==undefined&&packSizes[channel]!==prior.unitsPerListing)throw new PostSaleError('処理開始後は点数を変更できません。');rows.push({...prior,state:'READY'});continue;}
   const linked=catalog.channels[channel]?.[source.id];
   // Preserve unknown proof even while its binding is missing or replaced.
+  if(ports.automatic&&ports.automaticBaseStop&&channel==='BASE'&&available===0&&soldChannel&&channel!==soldChannel){
+   const listing=linked?.externalId??prior?.externalId;
+   if(!listing)continue;
+   if(prior&&prior.externalId!==listing)throw new PostSaleError('BASEの出品番号が変わりました。');
+   const uncertain=prior?.dispatchState==='MAY_HAVE_SENT'||prior?.state==='VERIFY_REQUIRED';
+   const productId=prior?.ecProductId??observed.productIds?.BASE??remote?.productId??old?.productId;
+   if(uncertain){
+    const result=await ports.automaticBaseStop({candidateId,inventoryId:source.id,inventoryVersion:source.updatedAt,productId:productId??'',externalId:listing,reconcileOnly:true});
+    rows.push({channel,operation:'STOP',state:result.status==='DONE'?'DONE':'VERIFY_REQUIRED',externalId:listing,message:result.message});
+   }else{
+    const safe=!!productId&&remote?.channels.BASE.listingId===listing;
+    rows.push({channel,operation:'STOP',externalId:listing,ecProductId:productId,state:safe?'READY':'BLOCKED',message:safe?'eコンビニでBASEの未売却ページだけを停止します。':'BASEの出品番号を照合できません。'});
+   }
+   continue;
+  }
   if(channel==='BASE'&&prior?.operation==='STOP'&&['VERIFY_REQUIRED','BLOCKED'].includes(prior.state)){
    if(ports.automatic&&prior.dispatchState==='NOT_SENT'&&(prior.recoveryAttempts??0)<2&&linked?.externalId===prior.externalId&&available===0){
     const review=await ports.reviewStop(source.id,'BASE',actor);
@@ -395,7 +410,13 @@ export async function executePostSaleCore(ports:PostSalePorts,candidateId:string
    if(p.stockSnapshot){const stock=await ports.readStock?.(latest.source,latest.c.result!.remainingQuantity,latest.c.recordedEc?undefined:p.stockSnapshot);if(stock?.fingerprint!==p.stockSnapshot.fingerprint)throw new PostSaleError('保管場所別の在庫が変わりました。');}
    if(latest.source.updatedAt!==p.sourceVersion||latest.soldChannel!==p.soldChannel||row.channel===latest.soldChannel&&!(ports.automatic&&row.channel==='MERCARI_SHOPS'&&row.operation==='STOCK'&&row.targetQuantity===available&&available>0))throw new PostSaleError('在庫の状態が変わりました。');
    row.dispatchState='MAY_HAVE_SENT';await persist(p);
-   if(ports.automatic&&row.channel==='YAHOO'&&row.operation==='STOP'&&row.automaticYahooNoFee&&ports.automaticYahooStop){
+   if(ports.automatic&&ports.automaticBaseStop&&row.channel==='BASE'&&row.operation==='STOP'&&latest.soldChannel){
+    if(available!==0||!row.ecProductId||row.externalId!==p.listingIds?.BASE)throw new PostSaleError('BASE停止対象が変わりました。');
+    const result=await ports.automaticBaseStop({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:row.externalId,productId:row.ecProductId});
+    row.message=result.message;
+    row.state=result.status==='DONE'?'DONE':result.status==='WAIT'?'READY':'VERIFY_REQUIRED';
+    if(result.status==='WAIT'){row.dispatchState='NOT_SENT';p.nextAt=result.nextAt??Date.now()+30000;p.state='REVIEW';await persist(p);return p;}
+   }else if(ports.automatic&&row.channel==='YAHOO'&&row.operation==='STOP'&&row.automaticYahooNoFee&&ports.automaticYahooStop){
     const result=await ports.automaticYahooStop({candidateId,inventoryId:p.sourceId,inventoryVersion:p.sourceVersion,externalId:row.externalId});
     row.state=result.status==='DONE'?'DONE':result.status==='WAIT'?'READY':result.status==='VERIFY_REQUIRED'?'VERIFY_REQUIRED':'BLOCKED';row.message=result.message;
     if(result.status==='WAIT'){p.nextAt=result.nextAt??Date.now()+30000;p.state='REVIEW';await persist(p);return p;}
@@ -447,6 +468,7 @@ export interface PostSalePorts {
  automatic?:boolean;
  mercariRemovalEnabledAt?:string;
  automaticMercariRemoval?:(request:import('../listing/econveni/automaticMercariRemoval').MercariRemovalRequest)=>Promise<import('../listing/econveni/automaticMercariRemoval').MercariRemovalResult>;
+ automaticBaseStop?:(request:import('../listing/econveni/automaticBaseStop').BaseStopRequest)=>Promise<EcReview>;
  automaticYahooStop?:(request:import('./automaticYahooStopCore').AutomaticYahooStopRequest)=>Promise<import('./automaticYahooStopCore').AutomaticYahooStopResult>;
  /** Private durable worker only. Browser calls enqueue the reviewed token instead. */
  background?:boolean;

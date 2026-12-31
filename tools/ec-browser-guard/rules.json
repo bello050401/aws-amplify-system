@@ -1,0 +1,71 @@
+[
+  {
+    "id": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "requestDomains": [
+        "e-conveni.net"
+      ],
+      "regexFilter": "^https?://[^/]+/[^?#]*(delete|cancel|remove|stop|clear_product)[^?#]*\\.php([?#]|$)",
+      "isUrlFilterCaseSensitive": false,
+      "excludedResourceTypes": [
+        "csp_report"
+      ]
+    }
+  },
+  {
+    "id": 2,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "requestDomains": [
+        "e-conveni.net"
+      ],
+      "regexFilter": "[?&;](action|mode|cmd|operation)=[^&#;]*(delete|cancel|remove|stop|clear_product)",
+      "isUrlFilterCaseSensitive": false,
+      "excludedResourceTypes": [
+        "csp_report"
+      ]
+    }
+  },
+  {
+    "id": 3,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "requestDomains": [
+        "e-conveni.net"
+      ],
+      "regexFilter": "/(functions|product_listing)\\.php([?#]|$)",
+      "requestMethods": [
+        "post",
+        "put",
+        "patch"
+      ],
+      "excludedResourceTypes": [
+        "csp_report"
+      ]
+    }
+  },
+  {
+    "id": 4,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "requestDomains": [
+        "e-conveni.net"
+      ],
+      "requestMethods": [
+        "delete"
+      ],
+      "excludedResourceTypes": [
+        "csp_report"
+      ]
+    }
+  }
+]

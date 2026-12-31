@@ -478,10 +478,11 @@ export class EconveniHttpSession {
     if(operation==='PUBLISH'&&(typeof quantity!=='number'||!Number.isSafeInteger(quantity)||quantity<1))throw new EconveniHttpError('CONTRACT_CHANGED');
     return {...readNativeCommand(page,{productId,channel,operation,accountId,title,price}),...(operation==='PUBLISH'?{quantity}:{})};
   }
-  async executeNative(command:NativeCommand){
+  async executeNative(command:NativeCommand,beforeSend?:()=>Promise<void>){
     if(!this.authenticated||this.writeAttempted)throw new EconveniHttpError('CONTRACT_CHANGED');
     const fresh=await this.nativePreview(command.productId,command.channel,command.operation);
     if(JSON.stringify(fresh)!==JSON.stringify(command))throw new EconveniHttpError('CONTRACT_CHANGED');
+    await beforeSend?.();
     this.writeAttempted=true;
     return this.request(fresh.url);
   }
@@ -497,7 +498,7 @@ export class EconveniHttpSession {
     return {form,values};
   }
   async updateSaleFields(productId:string,before:Record<string,string>,after:Record<string,string>){
-    const allowed=new Set(['products_name','products_quantity','base_title','base_stock']);
+    const allowed=new Set(['products_name','products_quantity','base_title','base_stock','mercariShops_variants']);
     if(this.writeAttempted||!Object.keys(after).length||Object.keys(after).some(k=>!allowed.has(k))||Object.keys(before).sort().join()!==Object.keys(after).sort().join())throw new EconveniHttpError('CONTRACT_CHANGED');
     const {form,values}=await this.saleProductFields(productId);
     if(Object.keys(before).some(k=>values[k]!==before[k]))throw new EconveniHttpError('CONTRACT_CHANGED');

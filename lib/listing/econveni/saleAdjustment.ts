@@ -24,7 +24,7 @@ import {readYahooPublicSaleEvidence} from '@/lib/saleCandidates/yahooPublicSaleE
 async function requireClosedYahooPredecessor(id:string){if(!closedYahooPredecessor(await readYahooPublicSaleEvidence(id),id))throw Error('元のヤフオク出品が終了していません。落札済み分を保護するため再出品を止めました。');}
 export async function saleAdjustmentStarted(request:SaleAdjustment){return !!(await db.send(new GetCommand({TableName:table,Key:{pk:adjustmentKey(request)},ConsistentRead:true}))).Item;}
 
-async function binding(id:string,channel?:EcChannel){
+export async function binding(id:string,channel?:EcChannel){
  const [item,data,workflow]=await Promise.all([getInventoryRaw(id),readManualSync(id),econveniStore(id).read()]);
  const link=selectManualLink(data,id,channel)??null;
  if(!item||item.isDeleted||item.deletedAt)throw new SaleBindingError('SALE_BINDING_INVENTORY_UNAVAILABLE');
@@ -54,24 +54,24 @@ export async function refreshSaleBinding(id:string):Promise<ExternalProduct|null
  return (await reviewSaleBinding(id)).remote;
 }
 /** Share one authenticated, account-locked observation for all STOP preflights. Never executes a command. */
-export async function reviewSaleBinding(id:string,actor?:string,stopChannels:EcChannel[]=[]):Promise<{remote:ExternalProduct|null;reviews:Partial<Record<EcChannel,EcReview>>}>{
+export async function reviewSaleBinding(id:string,actor?:string,stopChannels:EcChannel[]=[]):Promise<{productIds?:Partial<Record<EcChannel,string>>;remote:ExternalProduct|null;reviews:Partial<Record<EcChannel,EcReview>>}>{
  const b=await binding(id);if(!b)return {remote:null,reviews:{}};
  const session=new EconveniHttpSession();
  return withEconveniAccount(econveniStore(id),session,()=>econveniCredentialStore.credentials(),async()=>{
   const data=await readManualSync(id),remotes=new Map<string,ExternalProduct>(),reviews:Partial<Record<EcChannel,EcReview>>={};
   const remote=await session.readExternalProduct(b.productId);remotes.set(b.productId,remote);
-  const channels={...remote.channels};
+  const channels={...remote.channels},productIds:Partial<Record<EcChannel,string>>={};
   for(const channel of ['BASE','YAHOO','MERCARI_SHOPS'] as const){
    const link=selectManualLink(data,id,channel),productId=link?.productId??b.productId;
    let observed=remotes.get(productId);if(!observed){observed=await session.readExternalProduct(productId);remotes.set(productId,observed);}
    if(observed.inventoryMarker&&observed.inventoryMarker!==id)throw new SaleBindingError('SALE_BINDING_INVENTORY_CHANGED',channel);
    const expected=link?.baseline[channel].listingId??(channel==='BASE'?null:b.workflow?.channels[channel].listingId);
    if(expected&&observed.channels[channel].listingId&&expected!==observed.channels[channel].listingId)throw new SaleBindingError('SALE_BINDING_LISTING_CHANGED',channel);
-   channels[channel]=observed.channels[channel];
+   channels[channel]=observed.channels[channel];productIds[channel]=productId;
    if(actor&&link&&stopChannels.includes(channel)&&(expected||observed.channels[channel].listingId)){const review=await manualLinkedStop(id,channel,actor,undefined,{session,remote:observed});if(review)reviews[channel]=review;}
   }
   for(const value of remotes.values())await remember(value);
-  return {remote:{...remote,channels},reviews};
+  return {remote:{...remote,channels},reviews,productIds};
  });
 }
 export async function reviewSaleAdjustment(input:{candidateId:string;inventoryId:string;channel:'BASE'|'YAHOO';listingId:string;remaining:number;pack:number;inventoryVersion:string}):Promise<SaleAdjustment|null>{

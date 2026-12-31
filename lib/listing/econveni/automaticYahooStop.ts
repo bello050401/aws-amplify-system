@@ -1,4 +1,5 @@
 import 'server-only';
+import {requireUnsoldTarget} from './salePageProtection';
 import {createHash} from 'node:crypto';
 import {GetCommand,type TransactWriteCommandInput} from '@aws-sdk/lib-dynamodb';
 import {inventoryTable,getInventoryRaw} from '@/lib/inventory/categoryPersistence';
@@ -19,7 +20,7 @@ const get=async(TableName:string,Key:Record<string,string>)=>(await db.send(new 
 const revisionCheck=(TableName:string,Key:Record<string,string>,value:Record<string,unknown>|undefined):Checks[number]=>({ConditionCheck:{TableName,Key,...(value?{ConditionExpression:'revision=:r',ExpressionAttributeValues:{':r':value.revision}}:{ConditionExpression:'attribute_not_exists('+Object.keys(Key)[0]+')'})}});
 const held:AutomaticYahooStopResult={status:'REVIEW',message:'ヤフオクの認証・紐付け・前回処理または手数料なし取消を確認できないため、自動停止を保留しています。売却登録は保存済みです。'};
 
-/** Automatic STOP only: no eConveni cancellation, legacy writer enablement or fee acceptance. */
+/** Yahoo verifies ownership, bids, fee and outcome. Use the fee-protected dispatch unless eConveni supports atomic fee refusal. */
 export async function automaticYahooStop(request:AutomaticYahooStopRequest):Promise<AutomaticYahooStopResult>{
  if(request.purpose==='WHOLESALE')return {status:'REVIEW',message:'卸販売は社内在庫のみの処理です。旧受付の取消は再開しません。'};
  let prior:AutomaticYahooStopReceipt|undefined;
@@ -72,7 +73,13 @@ export async function automaticYahooStop(request:AutomaticYahooStopRequest):Prom
    read:async()=>await get(table,{pk:automaticYahooStopKey(request)}) as AutomaticYahooStopReceipt??null,
    check:async()=>{if(hash(await loadBinding())!==hash(binding))throw Error('SALE_BINDING_CHANGED');},
    observe:()=>yahoo.session.inspectListing(request.externalId),
-   cancel:(expected,beforeSend)=>yahoo.session.cancelListingWithoutFee(request.externalId,expected,beforeSend),
+   cancel:async(expected,beforeSend)=>{
+    await requireUnsoldTarget(request.inventoryId,'YAHOO',request.externalId);
+    return yahoo.session.cancelListingWithoutFee(request.externalId,expected,async()=>{
+     await requireUnsoldTarget(request.inventoryId,'YAHOO',request.externalId);
+     await beforeSend();
+    });
+   },
    commit:(old,next,reserve)=>store.commitAutomaticYahooStop(old,next,checks,reserve),
   });
  });}catch(e){

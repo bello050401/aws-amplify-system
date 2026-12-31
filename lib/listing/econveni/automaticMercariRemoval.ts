@@ -1,3 +1,4 @@
+import {requireUnsoldTarget} from './salePageProtection';
 import 'server-only';
 import {GetCommand} from '@aws-sdk/lib-dynamodb';
 import {candidateStore} from '@/lib/saleCandidates/store';
@@ -31,11 +32,12 @@ export async function automaticMercariRemoval(request:MercariRemovalRequest):Pro
    if(productId!==request.productId||listingId!==request.externalId)throw Error('SALE_BINDING_CHANGED');
   };
   await check();
+  if(!request.reconcileOnly)await requireUnsoldTarget(request.inventoryId,'MERCARI_SHOPS',request.externalId);
   // An existing reserved receipt is always read back; a READY review alone does not prove a send.
   const receipt=(await db.send(new GetCommand({TableName:table,Key:{pk:stopReceiptKey(request.inventoryId,'MERCARI_SHOPS')},ConsistentRead:true}))).Item as StopReceipt|undefined;
   if(receipt&&receipt.state!=='READY'&&(receipt.productId!==request.productId||receipt.listingId!==request.externalId))return unknown;
   const reconcileOnly=request.reconcileOnly===true||!!receipt&&receipt.state!=='READY';
-  const guard={checks:async()=>{await check();return [];},beforeSend:async()=>{await check();attempted=true;}};
+  const guard={checks:async()=>{await check();return [];},beforeSend:async()=>{await check();await requireUnsoldTarget(request.inventoryId,'MERCARI_SHOPS',request.externalId);attempted=true;}};
   const target={productId:request.productId,listingId:request.externalId};
   const review=await stopListing(request.inventoryId,'MERCARI_SHOPS',actor,undefined,target,guard,reconcileOnly);
   if(review.status==='WAIT')return {status:'WAIT',message:review.message,nextAt:review.nextAt};

@@ -20,6 +20,18 @@ export async function GET(request:Request){
  try{
   if((await inventoryMutationSession())?.role!=='ADMIN')return reply({error:'管理者のみ利用できます。'},403);
   const u=new URL(request.url),state=u.searchParams.get('state')==='DONE'?'DONE':'PENDING';
+  if(u.searchParams.get('view')==='ec-guard'){
+   const {items}=await candidateStore().list('DONE');
+   const recent=items.filter(c=>['MERCARI','BASE','YAHOO'].includes(c.channel)&&c.result).slice(0,12);
+   const auto=await automationStatus(recent.map(c=>c.id));
+   return reply({sales:await Promise.all(recent.map(async c=>{
+    const p=await readPostSaleStatus(c.id), origin=c.channel==='MERCARI'?'MERCARI_SHOPS':c.channel;
+    const valid=p&&p.soldChannel===origin&&p.candidateId===c.id&&p.sourceId===c.result!.sourceId;
+    return {id:c.id,name:c.name,origin,order:c.orderId,product:valid?p.productId:null,remaining:valid?p.availableQuantity??p.remaining:null,
+     retry:!!valid&&auto.enabled&&auto.jobs[c.id]?.state==='SALE_AUTO_ATTENTION'&&p.state==='ATTENTION',
+     rows:valid?p.rows.filter(r=>r.channel!==origin).map(r=>({channel:r.channel,state:r.state,message:r.message,externalId:r.externalId})):[]};
+   }))});
+  }
   const store=candidateStore(),[page,fees,status,baseStatus]=await Promise.all([store.list(state,u.searchParams.get('cursor')||undefined),store.config(),store.status(),store.baseStatus()]);
   const items=await withCurrentSaleSummary(page.items);
   const automation=await automationStatus(items.map(x=>x.id));

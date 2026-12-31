@@ -206,12 +206,20 @@ for(const saleChannel of ['BASE','YAHOO','MERCARI'])for(const count of [0,3]){
  plans.set('SALE_EC#c',stored);
  if(count===0){assert(!plan.rows.some(r=>r.channel===soldEc));assert(plan.rows.every(r=>r.operation==='STOP'));}
  else{
-  assert(!plan.rows.some(r=>r.channel==='YAHOO'&&saleChannel!=='YAHOO'));
+  if(saleChannel!=='YAHOO')assert(plan.rows.filter(r=>r.channel==='YAHOO').every(r=>r.operation==='STOCK'&&r.targetQuantity===1&&r.state==='DONE'));
   assert(plan.rows.filter(r=>r.channel==='MERCARI_SHOPS').every(r=>r.operation==='STOCK'&&r.targetQuantity===3));
   if(saleChannel==='YAHOO')assert(!plan.rows.some(r=>r.channel==='YAHOO'));
  }
  const done=await module.exports.executePostSaleCore(auto,'c','owner',plan.token,true,true);assert.equal(done.state,count===0&&saleChannel!=='YAHOO'?'ATTENTION':'COMPLETE');if(count===0&&saleChannel!=='YAHOO'){assert.equal(done.rows.find(r=>r.channel==='YAHOO').state,'BLOCKED');assert.match(done.rows.find(r=>r.channel==='YAHOO').message,/手数料なし取消/);}assert(!calls.some(r=>r[0]==='STOP'&&r[1]==='YAHOO'));const once=calls.length;await module.exports.executePostSaleCore(auto,'c','owner',plan.token,true,true);assert.equal(calls.length,once);
  assert(calls.filter(r=>r[0]==='DESKTOP').every(r=>r[2]===count));assert(!calls.some(r=>r.includes('RELIST')));
+}
+for(const seller of ['MERCARI','YAHOO']){
+ reset();market=seller;remaining=0;observation=observeAll();observation.productIds={BASE:'999'};
+ const ecOnly={...auto,automaticBaseStop:async input=>{calls.push(['EC_BASE',input.productId]);return {status:'DONE',message:'ok'}}};
+ const plan=await module.exports.reviewPostSaleCore(ecOnly,'c','owner');
+ await module.exports.executePostSaleCore(ecOnly,'c','owner',plan.token,true,true);
+ assert(calls.some(r=>r[0]==='EC_BASE'&&r[1]==='999'),JSON.stringify(calls));
+ assert(!calls.some(r=>r[0]==='STOP'&&r[1]==='BASE'));
 }
 // Configured automatic STOP uses only the no-fee adapter; unknown children are read back on ordinary retry.
 let noFeeResult='DONE';const noFee={...auto,automaticYahooStop:async request=>{calls.push(['SAFE_YAHOO',request.externalId,request.reconcileOnly===true]);return {status:noFeeResult,message:'safe adapter result'};}};
