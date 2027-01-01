@@ -58,7 +58,7 @@ test('Historical references preserve missing KPIs and yield to monthly MF record
  assert.deepEqual(charts.map(c=>c.point?.value),[1234,null,null,null,null,null]);
  assert.equal(charts[1].points[1].value,1000);
  assert.equal(charts[0].points[1].consecutive,false);
- const mix={...s,managementKpis:{source:{} as any,months:[{month:l.month,entity:'corporate' as const,revenue:200,grossProfit:120,operatingIncome:30}]}};
+ const mix={...s,managementKpis:{source:{label:'test',url:'',observedAt:'',sheet:'KPI'},months:[{month:l.month,entity:'corporate' as const,revenue:200,grossProfit:120,operatingIncome:30}]}};
  const c=monthlyKpis(mix,l.month,undefined,data)[0];
  assert.equal(c.point?.source,'MF帳簿');
  assert.equal(c.point?.value,l.revenue);
