@@ -80,7 +80,7 @@ export interface StaffAppPorts extends EditorPorts {
   monthlyGoals?:MonthlyGoalsPorts;
   openOffice?:()=>Promise<void>;
   openTurnoverDetails?:()=>Promise<void>;
-  loadTurnover?:(signal?:AbortSignal)=>Promise<import('../../../lib/inventory/turnover/reportTypes').TurnoverReport>;
+  loadTurnover?:import('../../../lib/inventory/turnover/useMonthly').LoadMonth;
   openSaleOperation?:(operation:"purchases"|"invoice")=>Promise<void>;
   quantityPlanning?: QuantityPlanningPorts;
   analysisToday?:string;

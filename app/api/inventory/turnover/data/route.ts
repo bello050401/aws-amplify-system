@@ -1,9 +1,9 @@
-import {reply,turnoverAdmin} from '@/lib/inventory/turnover/api';
-import {loadTurnoverData} from '@/lib/inventory/turnover/companyData';
-
+import {turnoverAdmin,reply} from '@/lib/inventory/turnover/api';
+import {loadMonth,validMonth} from '@/lib/inventory/turnover/monthlyStore';
 export const dynamic='force-dynamic';
-export async function GET() {
-  if (!await turnoverAdmin()) return reply({error:'forbidden'},403);
-  try {return reply(await loadTurnoverData());}
-  catch {return reply({error:'data_unavailable'},503);}
+export async function GET(request:Request){
+ if(!await turnoverAdmin())return reply({error:'forbidden'},403);
+ const month=new URL(request.url).searchParams.get('month')??'';
+ if(!validMonth(month))return reply({error:'invalid_month'},400);
+ try{return reply(await loadMonth(month));}catch{return reply({error:'unavailable'},503);}
 }

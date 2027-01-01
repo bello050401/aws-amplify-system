@@ -16,8 +16,8 @@ import { isInventoryItem } from "../domain/snapshot";
 import { isInventoryGallery, type InventoryGallery, type InventoryItem, type InventoryOptions, type InventoryThumbnail, type PendingPhoto, type UploadedPhoto } from "../domain/inventory";
 import { isMobileFeatures, type MobileFeatures } from "../domain/access";
 import {waitForSalesRefresh} from '../../../lib/inventory/salesRefreshClient';
-import {fetchTurnoverReport,turnoverSession} from './turnoverReport';
-import {fetchBrowserTurnoverReport} from './turnoverWorker';
+import type {LoadMonth} from '../../../lib/inventory/turnover/useMonthly';
+
 import type {SalesResponse} from "../ui/SalesScreen";
 import type {MonthlyGoalsPorts} from '../ui/MonthlySalesGoals';
 import {validGoals,validGoalMonth} from '../../../lib/inventory/monthlyGoals';
@@ -421,22 +421,17 @@ export async function readSales(year:number,month:number,items=false):Promise<Sa
   if(value.owner!==session.owner)throw new Error("売上を取得できませんでした。");
   return value;
 }
-export async function readTurnover(signal?:AbortSignal) {
-  const session=await turnoverSession(authenticatedSession);
-  if(isWeb)return fetchBrowserTurnoverReport(session.owner,{origin:API_ORIGIN,signal,
-    read:(path,requestSignal)=>monitoredFetch(API_ORIGIN+path,{method:'GET',credentials:'same-origin',redirect:'error',cache:'no-store',signal:requestSignal,headers:{Accept:'application/json'}})});
-  const controller=new AbortController(),abort=()=>controller.abort();
-  if(signal?.aborted)abort();
-  signal?.addEventListener('abort',abort,{once:true});
-  const timer=setTimeout(abort,90000);
-  try {
-    return await fetchTurnoverReport(session.owner,(offset,snapshotToken)=>monitoredFetch(
-      API_ORIGIN+'/api/mobile/sales/turnover?view=actuals&stockOffset='+offset+'&stockLimit=1000'+(snapshotToken?'&snapshotToken='+encodeURIComponent(snapshotToken):''),{
-        method:'GET',credentials:'same-origin',redirect:'error',cache:'no-store',signal:controller.signal,
-        headers:{Accept:'application/json',...(session.cookie?{Cookie:session.cookie}:{})}
-      }));
-  } finally {clearTimeout(timer);signal?.removeEventListener('abort',abort);}
-}
+export const readTurnover:LoadMonth=async(month,signal)=>{
+  const session=await authenticatedSession();
+  const response=await monitoredFetch(API_ORIGIN+'/api/mobile/sales/turnover?month='+encodeURIComponent(month),{
+    method:'GET',credentials:'same-origin',redirect:'error',cache:'no-store',signal,
+    headers:{Accept:'application/json',...(session.cookie?{Cookie:session.cookie}:{})}
+  });
+  if(!response.ok)throw Error('売上明細を取得できません。');
+  const value=await response.json();
+  if(value.owner!==session.owner||value.report?.month!==month)throw Error('対象月を確認できません。');
+  return value.report;
+};
 export async function recalculateSales(signal?: AbortSignal): Promise<void> {
   const session = await authenticatedSession();
   await waitForSalesRefresh({ url: API_ORIGIN+'/api/mobile/sales/refresh', signal,

@@ -51,7 +51,7 @@ export default async function SalesPage(props: SalesPageProps) {
       <InventoryHeader role={role} center={<h1 className="font-bold">経営分析</h1>}/>
       <ManagementShell admin={canManage} active="sales">
         <SalesAnalysisTabs today={today} canManage={canManage}/>
-        <TurnoverPanel/>
+        <TurnoverPanel today={today}/>
       </ManagementShell>
     </div>;
   }
