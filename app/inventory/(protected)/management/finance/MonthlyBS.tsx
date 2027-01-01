@@ -1,3 +1,4 @@
+import {CapitalCharts} from './CapitalCharts';
 import {DebtCharts} from './DebtCharts';
 import {RatioCharts} from './RatioCharts';
 import {useState} from 'react';
@@ -53,6 +54,7 @@ export function MonthlyBS({closings,summary,month,reports=[],ledger=[]}:{reports
    <div className="grid gap-4 lg:grid-cols-2"><div>{table(0)}</div><div>{table(1)}{table(2)}
     <div className="flex flex-wrap justify-between gap-2 bg-teal-900 p-3 text-sm font-bold text-white"><span>負債・純資産の部合計</span><span>{(sections[1].total+sections[2].total).toLocaleString('ja-JP')} 円</span></div></div></div>
    <RatioCharts closings={closings} selected={c} forecast={estimate??undefined} select={m=>{if(estimate&&m===c.month)return;setPreview('');select(m);}}/>
+   <CapitalCharts closings={closings} selected={c.month} ledger={ledger} forecast={estimate?reports.find(f=>f.month===c.month):undefined} select={m=>{if(estimate&&m===c.month)return;setPreview('');select(m);}}/>
    <DebtCharts closings={closings} selected={c.month} ledger={ledger} reports={reports} select={m=>{setPreview('');select(m);}}/>
    {estimate&&<details key={preview} className="mt-3 text-sm text-slate-600">
     <summary className="cursor-pointer py-2 font-bold">純資産の予測範囲と計算の前提</summary>

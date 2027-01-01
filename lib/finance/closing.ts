@@ -1,7 +1,7 @@
 import type {FinanceSnapshot} from './model';
 
 export type Line = [string,number,Line[]?];
-export type Closing = {confirmed?:{label:string,start:string,operating:number},month:string,asOf:string,assets:Line[],liabilities:Line[],equity:Line[],income:number};
+export type Closing = {confirmed?:{label:string,start:string,revenue?:number,operating:number},month:string,asOf:string,assets:Line[],liabilities:Line[],equity:Line[],income:number};
 export type Supplement = {checkedAt:string,startedAt:string,warning:string,closings:Closing[]};
 export const supplementKey='knowledge/management-finance/mf-statements.json';
 function check(ok:unknown):asserts ok {if(!ok)throw Error('INVALID_MF_STATEMENT');}
@@ -67,7 +67,7 @@ export function withConfirmed(data:Supplement,s:FinanceSnapshot,archive:Closing[
   if(!period||period.end!==endOf(c.month))continue;
   const bs=period.balanceSheet,pl=period.profitAndLoss;
   check(sum(c.assets)===bs.assets&&sum(c.liabilities)===bs.liabilities&&sum(c.equity)===bs.equity&&c.income===pl.netIncome);
-  merged.set(c.month,{...c,confirmed:{label:period.label,start:period.start,operating:pl.operatingIncome}});
+  merged.set(c.month,{...c,confirmed:{label:period.label,start:period.start,revenue:pl.revenue,operating:pl.operatingIncome}});
  }
  return {...data,closings:[...merged.values()].sort((a,b)=>a.month.localeCompare(b.month))};
 }

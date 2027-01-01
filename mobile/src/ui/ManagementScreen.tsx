@@ -1,3 +1,4 @@
+import {capitalSeries,capitalModes,capitalNote,type CapitalMode} from '../../../lib/finance/capital';
 import {debtSeries,debtModes,debtNote,type DebtMode} from '../../../lib/finance/debt';
 import type {Flash} from '../../../lib/finance/flash';
 import type {LedgerMonth} from '../../../lib/finance/model';
@@ -117,6 +118,7 @@ const s=StyleSheet.create({statementBlock:{gap:12,paddingVertical:12,borderTopWi
 
 
 function MobileBS({month,closings,ledger,reports}:{month:string,closings:Closing[],ledger:LedgerMonth[],reports:Flash[]}){
+ const [capital,setCapital]=useState<CapitalMode>('fiscal');
  const [mode,setMode]=useState<DebtMode>('fiscal');
  const [selected,select]=useState(month);
  const c=closings.find(x=>x.month===selected);
@@ -143,6 +145,20 @@ function MobileBS({month,closings,ledger,reports}:{month:string,closings:Closing
     </View></ScrollView>
    </View>)}
    <Text style={s.note}>縦軸は指標ごとに異なります。{explanation}</Text>
+   <Text style={s.heading}>営業運転資金の月別推移</Text>
+   <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{capitalModes.map(([k,label])=><Pressable key={k} style={[s.button,capital===k&&s.active]} accessibilityRole="button" accessibilityState={{selected:k===capital}} onPress={()=>setCapital(k)}><Text>{label}</Text></Pressable>)}</View>
+   {capitalSeries(closings,selected,ledger,capital).map(({name,color,money,point,points})=><View key={name} style={s.statementBlock}>
+    <Text style={[s.heading,{color}]}>{name}　{money&&point.amount!==null?yen(point.amount):point.text}</Text>
+    <Text style={s.note}>{point.caption}　{money?'売上債権 '+yen(point.receivables)+' ＋ 棚卸資産 '+yen(point.inventory)+' − 仕入債務 '+yen(point.payable):'月商 '+(point.average===null?'—':yen(Math.round(point.average)))}</Text>
+    <ScrollView horizontal><View>
+     <Svg width={points.length*92} height={72}>
+      {points.map((p,j)=>p.consecutive&&p.y!==null&&points[j-1].y!==null?<Line key={j} x1={j*92-46} x2={j*92+46} y1={points[j-1].y!} y2={p.y} stroke={color} strokeWidth={2} strokeDasharray={p.provisional?'4 3':undefined}/>:null)}
+      {points.map((p,j)=>p.y===null?null:<Circle key={p.month} cx={j*92+46} cy={p.y} r={4} stroke={color} fill={p.active?color:'white'}/>)}
+     </Svg>
+     <View style={{flexDirection:'row'}}>{points.map(p=><Pressable key={p.month} accessibilityRole="button" accessibilityState={{selected:p.active}} onPress={()=>select(p.month)} style={{width:92}}><Text style={{color,textAlign:'center',fontWeight:p.active?'700':'400'}}>{p.text}{'\n'}{p.month}{p.provisional?'\n速報含む':''}</Text></Pressable>)}</View>
+    </View></ScrollView>
+   </View>)}
+   <Text style={s.note}>{capitalNote}</Text>
    <Text style={s.heading}>借入金の返済能力</Text>
    <View style={{flexDirection:'row',gap:8}}>{debtModes.map(([k,label])=><Pressable key={k} style={[s.button,mode===k&&s.active]} accessibilityRole="button" accessibilityState={{selected:k===mode}} onPress={()=>setMode(k)}><Text>{label}</Text></Pressable>)}</View>
    {debtSeries(closings,selected,ledger,reports,mode).map(({name,color,formula,point,points})=><View key={name} style={s.statementBlock}>
