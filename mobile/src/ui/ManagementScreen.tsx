@@ -1,3 +1,6 @@
+import {debtSeries,debtModes,debtNote,type DebtMode} from '../../../lib/finance/debt';
+import type {Flash} from '../../../lib/finance/flash';
+import type {LedgerMonth} from '../../../lib/finance/model';
 import {flashView} from '../../../lib/finance/flash';
 import {series,percent,explanation} from '../../../lib/finance/ratios';
 import {blocks,endOf,startOf,type Closing} from '../../../lib/finance/closing';
@@ -67,7 +70,7 @@ function FinanceScreen({load}:{load:()=>Promise<FinanceView>}) {
     <Comparison rows={plRows(selected).map((row,i)=>({...row,previous:plRows(prior)[i].value}))} currentLabel={period.label} previousLabel={priorPeriod.label}/>
     {period.partial&&<Text style={s.note}>選択月は途中の累計です。前月の月全体と集計期間が異なります。</Text>}
     {cumulative&&<View style={s.statementBlock}><Text style={s.heading}>損益計算書（PL）・期中累計</Text><Text style={s.note}>{cumulative.period.label}{'\n'}10月開始</Text><Values rows={plRows(cumulative.total,'fiscal')}/>{!cumulative.complete&&<Text style={s.note}>必要な月の会計帳簿が未取得のため、累計は未取得です。未取得月：{cumulative.missingMonths.join('、')}</Text>}<Text style={s.note}>会計帳簿のみを集計します。参考・管理表の数値は含めません。</Text></View>}
-    <MobileBS key={month} month={month} closings={view.supplement?.closings??[]}/>
+    <MobileBS ledger={snapshot.ledger?.months??[]} reports={view.flashes??[]} key={month} month={month} closings={view.supplement?.closings??[]}/>
     {selected&&referenceCard}
    </>}
    {!ledger&&<Text style={s.note}>決算データは未登録です。</Text>}
@@ -113,7 +116,8 @@ function Values({rows}:{rows:{label:string,value:number|undefined}[]}) {
 const s=StyleSheet.create({statementBlock:{gap:12,paddingVertical:12,borderTopWidth:1,borderBottomWidth:1,borderColor:colors.border},reference:{gap:12,padding:12,borderRadius:8,backgroundColor:'#FFF8E6'},referenceToggle:{minHeight:44,justifyContent:'center',gap:4},back:{minHeight:44,paddingHorizontal:16,justifyContent:'center',borderBottomWidth:1,borderColor:colors.border},report:{flex:1},hidden:{display:'none'},landing:{padding:20,gap:16,flexGrow:1,justifyContent:'center'},choices:{flexDirection:'row',gap:8,padding:12,borderBottomWidth:1,borderColor:colors.border},choice:{minHeight:88,padding:16,gap:8,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:colors.surface},choiceText:{fontWeight:'700',fontSize:14,color:colors.text},active:{backgroundColor:'#DDF1F3'},empty:{flex:1,padding:24,gap:16,justifyContent:'center',alignItems:'center'},body:{padding:16,gap:16},card:{padding:16,gap:12,borderRadius:12,backgroundColor:colors.surface},heading:{fontWeight:'700',fontSize:17,color:colors.text},note:{fontSize:12,color:colors.muted,lineHeight:20},total:{fontSize:30,fontWeight:'700',color:colors.text},row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},account:{flex:1,color:colors.text,fontSize:13},value:{fontVariant:['tabular-nums'],fontSize:13,color:colors.text},button:{minHeight:44,padding:12,borderRadius:8,backgroundColor:colors.surface,justifyContent:'center',alignItems:'center'},chartDate:{fontSize:11,color:colors.muted},chartValue:{fontSize:12,color:colors.text,fontVariant:['tabular-nums']},comparisonRow:{flexDirection:'row',gap:12},comparisonCell:{flex:1},period:{fontSize:12,color:colors.text,lineHeight:18},metric:{gap:4,paddingBottom:8,borderBottomWidth:1,borderColor:colors.border},comparisonValue:{flex:1,fontSize:13,color:colors.text,fontVariant:['tabular-nums']}});
 
 
-function MobileBS({month,closings}:{month:string,closings:Closing[]}){
+function MobileBS({month,closings,ledger,reports}:{month:string,closings:Closing[],ledger:LedgerMonth[],reports:Flash[]}){
+ const [mode,setMode]=useState<DebtMode>('fiscal');
  const [selected,select]=useState(month);
  const c=closings.find(x=>x.month===selected);
  const parts=c?blocks(c):[];
@@ -138,6 +142,20 @@ function MobileBS({month,closings}:{month:string,closings:Closing[]}){
      <View style={{flexDirection:'row'}}>{points.map(p=><Pressable key={p.month} accessibilityRole="button" accessibilityState={{selected:p.active}} onPress={()=>select(p.month)} style={{width:78}}><Text style={{color,textAlign:'center',fontWeight:p.active?'700':'400'}}>{percent(p.value)}{'\n'}{p.month}{p.partial?'\n月途中':''}</Text></Pressable>)}</View>
     </View></ScrollView>
    </View>)}
-   <Text style={s.note}>縦軸は指標ごとに異なります。{explanation}</Text></>}
+   <Text style={s.note}>縦軸は指標ごとに異なります。{explanation}</Text>
+   <Text style={s.heading}>借入金の返済能力</Text>
+   <View style={{flexDirection:'row',gap:8}}>{debtModes.map(([k,label])=><Pressable key={k} style={[s.button,mode===k&&s.active]} accessibilityRole="button" accessibilityState={{selected:k===mode}} onPress={()=>setMode(k)}><Text>{label}</Text></Pressable>)}</View>
+   {debtSeries(closings,selected,ledger,reports,mode).map(({name,color,formula,point,points})=><View key={name} style={s.statementBlock}>
+    <Text style={[s.heading,{color}]}>{name}　{point.text}</Text>
+    <Text style={s.note}>{formula}　{point.n===null?"未取得":yen(point.n)} ／ {point.caption}{point.provisional?" 速報含む":""}{point.missingDep?"（未取得の償却費は加算せず）":""}</Text>
+    <ScrollView horizontal><View>
+     <Svg width={points.length*92} height={72}>
+      {points.map((p,j)=>p.consecutive&&p.y!==null&&points[j-1].y!==null?<Line key={j} x1={j*92-46} x2={j*92+46} y1={points[j-1].y!} y2={p.y} stroke={color} strokeWidth={2} strokeDasharray={p.provisional?'4 3':undefined}/>:null)}
+      {points.map((p,j)=>p.y===null?null:<Circle key={p.month} cx={j*92+46} cy={p.y} r={4} stroke={color} fill={p.active?color:'white'}/>)}
+     </Svg>
+     <View style={{flexDirection:'row'}}>{points.map(p=><Pressable key={p.month} accessibilityRole="button" accessibilityState={{selected:p.active}} onPress={()=>select(p.month)} style={{width:92}}><Text style={{color,textAlign:'center',fontWeight:p.active?'700':'400'}}>{p.text}{'\n'}{p.month}{p.provisional?'\n速報含む':''}</Text></Pressable>)}</View>
+    </View></ScrollView>
+   </View>)}
+   <Text style={s.note}>{debtNote}</Text></>}
  </View>;
 }

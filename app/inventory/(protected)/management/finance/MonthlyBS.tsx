@@ -1,3 +1,4 @@
+import {DebtCharts} from './DebtCharts';
 import {RatioCharts} from './RatioCharts';
 import {useState} from 'react';
 import {blocks,endOf,startOf,type Closing} from '@/lib/finance/closing';
@@ -52,6 +53,7 @@ export function MonthlyBS({closings,summary,month,reports=[],ledger=[]}:{reports
    <div className="grid gap-4 lg:grid-cols-2"><div>{table(0)}</div><div>{table(1)}{table(2)}
     <div className="flex flex-wrap justify-between gap-2 bg-teal-900 p-3 text-sm font-bold text-white"><span>負債・純資産の部合計</span><span>{(sections[1].total+sections[2].total).toLocaleString('ja-JP')} 円</span></div></div></div>
    {estimate?<div className="mt-4 grid gap-2 sm:grid-cols-3">{ratios(c,estimate.receivableAdjustment).map((r,i)=><div key={i} className="rounded-xl border p-3 text-sm">{metrics[i].name}（予測）<b className="block text-xl">{percent(r.value)}</b></div>)}</div>:<RatioCharts closings={closings} selected={c} select={select}/>}
+   <DebtCharts closings={closings} selected={c.month} ledger={ledger} reports={reports} select={m=>{setPreview('');select(m);}}/>
    {estimate&&<details key={preview} className="mt-3 text-sm text-slate-600">
     <summary className="cursor-pointer py-2 font-bold">純資産の予測範囲と計算の前提</summary>
     <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-amber-950">

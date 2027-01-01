@@ -1,5 +1,5 @@
 export type Source = {label:string;url:string;observedAt:string;syncedAt:string|null};
-export type LedgerMonth = {month:string;revenue:number;costOfSales:number;operatingExpenses:number;netIncome:number};
+export type LedgerMonth = {depreciation?:number;month:string;revenue:number;costOfSales:number;operatingExpenses:number;netIncome:number};
 export type BalanceSheetMonth = {month:string;assets:number;liabilities:number;equity:number};
 export type ManagementKpiMonth = {
  month:string;
@@ -108,7 +108,7 @@ export function parseSnapshot(input:unknown,today=new Date().toLocaleDateString(
  const ids=new Set();for(const a of input.bankAccounts){exact(a,['id','label','balance']);text(a.id,80);text(a.label);amount(a.balance);if(ids.has(a.id))fail();ids.add(a.id);}
  if(!Array.isArray(input.bankMonthEnds)||input.bankMonthEnds.length>120)fail();const dates=new Set();
  for(const p of input.bankMonthEnds){exact(p,['date','balance','source']);date(p.date);amount(p.balance);text(p.source,700);const d=new Date(p.date+'T00:00:00Z');if(new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).toISOString().slice(0,10)!==p.date||p.date>input.asOf||dates.has(p.date))fail();dates.add(p.date);}
- if(input.ledger!==null){const l=input.ledger;exact(l,['asOf','source','months','balanceSheets']);date(l.asOf);if(l.asOf>input.asOf)fail();text(l.source,700);for(const kind of ['months','balanceSheets']){if(!Array.isArray(l[kind])||l[kind].length>24)fail();const seen=new Set();for(const m of l[kind]){exact(m,kind==='months'?['month','revenue','costOfSales','operatingExpenses','netIncome']:['month','assets','liabilities','equity']);text(m.month,7);if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m.month)||m.month>l.asOf.slice(0,7)||seen.has(m.month))fail();seen.add(m.month);for(const [k,v] of Object.entries(m))if(k!=='month')amount(v);if(kind==='months'&&(m.costOfSales<0||m.operatingExpenses<0))fail();if(kind==='balanceSheets'&&m.assets!==m.liabilities+m.equity)fail();}}}
+ if(input.ledger!==null){const l=input.ledger;exact(l,['asOf','source','months','balanceSheets']);date(l.asOf);if(l.asOf>input.asOf)fail();text(l.source,700);for(const kind of ['months','balanceSheets']){if(!Array.isArray(l[kind])||l[kind].length>24)fail();const seen=new Set();for(const m of l[kind]){exact(m,kind==='months'?['month','revenue','costOfSales','operatingExpenses','netIncome',...(Object.prototype.hasOwnProperty.call(m??{},'depreciation')?['depreciation']:[])]:['month','assets','liabilities','equity']);text(m.month,7);if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m.month)||m.month>l.asOf.slice(0,7)||seen.has(m.month))fail();seen.add(m.month);for(const [k,v] of Object.entries(m))if(k!=='month')amount(v);if(kind==='months'&&(m.costOfSales<0||m.operatingExpenses<0||(m.depreciation??0)<0))fail();if(kind==='balanceSheets'&&m.assets!==m.liabilities+m.equity)fail();}}}
  if(has(input,'managementKpis'))validateManagementKpis(input.managementKpis,input.asOf,today);
  if(has(input,'fiscalStatements')&&input.fiscalStatements===undefined||has(input,'equityOpening')&&input.equityOpening===undefined)fail();
  validateFiscalEvidence(input as FinanceSnapshot,today);

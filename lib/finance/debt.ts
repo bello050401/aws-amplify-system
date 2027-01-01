@@ -1,0 +1,57 @@
+import {endOf,startOf,type Line,type Closing} from './closing';
+import {flashView,type Flash} from './flash';
+import type {LedgerMonth} from './model';
+
+export type DebtMode='fiscal'|'annual';
+export const debtModes=[['fiscal','当期累計'],['annual','直近12か月']] as const;
+const seq=(m:string)=>Number(m.slice(0,4))*12+Number(m.slice(5))-1;
+const ym=(i:number)=>Math.floor(i/12)+'-'+String(i%12+1).padStart(2,'0');
+function subtotal(rows:Line[],pattern:RegExp):number|null {
+ let total:number|null=null;
+ for(const [name,value,children] of rows){
+  const n=pattern.test(name.normalize('NFKC').replace(/[【】\s・]/g,''))?value:children?subtotal(children,pattern):null;
+  if(n!==null)total=(total??0)+n;
+ }
+ return total;
+}
+export function debtAt(c:Closing,ledger:LedgerMonth[],reports:Flash[],mode:DebtMode){
+ const last=seq(c.month),first=mode==='annual'?last-11:seq(startOf(c.month).slice(0,7));
+ const count=last-first+1;
+ let operating=0,dep=0,missingDep=false,provisional=false,used=0;
+ for(let i=first;i<=last;i++){
+  const m=ym(i),pl=ledger.find(x=>x.month===m),report=reports.find(x=>x.month===m);
+  if(!pl)continue;
+  if(report&&!report.final&&report.asOf>=endOf(m)){
+   operating+=flashView(report).profit;
+   provisional=true;
+  }else operating+=pl.revenue-pl.costOfSales-pl.operatingExpenses;
+  if(pl.depreciation===undefined)missingDep=true;
+  dep+=pl.depreciation??0;
+  used++;
+ }
+ const debt=subtotal(c.liabilities,/^(短期借入金|長期借入金|借入金|役員借入金|1年以内返済予定(の)?長期借入金|一年以内返済予定(の)?長期借入金|社債|1年以内償還予定社債)$/);
+ const cash=subtotal(c.assets,/^(現金及び預金|現金および預金|現金預金|現預金|現金|小口現金|普通預金|当座預金|定期預金|預金)$/);
+ const partial=c.asOf!==endOf(c.month);
+ const annual=used===count&&!partial?(operating+dep)*12/count:null;
+ const net=debt===null||cash===null?null:Math.max(0,debt-cash);
+ function cell(n:number|null){
+  const status=partial?'月途中':annual===null||n===null?'データ不足':annual<=0?'返済原資不足':'';
+  const value=annual!==null&&annual>0&&n!==null?n/annual:null;
+  return {n,value,status,text:value===null?status:value.toFixed(2)+'年'};
+ }
+ const caption=ym(first)+' 〜 '+c.month+'（'+used+'/'+count+'か月）';
+ return {month:c.month,partial,provisional,missingDep,annual,cash,debt,caption,operating,dep,values:[cell(debt),cell(net)]};
+}
+export function debtSeries(closings:Closing[],selected:string,ledger:LedgerMonth[],reports:Flash[],mode:DebtMode){
+ const rows=closings.map(c=>debtAt(c,ledger,reports,mode)).sort((a,b)=>a.month.localeCompare(b.month));
+ return ['債務償還年数','実質債務償還年数'].map((name,i)=>{
+  const max=Math.max(.01,...rows.map(r=>r.values[i].value??0));
+  const points=rows.map((r,j)=>{
+   const v=r.values[i];
+   return {...r,...v,active:r.month===selected,y:v.value===null?null:60-48*v.value/max,
+    consecutive:j>0&&seq(r.month)-seq(rows[j-1].month)===1};
+  });
+  return {name,color:i?'#2458b5':'#0f766e',formula:i?'借入金から現預金を引いた額':'借入金',points,point:points.find(p=>p.active)!};
+ });
+}
+export const debtNote='返済原資は営業利益と減価償却費の合計。当期は10月から選択月までを年換算し、直近12か月は法人の連続した12か月を合算。現預金が借入金以上なら実質年数は0年。';
