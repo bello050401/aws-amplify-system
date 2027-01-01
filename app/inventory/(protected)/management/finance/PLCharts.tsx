@@ -4,12 +4,12 @@ import type {FinanceSnapshot} from '@/lib/finance/model';
 import type {Flash} from '@/lib/finance/flash';
 
 type Props={
- snapshot:FinanceSnapshot;selected:string;forecast?:Flash;flashes:Flash[];
- choose:(month:string)=>void;switchSource:(month:string)=>void;
+ snapshot:FinanceSnapshot;selected:string;forecast?:Flash;
+ choose:(month:string)=>void;
 };
 const colors=['#0f766e','#2458b5','#7142a0'];
 const amber='#b45309';
-export function PLCharts({snapshot,selected,forecast,flashes,choose,switchSource}:Props){
+export function PLCharts({snapshot,selected,forecast,choose}:Props){
  const charts=monthlyKpis(snapshot,selected,forecast);
  const root=useRef<HTMLDivElement>(null);
  const count=charts[0]?.points.length;
@@ -23,10 +23,6 @@ export function PLCharts({snapshot,selected,forecast,flashes,choose,switchSource
  return <div ref={root} className="border-t pt-5" role="region" aria-label="PLの月別推移">
   <div className="flex flex-wrap items-center justify-between gap-2">
    <h5 className="font-bold">KPIの月別推移</h5>
-   {!!flashes.length&&<div className="flex flex-wrap gap-1 text-sm">
-    <button type="button" aria-pressed={!forecast} onClick={()=>switchSource('')} className={'rounded-lg border px-3 py-2 '+(!forecast?'bg-teal-900 text-white':'bg-white')}>MF帳簿</button>
-    {flashes.map(f=><button type="button" key={f.month} aria-pressed={forecast===f} onClick={()=>switchSource(f.month)} className={'rounded-lg border border-amber-300 px-3 py-2 '+(forecast===f?'bg-amber-800 text-white':'text-amber-900')}>{f.month.replace('-','/')} 速報</button>)}
-   </div>}
   </div>
   <p className="mt-2 text-xs leading-5 text-slate-600" aria-live="polite">
    {charts[0].point?selected.replace('-','/')+' の単月':'月別の帳簿がある期間のみ表示'}　{forecast?'橙色は速報予測、その他は帳簿値。':''}月を選ぶと、上のPLもその月の単月表示に切り替わります。

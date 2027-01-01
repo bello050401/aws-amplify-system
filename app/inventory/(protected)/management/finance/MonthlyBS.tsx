@@ -1,17 +1,16 @@
+import {StatementCards} from './StatementCards';
 import {CapitalCharts} from './CapitalCharts';
 import {DebtCharts} from './DebtCharts';
 import {RatioCharts} from './RatioCharts';
-import {useState} from 'react';
+
 import {blocks,endOf,startOf,type Closing} from '@/lib/finance/closing';
 import {forecastBS} from '@/lib/finance/forecastBS';
 import type {Flash} from '@/lib/finance/flash';
 
 import type {BalanceSheetMonth,LedgerMonth} from '@/lib/finance/model';
 
-export function MonthlyBS({closings,summary,month,reports=[],ledger=[]}:{reports?:Flash[],ledger?:LedgerMonth[],closings:Closing[],summary?:BalanceSheetMonth,month:string}){
- const [selection,select]=useState('');
- const [preview,setPreview]=useState('');
- const official=closings.find(x=>x.month===(selection||month));
+export function MonthlyBS({preview,select,setPreview,closings,summary,month,reports=[],ledger=[]}:{preview:string,select:(x:string)=>void,setPreview:(x:string)=>void,reports?:Flash[],ledger?:LedgerMonth[],closings:Closing[],summary?:BalanceSheetMonth,month:string}){
+ const official=closings.find(x=>x.month===month);
  const options=reports.filter(f=>!f.final).map(f=>{
   const base=closings.find(x=>x.month===f.month),pl=ledger.find(x=>x.month===f.month);
   return {month:f.month,result:base&&pl?forecastBS(base,pl,f):null};
@@ -32,13 +31,13 @@ export function MonthlyBS({closings,summary,month,reports=[],ledger=[]}:{reports
    <tfoot className="bg-teal-50 font-bold text-teal-950"><tr><th className="p-2 text-left">{b.label}合計</th><td className="px-2 text-right">{b.total.toLocaleString('ja-JP')}</td></tr></tfoot>
   </table>;
  }
- return <div className="border-t pt-5">
+ return <div className="space-y-3">
   <h4 className="font-bold">貸借対照表（BS）</h4>
   <div className="my-3 grid grid-cols-[auto_1fr] items-center gap-2 text-sm md:grid-cols-[auto_auto_1fr]">
    <button type="button" aria-pressed={!estimate} onClick={()=>setPreview('')} className={'rounded-lg border px-3 py-2 font-bold '+(!estimate?'bg-teal-900 text-white':'bg-white')}>選択期間</button>
    {!estimate&&<label className="col-span-2 row-start-2 flex flex-wrap items-center gap-2 md:col-span-1 md:col-start-2 md:row-start-1">
    <span>{c?.confirmed?.start??startOf(c?.month??month)} 〜</span>
-   <select className="rounded-lg border bg-white p-2" aria-label="貸借対照表の終了日" value={c?.month??''} onChange={e=>select(e.target.value)}>
+   <select className="rounded-lg border bg-white p-2" aria-label="貸借対照表の終了日" value={c?.month??''} onChange={e=>{setPreview('');select(e.target.value);}}>
     {!c&&<option value="">{month}（明細未取得）</option>}
     {closings.map(x=><option key={x.month} value={x.month}>{x.confirmed?x.confirmed.label+'確定 ':''}{endOf(x.month)}{x.asOf!==endOf(x.month)?'（月途中）':''}</option>)}
    </select>
@@ -46,13 +45,18 @@ export function MonthlyBS({closings,summary,month,reports=[],ledger=[]}:{reports
    <div className="col-start-2 row-start-1 flex flex-wrap justify-end gap-2 md:col-start-3">
    {options.map(o=><button key={o.month} type="button" disabled={!o.result} aria-pressed={!!estimate&&preview===o.month}
     className={'rounded-lg border px-3 py-2 font-bold disabled:opacity-50 '+(estimate&&preview===o.month?'bg-amber-800 text-white':'border-amber-300 text-amber-900')}
-    onClick={()=>setPreview(o.month)}>{endOf(o.month).slice(options.length>1?0:5).replaceAll('-','/')} 速報予測</button>)}
+    onClick={()=>{select(o.month);setPreview(o.month);}}>{endOf(o.month).slice(options.length>1?0:5).replaceAll('-','/')} 速報予測</button>)}
    </div>
   </div>
   {options.some(o=>!o.result)&&<p className="mb-2 text-xs">月末の帳簿明細と損益が揃うまで該当月の予測は表示できません。</p>}
   {c?<>{!estimate&&<p className="mb-3 text-xs text-slate-600">{c.confirmed?c.confirmed.label+' 確定決算書':'マネーフォワード 決算書'} · {c.asOf} 時点の帳簿残高。銀行の実残高とは異なります。</p>}
+   {estimate&&<p className="text-xs text-amber-800">{endOf(c.month)} 速報予測（未確定）</p>}
+   <StatementCards forecast={!!estimate} items={sections.map(b=>({label:b.label.replace(/の部$/,''),value:b.total,highlight:b.label.startsWith('純資産')}))}/>
+   <details className="rounded-lg border text-sm">
+   <summary className="cursor-pointer px-3 py-2 font-semibold text-teal-900">科目別明細・貸借合計</summary>
    <div className="grid gap-4 lg:grid-cols-2"><div>{table(0)}</div><div>{table(1)}{table(2)}
     <div className="flex flex-wrap justify-between gap-2 bg-teal-900 p-3 text-sm font-bold text-white"><span>負債・純資産の部合計</span><span>{(sections[1].total+sections[2].total).toLocaleString('ja-JP')} 円</span></div></div></div>
+   </details>
    <RatioCharts closings={closings} selected={c} forecast={estimate??undefined} select={m=>{if(estimate&&m===c.month)return;setPreview('');select(m);}}/>
    <CapitalCharts closings={closings} selected={c.month} ledger={ledger} forecast={estimate?reports.find(f=>f.month===c.month):undefined} select={m=>{if(estimate&&m===c.month)return;setPreview('');select(m);}}/>
    <DebtCharts closings={closings} selected={c.month} ledger={ledger} reports={reports} select={m=>{setPreview('');select(m);}}/>
