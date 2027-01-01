@@ -1,3 +1,4 @@
+import {flashView} from '../../../lib/finance/flash';
 import {series,percent,explanation} from '../../../lib/finance/ratios';
 import {blocks,endOf,startOf,type Closing} from '../../../lib/finance/closing';
 import React, {useEffect, useState} from 'react';
@@ -49,7 +50,17 @@ function FinanceScreen({load}:{load:()=>Promise<FinanceView>}) {
   <Text style={s.note}>画面確認データ・手動取り込み</Text>
   <View style={s.card}><Text style={s.note}>銀行残高合計 / {snapshot.asOf} 時点</Text>{view.supplement?.warning&&<Text style={s.note}>{view.supplement.warning}</Text>}<Text style={s.total}>{yen(bankTotal(snapshot))}</Text>{snapshot.bankAccounts.map(a=><View key={a.id} style={s.row}><Text style={s.account}>{a.label}</Text><Text style={s.value}>{yen(a.balance)}</Text></View>)}</View>
   <View style={s.card}><Text style={s.heading}>銀行残高の推移 / 12か月</Text><BankChart snapshot={snapshot}/><Text style={s.note}>当月は {snapshot.asOf} 時点。未取得の月は空欄です。</Text>{snapshot.bankMonthEnds.filter(p=>bankTrend(snapshot).some(t=>!t.current&&t.date===p.date)).map(p=><Text key={p.date} style={s.note}>{p.date}：{p.source}</Text>)}</View>
-  <View style={s.card}><Text style={s.heading}>月次決算</Text><ScrollView horizontal contentContainerStyle={{gap:8}}>{months.map(m=><Pressable key={m} accessibilityRole="button" accessibilityState={{selected:m===month}} onPress={()=>{setMonth(m);setShowReference(null);}} style={[s.button,m===month&&s.active]}><Text>{m}</Text></Pressable>)}</ScrollView>
+  {view.flashUnavailable&&<Text style={s.note}>月次速報を取得できませんでした。</Text>}
+  {view.flashes?.slice().sort((a,b)=>b.month.localeCompare(a.month)).filter((f,i)=>i===0||f.month===month).map(f=>{
+   const v=flashView(f);
+   return <View style={s.card} key={f.month}>
+    <Text style={s.heading}>{f.month}　{f.final?'確定':'速報・未確定含む'}</Text>
+    <Text style={s.total}>営業利益 {yen(v.profit)}</Text>
+    <Text style={s.note}>売上 {yen(v.actual.revenue)} ／ 原価 {yen(v.actual.cost)} ／ 販管費 {yen(v.actual.expenses)}</Text>
+    <Text style={s.note}>{f.final?'速報との差 '+yen(v.profit-v.projected):'営業利益の幅 '+yen(v.min)+' 〜 '+yen(v.max)+'　荷造運賃 '+yen(v.freight[1])+' 〜 '+yen(v.freight[2])}</Text>
+   </View>;
+  })}
+  <View style={s.card}><Text style={s.heading}>月次決算（MF帳簿・入力途中を含む）</Text><ScrollView horizontal contentContainerStyle={{gap:8}}>{months.map(m=><Pressable key={m} accessibilityRole="button" accessibilityState={{selected:m===month}} onPress={()=>{setMonth(m);setShowReference(null);}} style={[s.button,m===month&&s.active]}><Text>{m}</Text></Pressable>)}</ScrollView>
    {!selected&&referenceCard}
    {period&&priorPeriod&&<>
     <Text style={s.heading}>損益計算書（PL）・単月</Text><Text style={s.note}>会計帳簿に基づく各月の収益と費用です。「月次純利益」は選択月の純利益です。</Text>
