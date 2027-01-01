@@ -1,4 +1,5 @@
 import 'server-only';
+import {checkedDetails,detailsKey} from './pl';
 import {flashKey,validateFlash} from './flash';
 import {archiveKey,withConfirmed,matching,supplementKey} from './closing';
 import {cookies} from 'next/headers';
@@ -29,5 +30,9 @@ export async function readFinance():Promise<FinanceView>{const {record}=await(aw
   const response=await (await storage()).send(new GetObjectCommand({Bucket:outputs.storage.bucket_name,Key:flashKey}),{abortSignal:AbortSignal.timeout(8000)});
   view.flashes=validateFlash(JSON.parse(await response.Body!.transformToString()));
  }catch{view.flashUnavailable=true;}
+ if(record?.snapshot.ledger)try{
+  const r=await (await storage()).send(new GetObjectCommand({Bucket:outputs.storage.bucket_name,Key:detailsKey}),{abortSignal:AbortSignal.timeout(6000)});
+  view.plDetails=checkedDetails(JSON.parse(await r.Body!.transformToString()),record.snapshot.ledger.months);
+ }catch{console.warn('PL_DETAIL_UNAVAILABLE');}
  return view;}
 export async function importFinance(expectedVersion:string|null,input:unknown,owner:string){return saveFinance(await adapter(),expectedVersion,input,owner);}

@@ -1,0 +1,83 @@
+import {useState} from 'react';
+import {buildPL,priorPL,kpi,type Detail} from '@/lib/finance/pl';
+import type {FinanceSnapshot} from '@/lib/finance/model';
+import {endOf,startOf} from '@/lib/finance/closing';
+import type {Flash} from '@/lib/finance/flash';
+import {statementPeriod} from '@/lib/finance/presentation';
+
+const number=(v:number|null|undefined)=>v==null?'—':v.toLocaleString('ja-JP');
+const yen=(v:number)=>number(v)+'円';
+const btn=(on:boolean)=>'rounded-lg border px-3 py-2 text-sm font-semibold '+(on?'bg-teal-900 text-white':'bg-white text-slate-700');
+type Props={reload:()=>void,busy:boolean,snapshot:FinanceSnapshot,month:string,details:Detail[],reports:Flash[]};
+export function MonthlyPL({reload,busy,snapshot:s,month,details,reports}:Props){
+ const [picked,pick]=useState(month),[preview,show]=useState(''),[single,setSingle]=useState(false),[expand,toggle]=useState(false);
+ const ledger=s.ledger;
+ const history=s.fiscalStatements??[];
+ const options=[...new Set([...(ledger?.months.map(x=>x.month)??[]),...history.map(x=>x.end.slice(0,7))])].sort();
+ const flashes=reports.filter(f=>!f.final&&f.asOf>=endOf(f.month)&&ledger?.months.some(x=>x.month===f.month)&&!history.some(x=>x.end===endOf(f.month)));
+ const f=flashes.find(x=>x.month===preview);
+ const m=f?.month??picked;
+ const hasMonth=!!ledger?.months.some(x=>x.month===m);
+ const monthly=single&&hasMonth;
+ const pl=buildPL(s,details,m,monthly,f);
+ const prior=monthly?priorPL(s,details,m):null;
+ const comparisons=options.filter(x=>x<=m&&x>=startOf(m).slice(0,7)).map(x=>buildPL(s,details,x,true,f)).filter(x=>x!==null);
+ const basis=pl?.flash?'速報予測（未確定）':pl?.confirmed?pl.confirmed+' 確定決算':'MF帳簿（入力途中を含む）';
+ function download(){
+  if(!pl)return;
+  const lines=[[basis,pl.start,pl.end],['科目','内訳（円）','金額（円）'],...pl.rows.map(r=>['detail','expense','adjust'].includes(r.kind)?[r.label,r.value,null]:[r.label,null,r.value])];
+  if(pl.range)lines.push(['営業利益の予測範囲',...pl.range]);
+  const csv=lines.map(line=>line.map(x=>'"'+String(x??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+  a.download='PL_'+pl.start+'_'+pl.end+(pl.flash?'_速報':'')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ }
+ return <section aria-label="損益計算書" className="space-y-3">
+  <div className="flex flex-wrap items-center justify-between gap-2">
+   <h4 className="font-bold">損益計算書（PL）</h4>
+   <div className="flex flex-wrap items-center gap-1 text-sm">
+    <button className={btn(!monthly)} aria-pressed={!monthly} onClick={()=>setSingle(false)}>期首から</button>
+    <button className={btn(monthly)+' disabled:opacity-40'} disabled={!hasMonth} aria-pressed={monthly} onClick={()=>setSingle(true)}>単月</button>
+    <button type="button" className="rounded-lg border px-2 py-2" title="自社に取り込み済みの最新帳簿を表示" disabled={busy} onClick={reload}>{busy?'読込中':'更新'}</button>
+    <button className="rounded-lg border px-2 py-2" disabled={!pl} onClick={download}>CSV出力</button>
+   </div>
+  </div>
+  <div className="flex flex-wrap items-center gap-2 text-sm">
+   <button className={btn(!f)} aria-pressed={!f} onClick={()=>show('')}>選択期間</button>
+   {!f&&<label className="flex flex-wrap items-center gap-1">{pl?.start??''} 〜
+    <select aria-label="損益計算書の終了日" className="rounded-lg border bg-white p-2" value={picked} onChange={e=>pick(e.target.value)}>
+    {!options.includes(picked)&&<option value={picked}>{picked}（帳簿未取得）</option>}
+    {options.map(x=>{const fy=history.find(h=>h.end===endOf(x));return <option key={x} value={x}>{fy?fy.label+'確定 '+fy.end:statementPeriod(x,ledger!.asOf).end}</option>;})}
+    </select></label>}
+   <div className="ml-auto flex flex-wrap gap-1">{flashes.map(x=><button key={x.month} aria-pressed={m===x.month&&!!f} className={'rounded-lg border border-amber-300 px-3 py-2 font-bold '+(f===x?'bg-amber-800 text-white':'text-amber-900')} onClick={()=>show(x.month)}>{endOf(x.month).slice(flashes.length===1?5:0).replaceAll('-','/')} 速報予測</button>)}</div>
+  </div>
+  {!pl?<p className="text-sm text-slate-500">対象期間の会計帳簿が揃っていません。</p>:<>
+   <p aria-live="polite" className={'text-xs '+(pl.flash?'text-amber-800':'text-slate-600')}>{basis}　{pl.start} 〜 {pl.end}{pl.partial?'（月途中）':''}</p>
+   <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-slate-200 sm:grid-cols-3 xl:grid-cols-6">{kpi(pl).map(([key,val],i)=>
+    <div className={'p-3 '+(i>=4?(pl.flash?'bg-amber-50':'bg-teal-50'):'bg-white')} key={key}><dt className="text-xs text-slate-600">{key}</dt><dd className={'mt-1 font-bold tabular-nums '+(String(val).startsWith('-')?'text-red-700':'text-teal-950')}>{typeof val==='number'?yen(val):val}</dd></div>)}</dl>
+   {comparisons.length>0&&<details className="rounded-lg border bg-white text-sm">
+    <summary className="cursor-pointer px-3 py-2 font-semibold text-teal-900">月別KPI一覧（単月）</summary>
+    <div className="overflow-x-auto"><table className="w-full whitespace-nowrap text-right text-xs tabular-nums sm:text-sm">
+     <thead><tr className="bg-slate-100"><th className="sticky left-0 bg-slate-100 p-2 text-left">項目（円）</th>{comparisons.map(x=><th className="p-2" key={x.start}>{x.start.slice(0,7)}{x.flash?' 速報':x.partial?' 途中':''}</th>)}</tr></thead>
+     <tbody>{kpi(pl).map(([label],i)=><tr key={label} className="border-t"><th className="sticky left-0 bg-white p-2 text-left">{label}</th>{comparisons.map(x=>{
+      const n=kpi(x)[i][1];
+      return <td key={x.start} className={'p-2 '+(x.flash?'bg-amber-50 ':'')+(String(n).startsWith('-')?'text-red-700':'')}>{n.toLocaleString('ja-JP')}</td>;
+     })}</tr>)}</tbody>
+    </table></div>
+   </details>}
+   {pl.range&&<p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">営業利益の予測範囲　{yen(pl.range[0])} 〜 {yen(pl.range[1])}　中心値 {yen(pl.op)}</p>}
+   <div className="overflow-hidden rounded-xl border"><table className="w-full text-xs tabular-nums sm:text-sm">
+    <thead className="bg-slate-100"><tr><th className="p-2 text-left">科目</th><th className="p-2 text-right">内訳（円）</th><th className="p-2 text-right">金額（円）</th></tr></thead>
+    <tbody>{pl.rows.filter(r=>expand||r.kind!=='expense').map((r,i)=>{
+     const detail=['detail','expense','adjust'].includes(r.kind);
+     const cell='whitespace-nowrap px-2 py-1.5 text-right '+((r.value??0)<0?'text-red-700':'');
+     return <tr key={i} className={'border-t '+(r.kind==='profit'?'bg-teal-50 font-bold text-teal-950':r.kind==='section'?'bg-slate-50 font-semibold':r.kind==='adjust'?'bg-amber-50 text-amber-900':'')}>
+      <th scope="row" className={'py-1.5 pr-1 text-left '+(detail?'pl-4 font-normal sm:pl-7':'pl-2')}>{r.label==='販売費及び一般管理費'&&pl.full?<button aria-expanded={expand} onClick={()=>toggle(!expand)}>{expand?'▾':'▸'} {r.label}</button>:r.label}</th>
+      <td className={cell}>{detail?number(r.value):''}</td><td className={cell}>{detail?'':number(r.value)}</td>
+     </tr>;
+    })}</tbody></table></div>
+   <p className="text-xs text-slate-500">控除項目はマイナス表示。{pl.flash?'速報は対象月のみ差し替え。営業外損益・特別損益・税額は帳簿のままです。':''}{!pl.full&&!pl.confirmed?'明細未取得または合計不一致のため、帳簿の集計値のみ表示しています。':''}</p>
+   {prior&&<details><summary className="cursor-pointer text-sm">前月比較（{prior.start} 〜 {prior.end}）</summary>{kpi(pl).map(([label,val],i)=><div key={label} className="grid grid-cols-3 border-b py-1 text-right text-sm"><span className="text-left">{label}</span><span>前月 {kpi(prior)[i][1].toLocaleString('ja-JP')}</span><span>当月 {val.toLocaleString('ja-JP')}</span></div>)}</details>}
+  </>}
+ </section>;
+}

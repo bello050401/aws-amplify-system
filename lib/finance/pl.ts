@@ -1,0 +1,74 @@
+import type {FinanceSnapshot,LedgerMonth} from './model';
+import {startOf,endOf} from './closing';
+import {flashView,type Flash} from './flash';
+import {cumulativeProfitAndLoss,statementPeriod,previousMonth} from './presentation';
+
+export const detailsKey='knowledge/management-finance/pl-detail-v1.json';
+const fields=['sales','returns','opening','purchases','discount','closing','other','interest','extra','loss','tax'] as const;
+export type Detail={month:string,expenses:Record<string,number>}&Record<typeof fields[number],number>;
+export function matches(d:Detail,l:LedgerMonth){
+ if(!d||d.month!==l.month||!fields.every(k=>Number.isSafeInteger(d[k]))||!d.expenses||Array.isArray(d.expenses)||typeof d.expenses!=='object')return false;
+ const items=Object.entries(d.expenses);
+ return items.length<=150&&items.every(([k,v])=>/^[^=+@\-\s][^\r\n]{0,69}$/.test(k)&&Number.isSafeInteger(v))
+  &&d.sales-d.returns===l.revenue&&d.opening+d.purchases-d.discount-d.closing===l.costOfSales
+  &&items.reduce((a,[,v])=>a+v,0)===l.operatingExpenses
+  &&l.revenue-l.costOfSales-l.operatingExpenses+d.other-d.interest+d.extra-d.loss-d.tax===l.netIncome;
+}
+export function checkedDetails(data:Detail[],ledger:LedgerMonth[]){
+ if(!Array.isArray(data)||new Set(data.map(d=>d.month)).size!==data.length)throw Error('Invalid PL');
+ return data.filter(d=>ledger.some(l=>matches(d,l)));
+}
+export type Row={label:string,value:number|null,kind:'section'|'profit'|'detail'|'expense'|'adjust'};
+export function buildPL(s:FinanceSnapshot,details:Detail[],month:string,single:boolean,forecast?:Flash){
+ const fy=!single?s.fiscalStatements?.find(x=>x.end===endOf(month)):undefined;
+ const l=s.ledger?.months.find(x=>x.month===month);
+ const total=single?l:cumulativeProfitAndLoss(s,month).total;
+ const closed=fy?.profitAndLoss;
+ if(!closed&&!total)return null;
+ const start=fy?.start??(single?month+'-01':startOf(month));
+ const f=forecast&&!closed&&forecast.month===month&&!forecast.final&&forecast.asOf>=endOf(month)&&l?forecast:undefined;
+ const v=f&&flashView(f);
+ const end=fy?.end??(f?endOf(month):statementPeriod(month,s.ledger!.asOf).end);
+ const members=s.ledger?.months.filter(m=>m.month>=start.slice(0,7)&&m.month<=month)??[];
+ const parts=checkedDetails(details,members);
+ const full=!closed&&members.length>0&&parts.length===members.length;
+ const sum=(k:typeof fields[number])=>parts.reduce((n,x)=>n+x[k],0);
+ const salesDiff=f?f.revenue-l!.revenue:0,costDiff=f?f.cost-l!.costOfSales:0,expenseDiff=v?v.estimate.expenses-l!.operatingExpenses:0;
+ const revenue=closed?.revenue??total!.revenue+salesDiff,cost=closed?.costOfSales??total!.costOfSales+costDiff;
+ const gross=revenue-cost,expenses=closed?.operatingExpenses??total!.operatingExpenses+expenseDiff;
+ const op=gross-expenses,range=v?[op+v.min-v.profit,op+v.max-v.profit]:null;
+ const rows:Row[]=[];
+ function add(label:string,value:number|null,kind:Row['kind']='detail'){rows.push({label,value,kind});}
+ add('売上高',revenue,'section');
+ if(full){add('売上高（値引前）',sum('sales'));add('売上値引・返品',-sum('returns'));}
+ if(salesDiff)add('速報調整・売上',salesDiff,'adjust');
+ add('売上原価',cost,'section');
+ if(full){
+  add('期首商品棚卸高',sum('opening'));add('仕入高',sum('purchases'));add('仕入値引・返品',-sum('discount'));
+  add('合計',sum('opening')+sum('purchases')-sum('discount'));add('期末商品棚卸高',-sum('closing'));
+ }
+ if(costDiff)add('速報調整・原価',costDiff,'adjust');
+ add('売上総利益',gross,'profit');
+ add('販売費及び一般管理費',expenses,'section');
+ if(full)for(const label of new Set(parts.flatMap(d=>Object.keys(d.expenses))))add(label,parts.reduce((a,d)=>a+(d.expenses[label]??0),0),'expense');
+ if(expenseDiff)add('速報調整・販管費',expenseDiff,'adjust');
+ add('営業利益',op,'profit');
+ if(full){
+  add('営業外収益',sum('other'),'section');add('雑収入',sum('other'));
+  add('営業外費用',sum('interest'),'section');add('支払利息',sum('interest'));
+ }else if(closed)add('営業外損益（純額）',closed.nonOperatingNet,'section');
+ const ordinary=closed?.ordinaryIncome??(full?op+sum('other')-sum('interest'):null);
+ add('経常利益',ordinary,'profit');
+ if(full){add('特別利益',sum('extra'),'section');add('特別損失',sum('loss'),'section');}
+ else if(closed)add('特別損益（純額）',closed.extraordinaryNet,'section');
+ add('税引前当期純利益',closed?.incomeBeforeTax??(ordinary===null?null:ordinary+sum('extra')-sum('loss')),'profit');
+ add('法人税等',closed?.incomeTax??(full?sum('tax'):null));
+ const net=closed?.netIncome??total!.netIncome+salesDiff-costDiff-expenseDiff;
+ add('当期純利益',net,'profit');
+ return {rows,start,end,full,range,revenue,cost,gross,op,net,expenses,confirmed:fy?.label,flash:!!v,partial:end<endOf(month)};
+}
+export function kpi(p:NonNullable<ReturnType<typeof buildPL>>){
+ const rate=(n:number)=>p.revenue>0?(100*n/p.revenue).toFixed(1)+'%':'—';
+ return [['売上高',p.revenue],['売上原価率',rate(p.cost)],['粗利',p.gross],['粗利率',rate(p.gross)],['営業利益',p.op],['営業利益率',rate(p.op)]] as const;
+}
+export function priorPL(s:FinanceSnapshot,details:Detail[],month:string){return buildPL(s,details,previousMonth(month),true);}
