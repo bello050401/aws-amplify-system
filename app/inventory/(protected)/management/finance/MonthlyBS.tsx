@@ -1,3 +1,4 @@
+import {RatioCharts} from './RatioCharts';
 import {useState} from 'react';
 import {blocks,endOf,startOf,type Closing} from '@/lib/finance/closing';
 import type {BalanceSheetMonth} from '@/lib/finance/model';
@@ -30,6 +31,7 @@ export function MonthlyBS({closings,summary,month}:{closings:Closing[],summary?:
   {c?<><p className="mb-3 text-xs text-slate-600">マネーフォワード 決算書 · {c.asOf} 時点の帳簿残高。銀行の実残高とは異なります。</p>
    <div className="grid gap-4 lg:grid-cols-2"><div>{table(0)}</div><div>{table(1)}{table(2)}
     <div className="flex flex-wrap justify-between gap-2 bg-teal-900 p-3 text-sm font-bold text-white"><span>負債・純資産の部合計</span><span>{(sections[1].total+sections[2].total).toLocaleString('ja-JP')} 円</span></div></div></div>
+   <RatioCharts closings={closings} selected={c} select={select}/>
   </>:<p className="text-sm">科目明細は未取得です。{summary&&'資産 '+summary.assets.toLocaleString()+'円 ／ 負債 '+summary.liabilities.toLocaleString()+'円 ／ 純資産 '+summary.equity.toLocaleString()+'円'}</p>}
  </div>;
 }

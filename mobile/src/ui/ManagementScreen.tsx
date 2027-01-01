@@ -1,3 +1,4 @@
+import {series,percent,explanation} from '../../../lib/finance/ratios';
 import {blocks,endOf,startOf,type Closing} from '../../../lib/finance/closing';
 import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
@@ -113,6 +114,19 @@ function MobileBS({month,closings}:{month:string,closings:Closing[]}){
   {parts.map(b=><View key={b.label}><Text style={s.heading}>{b.label}</Text>
    {b.rows.map((r,i)=><View key={i} style={s.row}><Text style={[s.account,{paddingLeft:7*r.depth,fontWeight:r.depth?'400':'700'}]}>{r.label}</Text><Text style={s.value}>{yen(r.value)}</Text></View>)}
    <Text style={s.heading}>{b.label}合計　{yen(b.total)}</Text></View>)}
-  {c&&<Text style={s.heading}>負債・純資産の部合計　{yen(parts[1].total+parts[2].total)}</Text>}
+  {c&&<><Text style={s.heading}>負債・純資産の部合計　{yen(parts[1].total+parts[2].total)}</Text>
+   <Text style={s.heading}>財務比率の月別推移</Text>
+   {series(closings,selected).map(({name,color,formula,delta,point,points})=><View key={name} style={s.statementBlock}>
+    <Text style={[s.heading,{color}]}>{name}　{percent(point.value)}　{delta}</Text>
+    <Text style={s.note}>{formula}</Text>
+    <ScrollView horizontal><View>
+     <Svg width={points.length*78} height={72}>
+      {points.map((p,j)=>p.consecutive&&p.y!==null&&points[j-1].y!==null?<Line key={j} x1={j*78-39} x2={j*78+39} y1={points[j-1].y!} y2={p.y} stroke={color} strokeWidth={2} strokeDasharray={p.partial?'4 3':undefined}/>:null)}
+      {points.map((p,j)=>p.y===null?null:<Circle key={p.month} cx={j*78+39} cy={p.y} r={4} stroke={color} fill={p.active?color:'white'}/>)}
+     </Svg>
+     <View style={{flexDirection:'row'}}>{points.map(p=><Pressable key={p.month} accessibilityRole="button" accessibilityState={{selected:p.active}} onPress={()=>select(p.month)} style={{width:78}}><Text style={{color,textAlign:'center',fontWeight:p.active?'700':'400'}}>{percent(p.value)}{'\n'}{p.month}{p.partial?'\n月途中':''}</Text></Pressable>)}</View>
+    </View></ScrollView>
+   </View>)}
+   <Text style={s.note}>縦軸は指標ごとに異なります。{explanation}</Text></>}
  </View>;
 }
