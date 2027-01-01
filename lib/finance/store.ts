@@ -1,5 +1,5 @@
 import 'server-only';
-import {checkedDetails,detailsKey} from './pl';
+import {checkedHistory,historyKey,checkedDetails,detailsKey} from './pl';
 import {flashKey,validateFlash} from './flash';
 import {archiveKey,withConfirmed,matching,supplementKey} from './closing';
 import {cookies} from 'next/headers';
@@ -34,5 +34,9 @@ export async function readFinance():Promise<FinanceView>{const {record}=await(aw
   const r=await (await storage()).send(new GetObjectCommand({Bucket:outputs.storage.bucket_name,Key:detailsKey}),{abortSignal:AbortSignal.timeout(6000)});
   view.plDetails=checkedDetails(JSON.parse(await r.Body!.transformToString()),record.snapshot.ledger.months);
  }catch{console.warn('PL_DETAIL_UNAVAILABLE');}
+ if(record)try{
+  const result=await(await storage()).send(new GetObjectCommand({Bucket:outputs.storage.bucket_name,Key:historyKey}),{abortSignal:AbortSignal.timeout(8000)});
+  view.kpiHistory=checkedHistory(JSON.parse(await result.Body!.transformToString()));
+ }catch{console.warn('KPI_HISTORY_UNAVAILABLE');}
  return view;}
 export async function importFinance(expectedVersion:string|null,input:unknown,owner:string){return saveFinance(await adapter(),expectedVersion,input,owner);}

@@ -48,3 +48,19 @@ test('Gaps and zero revenue do not draw spurious lines, ratios or deltas',()=>{
  assert.equal(charts[0].point?.label,'0円');
  assert.equal(monthlyKpis(x,'2026-09')[0].point,undefined);
 });
+
+import {checkedHistory} from './pl';
+test('Historical references preserve missing KPIs and yield to monthly MF records',()=>{
+ const old={month:'2022-01',revenue:1234,cost:null,op:null};
+ const data=checkedHistory([old,{...old,month:'2023-09',cost:234}]);
+ assert.throws(()=>checkedHistory([old,old]));
+ const charts=monthlyKpis(s,'2022-01',undefined,data);
+ assert.deepEqual(charts.map(c=>c.point?.value),[1234,null,null,null,null,null]);
+ assert.equal(charts[1].points[1].value,1000);
+ assert.equal(charts[0].points[1].consecutive,false);
+ const mix={...s,managementKpis:{source:{} as any,months:[{month:l.month,entity:'corporate' as const,revenue:200,grossProfit:120,operatingIncome:30}]}};
+ const c=monthlyKpis(mix,l.month,undefined,data)[0];
+ assert.equal(c.point?.source,'MF帳簿');
+ assert.equal(c.point?.value,l.revenue);
+ assert.equal(c.points.length,4);
+});

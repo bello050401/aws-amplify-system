@@ -23,7 +23,7 @@ export type ConfirmedFiscalStatement={
 export type EquityOpening={date:string;equity:number;basis:'inferred'|'confirmed';note:string;source:StatementSource};
 export type FinanceSnapshot = {schemaVersion:1;asOf:string;source:Source;bankAccounts:{id:string;label:string;balance:number}[];bankMonthEnds:{date:string;balance:number;source:string}[];ledger:null|{asOf:string;source:string;months:LedgerMonth[];balanceSheets:BalanceSheetMonth[]};managementKpis?:ManagementKpis;fiscalStatements?:ConfirmedFiscalStatement[];equityOpening?:EquityOpening};
 export type FinanceRecord = {version:string;snapshot:FinanceSnapshot;importedAt:string;importedBy:string};
-export type FinanceView = {plDetails?:import("./pl").Detail[];flashes?:import("./flash").Flash[];flashUnavailable?:boolean;supplement?:import('./closing').Supplement;version:string|null;record:FinanceRecord|null};
+export type FinanceView = {kpiHistory?:import("./pl").HistoricalKpi[];plDetails?:import("./pl").Detail[];flashes?:import("./flash").Flash[];flashUnavailable?:boolean;supplement?:import('./closing').Supplement;version:string|null;record:FinanceRecord|null};
 export function financeAllowed(role:unknown){return role==='ADMIN';}
 const fail=()=>{throw new Error('INVALID_SNAPSHOT');};
 function text(v:unknown,max=200):asserts v is string {if(typeof v!=='string'||!v.trim()||v.length>max||/[\u0000-\u001f]/.test(v))fail();}

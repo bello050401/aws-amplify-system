@@ -63,7 +63,7 @@ export function FinanceDashboard({initial}:{initial:FinanceView|null}){
   {s&&<>
    {view?.flashUnavailable&&tab!=='bank'&&<p>月次速報を取得できませんでした。</p>}
    {tab==='pl'&&<div className={box}>
-    <MonthlyPL single={single} setSingle={setSingle} preview={preview} show={setPreview} pick={setSelection} snapshot={s} month={chosen} details={view?.plDetails??[]} reports={view?.flashes??[]}/>
+    <MonthlyPL historyRows={view?.kpiHistory} single={single} setSingle={setSingle} preview={preview} show={setPreview} pick={setSelection} snapshot={s} month={chosen} details={view?.plDetails??[]} reports={view?.flashes??[]}/>
    </div>}
    {tab==='bs'&&<div className="space-y-4">
     <section className={box}><MonthlyBS preview={preview} setPreview={setPreview} select={setSelection} reports={view?.flashes??[]} ledger={months} month={chosen} summary={bs??undefined} closings={view?.supplement?.closings??[]}/></section>

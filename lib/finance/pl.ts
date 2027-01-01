@@ -68,8 +68,8 @@ export function buildPL(s:FinanceSnapshot,details:Detail[],month:string,single:b
  return {rows,start,end,full,range,revenue,cost,gross,op,net,expenses,confirmed:fy?.label,flash:!!v,partial:end<endOf(month)};
 }
 type PL=NonNullable<ReturnType<typeof buildPL>>;
-function indicators(p:PL){
- const rate=(n:number)=>p.revenue>0?100*n/p.revenue:null;
+function indicators(p:{revenue:number,cost:number|null,gross:number|null,op:number|null}){
+ const rate=(n:number|null)=>n!==null&&p.revenue>0?100*n/p.revenue:null;
  return [
   ['売上高',p.revenue,false],['売上原価率',rate(p.cost),true],
   ['粗利',p.gross,false],['粗利率',rate(p.gross),true],
@@ -80,20 +80,35 @@ export function kpi(p:PL){
  return indicators(p).map(([name,value,rate])=>[name,value===null?'—':rate?value.toFixed(1)+'%':value] as const);
 }
 
-export function monthlyKpis(s:FinanceSnapshot,selected:string,forecast?:Flash){
- const months=(s.ledger?.months??[]).map(l=>l.month).sort();
- const rows=months.map(month=>{
+export type HistoricalKpi={month:string,revenue:number,cost:number|null,op:number|null};
+export const historyKey='knowledge/management-finance/kpi-history-v1.json';
+export function checkedHistory(data:HistoricalKpi[]){
+ if(!Array.isArray(data)||!data.length||new Set(data.map(x=>x.month)).size!==data.length||
+ data.some(x=>!/^202[2-6]-(0[1-9]|1[0-2])$/.test(x.month)||x.month>'2026-09'||!Number.isSafeInteger(x.revenue)||
+ [x.cost,x.op].some(v=>v!==null&&!Number.isSafeInteger(v))))throw Error('INVALID_KPI_HISTORY');
+ return data.map(({month,revenue,cost,op})=>({month,revenue,cost,op}));
+}
+export function monthlyKpis(s:FinanceSnapshot,selected:string,forecast?:Flash,history:HistoricalKpi[]=[]){
+ const byMonth=new Map<string,{month:string,partial:boolean,flash:boolean,source:string,values:ReturnType<typeof indicators>}>();
+ function reference({month,revenue,cost,op}:HistoricalKpi){
+  const source=month<'2023'?'販売明細（一部）':month<'2023-07'?'上期収支まとめ':month<'2024'?'売上表':month<'2026'?'収支表':'旧試算表';
+  byMonth.set(month,{month,partial:false,flash:false,source,values:indicators({revenue,cost,op,gross:cost===null?null:revenue-cost})});
+ }
+ history.forEach(reference);
+ s.managementKpis?.months.forEach(x=>reference({month:x.month,revenue:x.revenue,cost:Math.round(x.revenue-x.grossProfit),op:x.operatingIncome}));
+ for(const {month} of s.ledger?.months??[]){
   const report=s.fiscalStatements?.some(x=>x.end===endOf(month))?undefined:forecast;
   const pl=buildPL(s,[],month,true,report)!;
-  return {month,partial:pl.partial,flash:pl.flash,values:indicators(pl)};
- });
+  byMonth.set(month,{month,partial:pl.partial,flash:pl.flash,source:pl.flash?'速報':'MF帳簿',values:indicators(pl)});
+ }
+ const rows=[...byMonth.values()].sort((a,b)=>a.month.localeCompare(b.month));
  if(!rows.length)return [];
  return [0,2,4,1,3,5].map(i=>{
   const [name,,rate]=rows[0].values[i];
   const values=rows.flatMap(x=>x.values[i][1]??[]);
   const lo=Math.min(...values),hi=Math.max(...values);
   const y=(n:number)=>hi===lo?36:60-48*(n-lo)/(hi-lo);
-  const points=rows.map(({month,flash,partial,values},j)=>{
+  const points=rows.map(({month,flash,partial,values,source},j)=>{
    const value=values[i][1];
    const consecutive=j>0&&rows[j-1].month===previousMonth(month);
    const prev=consecutive?rows[j-1].values[i][1]:null;
@@ -102,7 +117,7 @@ export function monthlyKpis(s:FinanceSnapshot,selected:string,forecast?:Flash){
    const label=value===null?'—':rate?value.toFixed(1)+'%':value.toLocaleString('ja-JP')+'円';
    const compact=value===null||rate||Math.abs(value)<10000?label:(value/10000).toFixed(1)+'万';
    const delta=change===null?'':(change>0?'+':'')+change.toLocaleString('ja-JP')+(rate?'pt':'円');
-   return {month,value,flash,partial,active:selected===month,consecutive,label,compact,delta,y:value===null?null:y(value)};
+   return {month,source,reference:!flash&&source!=='MF帳簿',value,flash,partial,active:selected===month,consecutive,label,compact,delta,y:value===null?null:y(value)};
   });
   return {name,points,point:points.find(x=>x.active),zero:lo<0&&hi>0?y(0):null};
  });

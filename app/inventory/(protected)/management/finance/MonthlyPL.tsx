@@ -11,8 +11,8 @@ import {statementPeriod} from '@/lib/finance/presentation';
 const number=(v:number|null|undefined)=>v==null?'—':v.toLocaleString('ja-JP');
 const yen=(v:number)=>number(v)+'円';
 const btn=(on:boolean)=>'rounded-lg border px-3 py-2 text-sm font-semibold '+(on?'bg-teal-900 text-white':'bg-white text-slate-700');
-type Props={single:boolean,setSingle:(v:boolean)=>void,preview:string,show:(x:string)=>void,pick:(x:string)=>void,snapshot:FinanceSnapshot,month:string,details:Detail[],reports:Flash[]};
-export function MonthlyPL({single,setSingle,preview,show,pick,snapshot:s,month,details,reports}:Props){
+type Props={historyRows?:import("@/lib/finance/pl").HistoricalKpi[],single:boolean,setSingle:(v:boolean)=>void,preview:string,show:(x:string)=>void,pick:(x:string)=>void,snapshot:FinanceSnapshot,month:string,details:Detail[],reports:Flash[]};
+export function MonthlyPL({historyRows,single,setSingle,preview,show,pick,snapshot:s,month,details,reports}:Props){
  const picked=month,[expanded,setExpanded]=useState('');
  const ledger=s.ledger;
  const history=s.fiscalStatements??[];
@@ -96,7 +96,7 @@ export function MonthlyPL({single,setSingle,preview,show,pick,snapshot:s,month,d
     </table></div>
    </details>}
   </>}
-  <PLCharts snapshot={s} selected={m} forecast={f}
+  <PLCharts history={historyRows} snapshot={s} selected={m} forecast={f}
    choose={x=>{pick(x);setSingle(true);if(x!==f?.month)show('');}}
   />
  </section>;
