@@ -51,12 +51,13 @@ export function MonthlyBS({closings,summary,month,reports=[],ledger=[]}:{reports
   {c?<>{!estimate&&<p className="mb-3 text-xs text-slate-600">マネーフォワード 決算書 · {c.asOf} 時点の帳簿残高。銀行の実残高とは異なります。</p>}
    <div className="grid gap-4 lg:grid-cols-2"><div>{table(0)}</div><div>{table(1)}{table(2)}
     <div className="flex flex-wrap justify-between gap-2 bg-teal-900 p-3 text-sm font-bold text-white"><span>負債・純資産の部合計</span><span>{(sections[1].total+sections[2].total).toLocaleString('ja-JP')} 円</span></div></div></div>
-   {estimate?<div className="mt-4 grid gap-2 sm:grid-cols-3">{ratios(c).map((r,i)=><div key={i} className="rounded-xl border p-3 text-sm">{metrics[i].name}（予測）<b className="block text-xl">{i===2?'算出保留':percent(r.value)}</b>{i===2&&'売掛金と入金の内訳が未確定です'}</div>)}</div>:<RatioCharts closings={closings} selected={c} select={select}/>}
+   {estimate?<div className="mt-4 grid gap-2 sm:grid-cols-3">{ratios(c,estimate.receivableAdjustment).map((r,i)=><div key={i} className="rounded-xl border p-3 text-sm">{metrics[i].name}（予測）<b className="block text-xl">{percent(r.value)}</b></div>)}</div>:<RatioCharts closings={closings} selected={c} select={select}/>}
    {estimate&&<details key={preview} className="mt-3 text-sm text-slate-600">
     <summary className="cursor-pointer py-2 font-bold">純資産の予測範囲と計算の前提</summary>
     <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-amber-950">
     <p>純資産の予測範囲 {money(estimate.low)} 〜 {money(estimate.high)} ／ 帳簿からの増減 {money(estimate.delta)}</p>
     <p>黄色の行は帳簿との差額です。追加売上は未回収、原価差は在庫の増減、追加販管費は未払いと仮定。預金・営業外損益・税額は帳簿のままです。</p>
+    <p>当座比率は帳簿の当座資産に売上差額を加え、追加販管費を含む流動負債で割って算出。在庫は含みません。</p>
     <p>入出金の消込や未計上の仕入は未反映です。資金繰りには実際の銀行残高を確認してください。</p>
     </div>
    </details>}

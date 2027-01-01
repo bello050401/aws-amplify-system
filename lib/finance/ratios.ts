@@ -12,11 +12,11 @@ export const metrics=[
  {name:'当座比率',color:'#964e12',formula:'当座資産 ÷ 流動負債'}
 ];
 export const explanation='自己資本は純資産から新株予約権・非支配株主持分を除いた額。当座資産はBSの現金及び預金・受取手形・売掛金・有価証券の合計です。在庫は含みません。各比率は百分率で表示し、算出できない場合は「—」とします。';
-export function ratios(c:Closing){
+export function ratios(c:Closing,receivableAdjustment=0){
  const capital=sum(c.equity)-collected(c.equity,new Set(['新株予約権','非支配株主持分'])).reduce((a,b)=>a+b,0);
  const current=find(c.assets,'流動資産'),debt=find(c.liabilities,'流動負債')?.[1];
  const amounts=collected(current?.[2]??[],liquid);
- const quick=amounts.length?amounts.reduce((a,b)=>a+b,0):undefined;
+ const quick=amounts.length?amounts.reduce((a,b)=>a+b,receivableAdjustment):undefined;
  return [[capital,sum(c.assets)],[current?.[1],debt],[quick,debt]].map(([n,d])=>({
   n,d,value:n!==undefined&&d!==undefined&&d>0?n*100/d:null
  }));

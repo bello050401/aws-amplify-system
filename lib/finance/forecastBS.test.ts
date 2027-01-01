@@ -19,3 +19,11 @@ test('No projection on partial, mismatched, closed or early data',()=>{
  assert.equal(forecastBS(c,pl,{...f,asOf:'2026-12-22'}),null);
  assert.equal(forecastBS(c,pl,{...f,final:{date:'2027-02-01',evidence:'closed',revenue:100,cost:40,expenses:20}}),null);
 });
+import {ratios,percent} from './ratios';
+test('quick ratio includes incremental receivables once, excludes inventory and uses projected current liabilities',()=>{
+ const base:Closing={...c,assets:[['流動資産',200,[['現金及び預金',40],['売掛金',60],['商品',100]]]]};
+ const v=forecastBS(base,pl,f)!;
+ const quick=ratios(v.closing,v.receivableAdjustment)[2];
+ assert.deepEqual([quick.n,quick.d,percent(quick.value)],[120,105,'114.3%']);
+ assert.equal(percent(ratios(base)[2].value),'125.0%');
+});

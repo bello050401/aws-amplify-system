@@ -18,5 +18,5 @@ export function forecastBS(base:Closing,pl:LedgerMonth,flash:Flash){
  const equity=adjust(base.equity,'株主資本',[['速報調整・営業利益差額',delta]]);
  if(!assets||!liabilities||!equity||sum(assets)!==sum(liabilities)+sum(equity))return null;
  const closing:Closing={...base,assets,liabilities,equity,income:base.income+delta};
- return {closing,delta,profit:v.profit,low:sum(equity)+v.min-v.profit,high:sum(equity)+v.max-v.profit};
+ return {closing,receivableAdjustment:sales,delta,profit:v.profit,low:sum(equity)+v.min-v.profit,high:sum(equity)+v.max-v.profit};
 }
