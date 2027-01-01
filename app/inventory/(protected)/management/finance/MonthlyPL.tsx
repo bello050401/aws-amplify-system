@@ -1,5 +1,6 @@
 import {PLCharts} from './PLCharts';
-import {useState} from 'react';
+import {FlashReport} from './FlashReport';
+import {Fragment,useState} from 'react';
 import {buildPL,priorPL,kpi,type Detail} from '@/lib/finance/pl';
 import type {FinanceSnapshot} from '@/lib/finance/model';
 import {endOf,startOf} from '@/lib/finance/closing';
@@ -11,15 +12,19 @@ const yen=(v:number)=>number(v)+'円';
 const btn=(on:boolean)=>'rounded-lg border px-3 py-2 text-sm font-semibold '+(on?'bg-teal-900 text-white':'bg-white text-slate-700');
 type Props={reload:()=>void,busy:boolean,snapshot:FinanceSnapshot,month:string,details:Detail[],reports:Flash[]};
 export function MonthlyPL({reload,busy,snapshot:s,month,details,reports}:Props){
- const [picked,pick]=useState(month),[preview,show]=useState(''),[single,setSingle]=useState(false),[expand,toggle]=useState(false);
+ const [picked,pick]=useState(month),[preview,show]=useState(''),[single,setSingle]=useState(false),[expanded,setExpanded]=useState('');
  const ledger=s.ledger;
  const history=s.fiscalStatements??[];
  const options=[...new Set([...(ledger?.months.map(x=>x.month)??[]),...history.map(x=>x.end.slice(0,7))])].sort();
  const flashes=reports.filter(f=>!f.final&&f.asOf>=endOf(f.month)&&ledger?.months.some(x=>x.month===f.month)&&!history.some(x=>x.end===endOf(f.month)));
  const f=flashes.find(x=>x.month===preview);
  const m=f?.month??picked;
+ const evidence=f??reports.find(x=>x.month===m&&x.final);
  const hasMonth=!!ledger?.months.some(x=>x.month===m);
  const monthly=single&&hasMonth;
+ const context=[m,monthly,!!f].join('/');
+ const expand=expanded===context;
+ const toggle=(open:boolean)=>setExpanded(open?context:'');
  const pl=buildPL(s,details,m,monthly,f);
  const prior=monthly?priorPL(s,details,m):null;
  const comparisons=options.filter(x=>x<=m&&x>=startOf(m).slice(0,7)).map(x=>buildPL(s,details,x,true,f)).filter(x=>x!==null);
@@ -66,16 +71,19 @@ export function MonthlyPL({reload,busy,snapshot:s,month,details,reports}:Props){
      })}</tr>)}</tbody>
     </table></div>
    </details>}
-   {pl.range&&<p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">営業利益の予測範囲　{yen(pl.range[0])} 〜 {yen(pl.range[1])}　中心値 {yen(pl.op)}</p>}
+   {pl.range&&<p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">営業利益の予測範囲　{yen(pl.range[0])} 〜 {yen(pl.range[1])}（中心値は営業利益欄）</p>}
    <div className="overflow-hidden rounded-xl border"><table className="w-full text-xs tabular-nums sm:text-sm">
     <thead className="bg-slate-100"><tr><th className="p-2 text-left">科目</th><th className="p-2 text-right">内訳（円）</th><th className="p-2 text-right">金額（円）</th></tr></thead>
-    <tbody>{pl.rows.filter(r=>expand||r.kind!=='expense').map((r,i)=>{
+    <tbody>{pl.rows.filter(r=>expand||(r.kind!=='expense'&&r.label!=='速報調整・販管費')).map((r,i)=>{
      const detail=['detail','expense','adjust'].includes(r.kind);
      const cell='whitespace-nowrap px-2 py-1.5 text-right '+((r.value??0)<0?'text-red-700':'');
-     return <tr key={i} className={'border-t '+(r.kind==='profit'?'bg-teal-50 font-bold text-teal-950':r.kind==='section'?'bg-slate-50 font-semibold':r.kind==='adjust'?'bg-amber-50 text-amber-900':'')}>
-      <th scope="row" className={'py-1.5 pr-1 text-left '+(detail?'pl-4 font-normal sm:pl-7':'pl-2')}>{r.label==='販売費及び一般管理費'&&pl.full?<button aria-expanded={expand} onClick={()=>toggle(!expand)}>{expand?'▾':'▸'} {r.label}</button>:r.label}</th>
+     const expenses=r.label==='販売費及び一般管理費';
+     return <Fragment key={i}><tr className={'border-t '+(r.kind==='profit'?'bg-teal-50 font-bold text-teal-950':r.kind==='section'?'bg-slate-50 font-semibold':r.kind==='adjust'?'bg-amber-50 text-amber-900':'')}>
+      <th scope="row" className={'py-1.5 pr-1 text-left '+(detail?'pl-4 font-normal sm:pl-7':'pl-2')}>{expenses&&(pl.full||evidence)?<button aria-expanded={expand} onClick={()=>toggle(!expand)}>{expand?'▾':'▸'} {r.label}</button>:r.label}</th>
       <td className={cell}>{detail?number(r.value):''}</td><td className={cell}>{detail?'':number(r.value)}</td>
-     </tr>;
+     </tr>
+     {expand&&expenses&&evidence&&<tr><td colSpan={3} className="bg-amber-50/50 p-3"><FlashReport key={evidence.month} report={evidence}/></td></tr>}
+     </Fragment>;
     })}</tbody></table></div>
    <p className="text-xs text-slate-500">控除項目はマイナス表示。{pl.flash?'速報は対象月のみ差し替え。営業外損益・特別損益・税額は帳簿のままです。':''}{!pl.full&&!pl.confirmed?'明細未取得または合計不一致のため、帳簿の集計値のみ表示しています。':''}</p>
    {prior&&<details><summary className="cursor-pointer text-sm">前月比較（{prior.start} 〜 {prior.end}）</summary>{kpi(pl).map(([label,val],i)=><div key={label} className="grid grid-cols-3 border-b py-1 text-right text-sm"><span className="text-left">{label}</span><span>前月 {kpi(prior)[i][1].toLocaleString('ja-JP')}</span><span>当月 {val.toLocaleString('ja-JP')}</span></div>)}</details>}

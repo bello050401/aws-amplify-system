@@ -1,6 +1,5 @@
 'use client';
 import {MonthlyPL} from './MonthlyPL';
-import {FlashReport} from './FlashReport';
 import {MonthlyBS} from './MonthlyBS';
 import {useEffect,useRef,useState} from 'react';
 import {bankTotal,bankTrend,parseSnapshot,type FinanceSnapshot,type FinanceView} from '@/lib/finance/model';
@@ -56,8 +55,7 @@ export function FinanceDashboard({initial}:{initial:FinanceView|null}){
  <p className="my-3 text-xs text-slate-500">マネーフォワード クラウド会計　帳簿基準日 {s.ledger?.asOf??"未取得"}</p>
  {period&&priorPeriod?<div className="space-y-6">
  <MonthlyPL busy={busy} reload={reload} key={chosen} snapshot={s} month={chosen} details={view?.plDetails??[]} reports={view?.flashes??[]}/>
- {view?.flashUnavailable?<p>月次速報を取得できませんでした。</p>:!!view?.flashes?.length&&<details><summary className="cursor-pointer text-sm font-semibold text-slate-600">月次速報の費用明細・確定履歴</summary><FlashReport reports={view.flashes}/></details>}
-
+ {view?.flashUnavailable&&<p>月次速報を取得できませんでした。</p>}
  <MonthlyBS reports={view?.flashes??[]} ledger={s.ledger?.months??[]} key={chosen} month={chosen} summary={bs??undefined} closings={view?.supplement?.closings??[]}/>
  {referenceCard}
  </div>:<p className="py-6 text-sm text-slate-500">決算データは未登録です。</p>}</section>
