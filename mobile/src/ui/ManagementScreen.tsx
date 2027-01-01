@@ -123,9 +123,9 @@ function MobileBS({month,closings,ledger,reports}:{month:string,closings:Closing
  const parts=c?blocks(c):[];
  return <View style={s.statementBlock}>
   <Text style={s.heading}>貸借対照表（BS）</Text>
-  <Text style={s.note}>選択期間　{startOf(selected)} 〜</Text>
-  <ScrollView horizontal contentContainerStyle={{gap:8}}>{closings.map(x=><Pressable key={x.month} accessibilityRole="button" accessibilityState={{selected:x.month===selected}} style={[s.button,x.month===selected&&s.active]} onPress={()=>select(x.month)}><Text>{endOf(x.month)}{x.asOf!==endOf(x.month)?'（月途中）':''}</Text></Pressable>)}</ScrollView>
-  <Text style={s.note}>{c?'マネーフォワード 決算書 · '+c.asOf+' 時点の帳簿残高':'科目明細は未取得です。'}</Text>
+  <Text style={s.note}>選択期間　{c?.confirmed?.start??startOf(selected)} 〜</Text>
+  <ScrollView horizontal contentContainerStyle={{gap:8}}>{closings.map(x=><Pressable key={x.month} accessibilityRole="button" accessibilityState={{selected:x.month===selected}} style={[s.button,x.month===selected&&s.active]} onPress={()=>select(x.month)}><Text>{x.confirmed?x.confirmed.label+'確定 ':''}{endOf(x.month)}{x.asOf!==endOf(x.month)?'（月途中）':''}</Text></Pressable>)}</ScrollView>
+  <Text style={s.note}>{c?(c.confirmed?c.confirmed.label+' 確定決算書 · ':'マネーフォワード 決算書 · ')+c.asOf+' 時点の帳簿残高':'科目明細は未取得です。'}</Text>
   {parts.map(b=><View key={b.label}><Text style={s.heading}>{b.label}</Text>
    {b.rows.map((r,i)=><View key={i} style={s.row}><Text style={[s.account,{paddingLeft:7*r.depth,fontWeight:r.depth?'400':'700'}]}>{r.label}</Text><Text style={s.value}>{yen(r.value)}</Text></View>)}
    <Text style={s.heading}>{b.label}合計　{yen(b.total)}</Text></View>)}

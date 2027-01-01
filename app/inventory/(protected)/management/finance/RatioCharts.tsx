@@ -30,7 +30,7 @@ export function RatioCharts({closings,selected,select}:{closings:Closing[],selec
         className={'relative flex flex-1 flex-col items-center rounded-lg text-xs hover:bg-slate-100/50 '+(p.active?'bg-slate-200/40 font-bold':'')} style={{color}}>
         <span className="leading-6">{percent(p.value)}</span>
         <span className="relative h-[72px]">{p.y!==null&&<span className="absolute left-0 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2" style={{top:p.y,borderColor:color,background:p.active?color:'white'}}/>}</span>
-        <span className="py-1">{p.month.replace('-','/')}<br/>{p.partial?'月途中':''}</span>
+        <span className="py-1">{p.month.replace('-','/')}<br/>{p.confirmed?p.confirmed.label+'確定':p.partial?'月途中':''}</span>
        </button>)}
       </div>
      </div>

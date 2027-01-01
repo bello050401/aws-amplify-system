@@ -14,12 +14,33 @@ function subtotal(rows:Line[],pattern:RegExp):number|null {
  }
  return total;
 }
-export function debtAt(c:Closing,ledger:LedgerMonth[],reports:Flash[],mode:DebtMode){
- const last=seq(c.month),first=mode==='annual'?last-11:seq(startOf(c.month).slice(0,7));
+export function debtAt(c:Closing,ledger:LedgerMonth[],reports:Flash[],mode:DebtMode,history:Closing[]=[c]){
+ const last=seq(c.month);
+ const opening=history.find(x=>x.confirmed?.label==='第1期')?.confirmed?.start;
+ const floor=mode==='annual'?last-11:seq(startOf(c.month).slice(0,7));
+ const first=opening?Math.max(floor,seq(opening.slice(0,7))):floor;
+ const fromOpening=opening&&first===seq(opening.slice(0,7));
+ const periods=history.filter(x=>x.confirmed&&seq(x.month)<=last&&seq(x.confirmed.start.slice(0,7))>=first);
+ const sources:string[]=[];
  const count=last-first+1;
  let operating=0,dep=0,missingDep=false,provisional=false,used=0;
  for(let i=first;i<=last;i++){
   const m=ym(i),pl=ledger.find(x=>x.month===m),report=reports.find(x=>x.month===m);
+  // Only consume whole certified periods. Never prorate one across a rolling boundary.
+  const full=periods.find(x=>x.confirmed!.start.slice(0,7)===m);
+  if(full){
+   const period=full.confirmed!;
+   sources.push(period.label+'確定');
+   operating+=period.operating;
+   for(;i<=seq(full.month);i++){
+    const d=ledger.find(x=>x.month===ym(i))?.depreciation;
+    missingDep ||= d===undefined;
+    dep+=d??0;
+    used++;
+   }
+   i--;
+   continue;
+  }
   if(!pl)continue;
   if(report&&!report.final&&report.asOf>=endOf(m)){
    operating+=flashView(report).profit;
@@ -39,11 +60,12 @@ export function debtAt(c:Closing,ledger:LedgerMonth[],reports:Flash[],mode:DebtM
   const value=annual!==null&&annual>0&&n!==null?n/annual:null;
   return {n,value,status,text:value===null?status:value.toFixed(2)+'年'};
  }
- const caption=ym(first)+' 〜 '+c.month+'（'+used+'/'+count+'か月）';
+ const caption=(fromOpening?opening:ym(first))+' 〜 '+c.asOf+'（'+
+  [used===count?count+'か月'+(count<12||fromOpening&&opening.slice(-2)!=='01'?'・年換算':''):used+'/'+count+'か月',...sources].join('・')+'）';
  return {month:c.month,partial,provisional,missingDep,annual,cash,debt,caption,operating,dep,values:[cell(debt),cell(net)]};
 }
 export function debtSeries(closings:Closing[],selected:string,ledger:LedgerMonth[],reports:Flash[],mode:DebtMode){
- const rows=closings.map(c=>debtAt(c,ledger,reports,mode)).sort((a,b)=>a.month.localeCompare(b.month));
+ const rows=closings.map(c=>debtAt(c,ledger,reports,mode,closings)).sort((a,b)=>a.month.localeCompare(b.month));
  return ['債務償還年数','実質債務償還年数'].map((name,i)=>{
   const max=Math.max(.01,...rows.map(r=>r.values[i].value??0));
   const points=rows.map((r,j)=>{
@@ -54,4 +76,4 @@ export function debtSeries(closings:Closing[],selected:string,ledger:LedgerMonth
   return {name,color:i?'#2458b5':'#0f766e',formula:i?'借入金から現預金を引いた額':'借入金',points,point:points.find(p=>p.active)!};
  });
 }
-export const debtNote='返済原資は営業利益と減価償却費の合計。当期は10月から選択月までを年換算し、直近12か月は法人の連続した12か月を合算。現預金が借入金以上なら実質年数は0年。';
+export const debtNote='返済原資は営業利益と減価償却費の合計。当期は期首から年換算。直近12か月は設立から12か月未満の間、設立月を1か月として年換算します。現預金が借入金以上なら実質年数は0年。';

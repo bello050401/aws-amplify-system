@@ -31,7 +31,7 @@ export function series(closings:Closing[],selected:string){
   const points=rows.map((r,j)=>{
    const cell=r.values[i],v=cell.value;
    const y=v===null?null:hi===lo?36:59-46*(v-lo)/(hi-lo);
-   return {...cell,y,month:r.month,partial:r.partial,active:selected===r.month,
+   return {...cell,y,month:r.month,confirmed:r.confirmed,partial:r.partial,active:selected===r.month,
     consecutive:j>0&&serial(r.month)-serial(rows[j-1].month)===1};
   });
   const index=points.findIndex(p=>p.active),point=points[index];

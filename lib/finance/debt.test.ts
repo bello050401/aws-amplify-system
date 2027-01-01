@@ -30,3 +30,15 @@ test('Cross-year window uses prior October, no bridge across gaps',()=>{
  const x=debtSeries([jan,{...bs,month:'2026-11',asOf:'2026-11-30'}],jan.month,[...ledger,{...ledger[0],month:jan.month}],[],'fiscal')[0];
  assert.equal(x.point.annual,210);assert.equal(x.point.consecutive,false);
 });
+test('First period is one point. Use certified profit once, never bridge an internal gap or split a period',()=>{
+ const fy={...bs,month:'2026-09',asOf:'2026-09-30',confirmed:{start:'2026-05-13',label:'第1期',operating:75}};
+ const months=ledger.slice(9),history=[fy,bs];
+ assert.equal(debtAt(fy,[],[],'fiscal').annual,180);
+ const a=debtAt(bs,months,[],'annual',history);
+ assert.equal(a.annual,157.5);
+ assert.match(a.caption,/8か月・年換算・第1期確定/);
+ assert.equal(debtAt(bs,ledger,[],'annual',history).operating,90);
+ assert.equal(debtAt(bs,months.slice(1),[],'annual',history).annual,null);
+ assert.equal(debtAt(bs,months,[],'fiscal',history).annual,120);
+ assert.equal(debtAt({...bs,month:'2027-05',asOf:'2027-05-31'},months,[],'annual',history).annual,null);
+});

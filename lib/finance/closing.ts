@@ -1,7 +1,7 @@
 import type {FinanceSnapshot} from './model';
 
 export type Line = [string,number,Line[]?];
-export type Closing = {month:string,asOf:string,assets:Line[],liabilities:Line[],equity:Line[],income:number};
+export type Closing = {confirmed?:{label:string,start:string,operating:number},month:string,asOf:string,assets:Line[],liabilities:Line[],equity:Line[],income:number};
 export type Supplement = {checkedAt:string,startedAt:string,warning:string,closings:Closing[]};
 export const supplementKey='knowledge/management-finance/mf-statements.json';
 function check(ok:unknown):asserts ok {if(!ok)throw Error('INVALID_MF_STATEMENT');}
@@ -57,4 +57,17 @@ export function blocks(c:Closing){
   if(i===2)rows.push({label:c.income<0?'（うち当期純損失）':'（うち当期純利益）',value:c.income,depth:3});
   return {label:['資産の部','負債の部','純資産の部'][i],rows,total:sum(c[key])};
  });
+}
+
+export const archiveKey='knowledge/management-finance/confirmed-bs-v1.json';
+export function withConfirmed(data:Supplement,s:FinanceSnapshot,archive:Closing[]):Supplement {
+ const merged=new Map(data.closings.map(c=>[c.month,c]));
+ for(const c of validateSupplement({...data,closings:archive}).closings){
+  const period=s.fiscalStatements?.find(p=>p.end===c.asOf);
+  if(!period||period.end!==endOf(c.month))continue;
+  const bs=period.balanceSheet,pl=period.profitAndLoss;
+  check(sum(c.assets)===bs.assets&&sum(c.liabilities)===bs.liabilities&&sum(c.equity)===bs.equity&&c.income===pl.netIncome);
+  merged.set(c.month,{...c,confirmed:{label:period.label,start:period.start,operating:pl.operatingIncome}});
+ }
+ return {...data,closings:[...merged.values()].sort((a,b)=>a.month.localeCompare(b.month))};
 }

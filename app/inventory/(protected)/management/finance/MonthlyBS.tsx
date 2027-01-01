@@ -36,10 +36,10 @@ export function MonthlyBS({closings,summary,month,reports=[],ledger=[]}:{reports
   <div className="my-3 grid grid-cols-[auto_1fr] items-center gap-2 text-sm md:grid-cols-[auto_auto_1fr]">
    <button type="button" aria-pressed={!estimate} onClick={()=>setPreview('')} className={'rounded-lg border px-3 py-2 font-bold '+(!estimate?'bg-teal-900 text-white':'bg-white')}>選択期間</button>
    {!estimate&&<label className="col-span-2 row-start-2 flex flex-wrap items-center gap-2 md:col-span-1 md:col-start-2 md:row-start-1">
-   <span>{startOf(c?.month??month)} 〜</span>
+   <span>{c?.confirmed?.start??startOf(c?.month??month)} 〜</span>
    <select className="rounded-lg border bg-white p-2" aria-label="貸借対照表の終了日" value={c?.month??''} onChange={e=>select(e.target.value)}>
     {!c&&<option value="">{month}（明細未取得）</option>}
-    {closings.map(x=><option key={x.month} value={x.month}>{endOf(x.month)}{x.asOf!==endOf(x.month)?'（月途中）':''}</option>)}
+    {closings.map(x=><option key={x.month} value={x.month}>{x.confirmed?x.confirmed.label+'確定 ':''}{endOf(x.month)}{x.asOf!==endOf(x.month)?'（月途中）':''}</option>)}
    </select>
   </label>}
    <div className="col-start-2 row-start-1 flex flex-wrap justify-end gap-2 md:col-start-3">
@@ -49,7 +49,7 @@ export function MonthlyBS({closings,summary,month,reports=[],ledger=[]}:{reports
    </div>
   </div>
   {options.some(o=>!o.result)&&<p className="mb-2 text-xs">月末の帳簿明細と損益が揃うまで該当月の予測は表示できません。</p>}
-  {c?<>{!estimate&&<p className="mb-3 text-xs text-slate-600">マネーフォワード 決算書 · {c.asOf} 時点の帳簿残高。銀行の実残高とは異なります。</p>}
+  {c?<>{!estimate&&<p className="mb-3 text-xs text-slate-600">{c.confirmed?c.confirmed.label+' 確定決算書':'マネーフォワード 決算書'} · {c.asOf} 時点の帳簿残高。銀行の実残高とは異なります。</p>}
    <div className="grid gap-4 lg:grid-cols-2"><div>{table(0)}</div><div>{table(1)}{table(2)}
     <div className="flex flex-wrap justify-between gap-2 bg-teal-900 p-3 text-sm font-bold text-white"><span>負債・純資産の部合計</span><span>{(sections[1].total+sections[2].total).toLocaleString('ja-JP')} 円</span></div></div></div>
    {estimate?<div className="mt-4 grid gap-2 sm:grid-cols-3">{ratios(c,estimate.receivableAdjustment).map((r,i)=><div key={i} className="rounded-xl border p-3 text-sm">{metrics[i].name}（予測）<b className="block text-xl">{percent(r.value)}</b></div>)}</div>:<RatioCharts closings={closings} selected={c} select={select}/>}

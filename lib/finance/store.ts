@@ -1,6 +1,6 @@
 import 'server-only';
 import {flashKey,validateFlash} from './flash';
-import {matching,supplementKey} from './closing';
+import {archiveKey,withConfirmed,matching,supplementKey} from './closing';
 import {cookies} from 'next/headers';
 import {fetchAuthSession} from 'aws-amplify/auth/server';
 import {S3Client,GetObjectCommand,PutObjectCommand} from '@aws-sdk/client-s3';
@@ -21,6 +21,10 @@ export async function readFinance():Promise<FinanceView>{const {record}=await(aw
   const result=await (await storage()).send(new GetObjectCommand({Bucket:outputs.storage.bucket_name,Key:supplementKey}),{abortSignal:AbortSignal.timeout(8000)});
   view.supplement=matching(JSON.parse(await result.Body!.transformToString()),record.snapshot);
  }catch{console.warn('MF_STATEMENT_UNAVAILABLE');}
+ if(record?.snapshot.fiscalStatements?.length&&view.supplement)try{
+  const r=await (await storage()).send(new GetObjectCommand({Bucket:outputs.storage.bucket_name,Key:archiveKey}),{abortSignal:AbortSignal.timeout(8000)});
+  view.supplement=withConfirmed(view.supplement,record.snapshot,JSON.parse(await r.Body!.transformToString()));
+ }catch{console.warn('CONFIRMED_BS_UNAVAILABLE');}
  if(record)try{
   const response=await (await storage()).send(new GetObjectCommand({Bucket:outputs.storage.bucket_name,Key:flashKey}),{abortSignal:AbortSignal.timeout(8000)});
   view.flashes=validateFlash(JSON.parse(await response.Body!.transformToString()));
