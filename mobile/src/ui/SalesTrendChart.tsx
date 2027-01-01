@@ -13,7 +13,7 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
   const height = 180;
   const chart = salesChart(points, width, height);
   const radius=dotSize(points.length,chart.plotWidth);
-  const selected = points[active ?? points.length - 1];
+  const selected = points[active ?? points.length - 1] ?? points[points.length-1];
   const pointLabel = (point: SalesTrendPoint) => `${periodLabel(point)}\n${point.status === "ok" ? `売上高 ${yen(point.totalSales)}　粗利益 ${yen(point.totalGrossProfit)}` : point.status === "missing" ? "未集計" : "取得エラー"}\n${inventoryTrendLabel(point)}`;
   return <View onLayout={event => setWidth(Math.max(200, event.nativeEvent.layout.width))}>
     <View style={s.legend}><View style={s.key}><View style={[s.line,{backgroundColor:"#111827"}]}/><Text style={s.label}>売上高</Text></View><View style={s.key}><View style={[s.line,{backgroundColor:"#10b981"}]}/><Text style={s.label}>粗利益</Text></View><View style={s.key}><View style={[s.line,{backgroundColor:"#d97706"}]}/><Text style={s.label}>在庫金額（右軸・円）</Text></View><View style={s.key}><View style={[s.line,{backgroundColor:"#2563eb"}]}/><Text style={s.label}>販売中（右軸・円）</Text></View></View>
@@ -44,10 +44,19 @@ export function SalesTrendChart({ points }: { points: SalesTrendPoint[] }) {
       </View>
     </View>
 
-    <Text style={s.readout} accessibilityLiveRegion="polite">{selected ? pointLabel(selected) : "データなし"}</Text>
+    {selected?<View style={s.readout} accessibilityLiveRegion="polite">
+      <Text style={{fontSize:14,fontWeight:"700",color:"#164d43"}}>{periodLabel(selected)}</Text>
+      {selected.status==="ok"?[["売上高",yen(selected.totalSales)],["粗利益",yen(selected.totalGrossProfit)]].map(([label,value])=>
+        <View key={label} style={s.lineItem}><Text style={s.metric}>{label}</Text><Text style={s.money}>{value}</Text></View>
+      ):<Text>{selected.status==="missing"?"未集計":"取得エラー"}</Text>}
+      {inventoryTrendLabel(selected).split(" / ").map(part=>{
+        const pos=part.indexOf(" ");
+        return pos<0?<Text key={part}>{part}</Text>:<View key={part} style={s.lineItem}><Text style={s.metric}>{part.slice(0,pos)}</Text><Text style={s.money}>{part.slice(pos+1)}</Text></View>;
+      })}
+    </View>:<Text>データなし</Text>}
   </View>;
 }
-const s=StyleSheet.create({legend:{flexDirection:"row",flexWrap:"wrap",gap:12,marginBottom:8},key:{flexDirection:"row",alignItems:"center",gap:5},line:{width:16,height:2},label:{fontSize:12,color:"#4b5563"},readout:{fontSize:13,lineHeight:21,fontWeight:"600",fontVariant:["tabular-nums"],color:"#233b34",minHeight:63,marginTop:6}});
+const s=StyleSheet.create({legend:{flexDirection:"row",flexWrap:"wrap",gap:12,marginBottom:8},key:{flexDirection:"row",alignItems:"center",gap:5},line:{width:16,height:2},label:{fontSize:12,color:"#4b5563"},readout:{gap:6,padding:12,backgroundColor:"#f1f6f4",borderRadius:12,marginTop:6},lineItem:{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",alignItems:"center",gap:4},metric:{fontSize:13,color:"#49615c"},money:{fontSize:15,fontWeight:"600",fontVariant:["tabular-nums"],textAlign:"right",color:"#173b32"}});
 export function SalesTrendPanel({initial,read}:{initial:Parameters<typeof useSalesTrend>[0];read:Parameters<typeof useSalesTrend>[1]}){
   const t=useSalesTrend(initial,read);
   return <View style={{gap:8}}>

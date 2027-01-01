@@ -29,7 +29,7 @@ const pendingTile=(tree:any)=>nodes(tree).find(n=>n.type==='View'&&Array.isArray
 test('full-width unpaid tile shows current registered-price subtotal and discloses missing prices',async()=>{
   const ui=harness(),props={...baseProps,load:async()=>({...response({count:5,totalSales:42350,unknownPriceCount:1}),combined:42450})};
   ui.render(props);await flush();const tree=ui.render(props),tile=pendingTile(tree);
-  assert.ok(tile);assert.match(text(tile),/入金待ち ¥42,350【¥42,450】 価格未登録1件/);
+  assert.ok(tile);assert.match(text(tile),/入金待ち ¥42,350 価格未登録1件/);assert.match(text(tree),/売上＋未入金 ¥42,450/);
   const group=nodes(tree).find(n=>n.props.children===tile);
   assert.ok(group);assert.equal(nodes(group).filter(n=>n.type==='View').length,2);assert.doesNotMatch(text(tree),/送料（参考）/);
   assert.match(text(tree),/入金待ち（全期間）/);ui.dispose();

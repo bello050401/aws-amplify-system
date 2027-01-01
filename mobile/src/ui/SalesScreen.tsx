@@ -109,7 +109,7 @@ function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,l
   const pendingNote=!pendingPayment?'未集計':pendingPayment.unknownPriceCount>0
     ? '価格未登録'+pendingPayment.unknownPriceCount+'件' : undefined;
   const button=(label:string,action:()=>void,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled} onPress={action} style={[s.button,disabled&&{opacity:.4}]}><Text style={s.link}>{label}</Text></Pressable>;
-  const tile=(label:string,value:string,note?:string)=><View style={s.tile} key={label}><Text style={s.tileLabel}>{label}</Text><Text style={s.amount}>{value}</Text>{note?<Text style={s.tileLabel}>{note}</Text>:null}</View>;
+  const tile=(label:string,value:string,note?:string)=><View style={[s.tile,value.length>12&&{flexBasis:"100%"}]} key={label}><Text style={s.tileLabel}>{label}</Text><Text style={s.amount} adjustsFontSizeToFit numberOfLines={1}>{value}</Text>{note?<Text style={s.tileLabel}>{note}</Text>:null}</View>;
   return <View style={s.screen}>
     <ScrollView contentContainerStyle={s.body}>
     {navigation}
@@ -122,20 +122,37 @@ function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,l
       </View>
 
     </View>
-      {recalculateSales&&<View style={{marginBottom:12,gap:6}}>
-        <Pressable accessibilityRole="button" accessibilityLabel="売上を再集計" accessibilityState={{disabled:recalculating||offline,busy:recalculating}} disabled={recalculating||offline} onPress={()=>void recalculate()} style={{minHeight:44,padding:12,borderWidth:1,borderColor:'#b7c6c0',borderRadius:8,alignItems:'center',opacity:offline?0.5:1}}><Text style={{fontWeight:'700',color:'#264e47'}}>{recalculating?'集計中…':'売上を再集計'}</Text></Pressable>
-        {recalculating?<Text style={s.hint}>集計中です。完了すると売上が更新されます。</Text>:null}
-        {refreshMessage?<Text accessibilityRole={refreshFailed?'alert':undefined} accessibilityLiveRegion="polite" style={refreshFailed?s.error:s.hint}>{refreshMessage}</Text>:null}
-      </View>}
 
       {busy?<ActivityIndicator accessibilityLabel="売上を読み込み中"/>:null}{error?<Text accessibilityRole="alert" style={s.error}>{error}</Text>:null}
       {view&&<>
+        {totals&&<View style={s.card}>
+          <View style={s.hero}>
+            <Text style={s.heroLabel}>売上高</Text>
+            <Text style={s.heroValue} adjustsFontSizeToFit numberOfLines={1}>{view.status==="ok"?yen(totals.totalSales):"—"}</Text>
+          </View>
+          <View style={s.tiles}>
+            {tile("粗利益",view.status==="ok"?yen(totals.totalProfit):"—")}
+            {tile("原価",view.status==="ok"?yen(totals.totalCost):"—")}
+            {tile("販売件数",view.status==="ok"?totals.count+"件":"—")}
+            {tile("原価率",view.status==="ok"?totals.costRate.toFixed(1)+"%":"—")}
+            {tile("平均販売単価",view.status==="ok"?yen(totals.averageSalePrice):"—")}
+          </View>
+          <View style={s.tiles}>{tile("入金待ち",pendingValue,pendingNote)}</View>
+          {loaded.combined!=null&&<View style={s.combined}><Text style={s.tileLabel}>売上＋未入金</Text><Text style={s.amount}>{yen(loaded.combined)}</Text></View>}
+        </View>}
+        {!totals&&<View style={s.tiles}>{tile("入金待ち",pendingValue,pendingNote)}</View>}
+        <Text style={s.hint}>入金待ち（全期間）</Text>
         <Text style={s.hint}>{view.status==="ok"&&view.aggregateRebuiltAt?"集計："+formatJstDateTime(view.aggregateRebuiltAt)+" JST":view.status==="missing"?"この月は未集計です。売上が0円という意味ではありません。":"集計を取得できませんでした。"}</Text>
+      </>}
+      {recalculateSales&&<View style={{marginBottom:0,gap:6}}>
+        <Pressable accessibilityRole="button" accessibilityLabel="売上を再集計" accessibilityState={{disabled:recalculating||offline,busy:recalculating}} disabled={recalculating||offline} onPress={()=>void recalculate()} style={{minHeight:44,padding:10,borderWidth:1,borderColor:'#b7c6c0',borderRadius:8,alignItems:'center',opacity:offline?0.5:1}}><Text style={{fontWeight:'700',color:'#264e47'}}>{recalculating?'集計中…':'売上を再集計'}</Text></Pressable>
+        {recalculating?<Text style={s.hint}>集計中です。完了すると売上が更新されます。</Text>:null}
+        {refreshMessage?<Text accessibilityRole={refreshFailed?'alert':undefined} accessibilityLiveRegion="polite" style={refreshFailed?s.error:s.hint}>{refreshMessage}</Text>:null}
+      </View>}
+      {view&&<>
         {loaded.forecast&&<View style={s.section}><Text style={s.heading}>今月の売上着地予測</Text><View style={s.tiles}>{tile("1日平均売上",yen(loaded.forecast.averageDailySales))}{tile("月末の売上予測",yen(loaded.forecast.projectedMonthEndSales))}</View><Text style={s.hint}>{loaded.forecast.month}月{loaded.forecast.today}日時点 / {loaded.forecast.totalDaysInMonth}日間{loaded.combined!=null?" ・ 売上高＋未入金額（全期間）"+(pendingPayment?.unknownPriceCount?"（価格登録済み分での概算）":""):""}</Text></View>}
         {loaded.pendingUnavailable&&<Text style={s.hint}>未入金額を確認できないため、着地予測は算出できません。</Text>}
         {loaded.forecastUnavailable?<Text style={s.hint}>集計日時を確認できないため、着地予測は算出できません。</Text>:null}
-        <View style={s.tiles}>{totals&&[["売上高",yen(totals.totalSales)],["原価",yen(totals.totalCost)],["粗利益",yen(totals.totalProfit)],["原価率",totals.costRate.toFixed(1)+"%"],["販売件数",totals.count+"件"],["平均販売単価",yen(totals.averageSalePrice)]].map(([label,value])=>tile(label,view.status==="ok"?value:"—"))}</View><View style={s.tiles}>{tile('入金待ち',pendingValue+(loaded.combined!=null?"【"+yen(loaded.combined)+"】":""),pendingNote)}</View>
-        <Text style={s.note}>{loaded.combined!=null?"【 】売上＋未入金　":""}入金待ち（全期間）</Text>
         <Text style={s.note}>{disposalSummaryLabel(view.disposalSummary)}</Text>
         <View style={s.chart}><SalesTrendPanel key={[month.year,month.month,view.aggregateGeneration,view.aggregateRebuiltAt].join("-")} initial={view} read={async(y,m)=>(await load(y,m)).view}/></View>
         {analysisState.tab==='sales' && <NativeAnalysis state={{...analysisState,preset:'month',saleMonth:month.year+'-'+String(month.month).padStart(2,'0')}} change={onAnalysisChange} ports={analysis} offline={offline} onOpen={onOpen} today={analysisToday} salesGeneration={view.aggregateGeneration}/>}
@@ -157,10 +174,15 @@ function SalesSummaryScreen({recalculateSales,monthlyGoals,load,offline,onOpen,l
 }
 const s=StyleSheet.create({
   tabs:{flexDirection:'row',padding:4,borderRadius:12,backgroundColor:'#eef2ef'},tab:{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:9},tabActive:{backgroundColor:'white'},tabText:{fontSize:15,fontWeight:'700',color:'#526359'},tabTextActive:{color:'#264e47'},
-  screen:{flex:1,backgroundColor:"white"},controls:{paddingHorizontal:16,paddingTop:4,paddingBottom:8,borderBottomWidth:1,borderColor:"#e5e7eb",backgroundColor:"white"},
+  screen:{flex:1,backgroundColor:"white"},controls:{paddingHorizontal:0,paddingTop:0,paddingBottom:2,borderBottomWidth:1,borderColor:"#e5e7eb",backgroundColor:"white"},
   row:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},arrow:{width:44,height:44,alignItems:"center",justifyContent:"center"},monthButton:{minHeight:44,flex:1,flexDirection:"row",gap:8,alignItems:"center",justifyContent:"center"},monthTitle:{fontSize:20,fontWeight:"700",color:"#111827"},
   selected:{backgroundColor:"#111827"},white:{color:"white"},reload:{height:44,width:44,alignItems:"center",justifyContent:"center"},
-  body:{padding:16,gap:14,paddingBottom:30,width:"100%",maxWidth:800,alignSelf:"center"},section:{gap:8},button:{minHeight:44,padding:10,borderWidth:1,borderColor:"#d1d5db",borderRadius:5,alignItems:"center",justifyContent:"center"},link:{color:colors.blue,fontSize:14,lineHeight:21},error:{color:colors.danger,lineHeight:22},hint:{fontSize:12,color:"#6b7280",lineHeight:18},note:{fontSize:11,color:"#6b7280",marginTop:-9},heading:{fontSize:13,fontWeight:"700",color:"#6b7280"},amount:{fontSize:18,fontWeight:"700",color:"#111827",fontVariant:["tabular-nums"]},
-  tiles:{flexDirection:"row",flexWrap:"wrap",gap:1,padding:1,backgroundColor:"#e5e7eb"},tile:{flexBasis:"48%",flexGrow:1,backgroundColor:"white",paddingHorizontal:12,paddingVertical:9,gap:3},tileLabel:{fontSize:11,color:"#6b7280",lineHeight:15},chart:{gap:12,borderWidth:1,borderColor:"#e5e7eb",padding:12},
+  body:{padding:12,gap:10,paddingBottom:30,width:"100%",maxWidth:800,alignSelf:"center"},section:{gap:8},button:{minHeight:44,padding:10,borderWidth:1,borderColor:"#d1d5db",borderRadius:5,alignItems:"center",justifyContent:"center"},link:{color:colors.blue,fontSize:14,lineHeight:21},error:{color:colors.danger,lineHeight:22},hint:{fontSize:12,color:"#6b7280",lineHeight:18},note:{fontSize:11,color:"#6b7280",marginTop:0},heading:{fontSize:16,fontWeight:"700",color:"#6b7280"},amount:{fontSize:18,fontWeight:"700",color:"#111827",fontVariant:["tabular-nums"]},
+  card:{borderRadius:16,overflow:"hidden",backgroundColor:"#e1e9e6"},
+  hero:{backgroundColor:"#164d43",paddingHorizontal:16,paddingVertical:14,gap:3},
+  heroLabel:{fontSize:14,color:"#dcf4ea",fontWeight:"600"},
+  heroValue:{fontVariant:["tabular-nums"],fontSize:32,color:"#fff",fontWeight:"700"},
+  combined:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:6,padding:12,backgroundColor:"#edf6f2"},
+  tiles:{flexDirection:"row",flexWrap:"wrap",gap:1,padding:1,backgroundColor:"#e5e7eb"},tile:{flexBasis:"48%",minWidth:136,flexGrow:1,backgroundColor:"white",paddingHorizontal:10,paddingVertical:11,gap:3},tileLabel:{fontSize:13,color:"#49615c",lineHeight:18},chart:{borderRadius:14,gap:12,borderWidth:1,borderColor:"#e5e7eb",padding:12},
   shade:{flex:1,backgroundColor:"#0005",justifyContent:"flex-end"},dialog:{backgroundColor:"white",padding:20,paddingBottom:30,borderTopLeftRadius:20,borderTopRightRadius:20,gap:12,width:"100%",maxWidth:500,alignSelf:"center"},dialogTitle:{fontSize:18,fontWeight:"700"},pickerGrid:{flexDirection:"row",flexWrap:"wrap",gap:4},pickerCell:{width:"24%",minHeight:44,justifyContent:"center",alignItems:"center",backgroundColor:"#f3f4f6",borderRadius:5},pickerText:{fontSize:16,color:"#374151"}
 });
