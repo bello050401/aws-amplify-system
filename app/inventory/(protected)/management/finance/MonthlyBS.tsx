@@ -4,7 +4,7 @@ import {useState} from 'react';
 import {blocks,endOf,startOf,type Closing} from '@/lib/finance/closing';
 import {forecastBS} from '@/lib/finance/forecastBS';
 import type {Flash} from '@/lib/finance/flash';
-import {metrics,ratios,percent} from '@/lib/finance/ratios';
+
 import type {BalanceSheetMonth,LedgerMonth} from '@/lib/finance/model';
 
 export function MonthlyBS({closings,summary,month,reports=[],ledger=[]}:{reports?:Flash[],ledger?:LedgerMonth[],closings:Closing[],summary?:BalanceSheetMonth,month:string}){
@@ -52,7 +52,7 @@ export function MonthlyBS({closings,summary,month,reports=[],ledger=[]}:{reports
   {c?<>{!estimate&&<p className="mb-3 text-xs text-slate-600">{c.confirmed?c.confirmed.label+' 確定決算書':'マネーフォワード 決算書'} · {c.asOf} 時点の帳簿残高。銀行の実残高とは異なります。</p>}
    <div className="grid gap-4 lg:grid-cols-2"><div>{table(0)}</div><div>{table(1)}{table(2)}
     <div className="flex flex-wrap justify-between gap-2 bg-teal-900 p-3 text-sm font-bold text-white"><span>負債・純資産の部合計</span><span>{(sections[1].total+sections[2].total).toLocaleString('ja-JP')} 円</span></div></div></div>
-   {estimate?<div className="mt-4 grid gap-2 sm:grid-cols-3">{ratios(c,estimate.receivableAdjustment).map((r,i)=><div key={i} className="rounded-xl border p-3 text-sm">{metrics[i].name}（予測）<b className="block text-xl">{percent(r.value)}</b></div>)}</div>:<RatioCharts closings={closings} selected={c} select={select}/>}
+   <RatioCharts closings={closings} selected={c} forecast={estimate??undefined} select={m=>{if(estimate&&m===c.month)return;setPreview('');select(m);}}/>
    <DebtCharts closings={closings} selected={c.month} ledger={ledger} reports={reports} select={m=>{setPreview('');select(m);}}/>
    {estimate&&<details key={preview} className="mt-3 text-sm text-slate-600">
     <summary className="cursor-pointer py-2 font-bold">純資産の予測範囲と計算の前提</summary>

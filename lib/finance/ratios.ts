@@ -23,15 +23,20 @@ export function ratios(c:Closing,receivableAdjustment=0){
 }
 export const percent=(v:number|null)=>v===null?'—':v.toFixed(1)+'%';
 const serial=(m:string)=>Number(m.slice(0,4))*12+Number(m.slice(5));
-export function series(closings:Closing[],selected:string){
- const rows=closings.map(c=>({...c,partial:endOf(c.month)!==c.asOf,values:ratios(c)})).sort((a,b)=>a.month.localeCompare(b.month));
+export type RatioForecast = {closing:Closing,receivableAdjustment:number};
+export function series(closings:Closing[],selected:string,forecast?:RatioForecast){
+ const rows=closings.map(c=>{
+  const prediction=forecast?.closing.month===c.month?forecast:undefined;
+  const entry=prediction?.closing??c;
+  return {...entry,forecast:!!prediction,partial:!prediction&&endOf(entry.month)!==entry.asOf,values:ratios(entry,prediction?.receivableAdjustment??0)};
+ }).sort((a,b)=>a.month.localeCompare(b.month));
  return metrics.map((metric,i)=>{
   const values=rows.flatMap(r=>r.values[i].value??[]);
   const lo=Math.min(...values),hi=Math.max(...values);
   const points=rows.map((r,j)=>{
    const cell=r.values[i],v=cell.value;
    const y=v===null?null:hi===lo?36:59-46*(v-lo)/(hi-lo);
-   return {...cell,y,month:r.month,confirmed:r.confirmed,partial:r.partial,active:selected===r.month,
+   return {...cell,y,month:r.month,confirmed:r.confirmed,forecast:r.forecast,partial:r.partial,active:selected===r.month,
     consecutive:j>0&&serial(r.month)-serial(rows[j-1].month)===1};
   });
   const index=points.findIndex(p=>p.active),point=points[index];
