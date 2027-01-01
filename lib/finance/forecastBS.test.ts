@@ -27,3 +27,15 @@ test('quick ratio includes incremental receivables once, excludes inventory and 
  assert.deepEqual([quick.n,quick.d,percent(quick.value)],[120,105,'114.3%']);
  assert.equal(percent(ratios(base)[2].value),'125.0%');
 });
+import {equityTrend} from './presentation';
+import type {FinanceSnapshot} from './model';
+test('equity trend replaces interim observation with forecast and restores actual at close',()=>{
+ const s={asOf:'2026-12-30',equityOpening:{date:'2026-12-01',equity:42,source:{label:'opening'},basis:'inferred'},ledger:{months:[pl],asOf:'2026-12-30',source:'MF',balanceSheets:[{month:c.month,equity:120}]}} as FinanceSnapshot;
+ const final={...f,final:{date:'2027-01-01',evidence:'close',revenue:120,cost:50,expenses:45}};
+ const points=equityTrend(s,[f],[c]);
+ assert.equal(points.length,2);
+ assert.deepEqual(points.map(p=>[p.date,p.basis,p.equity]),[['2026-12-01','inferred',42],['2026-12-31','forecast',105]]);
+ assert.equal(equityTrend(s,[final],[c]).at(-1)?.equity,120);
+ assert.equal(equityTrend(s,[final],[]).at(-1)?.equity,null);
+ assert.equal(equityTrend(s).at(-1)?.basis,'observed');
+});

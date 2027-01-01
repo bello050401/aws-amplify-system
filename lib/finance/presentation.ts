@@ -1,3 +1,6 @@
+import {forecastBS} from './forecastBS';
+import {sum,endOf,type Closing} from './closing';
+import type {Flash} from './flash';
 import type {ConfirmedFiscalStatement,FinanceSnapshot,LedgerMonth,ManagementKpiMonth} from './model';
 
 export function previousMonth(month:string):string {
@@ -161,8 +164,8 @@ export function confirmedPlRows(period:ConfirmedFiscalStatement){
  const p=period.profitAndLoss;
  return [{label:'売上',value:p.revenue},{label:'原価',value:p.costOfSales},{label:'粗利',value:p.grossProfit},{label:'販管費',value:p.operatingExpenses},{label:'営業利益',value:p.operatingIncome},{label:'営業外損益（純額）',value:p.nonOperatingNet},{label:'経常利益',value:p.ordinaryIncome},{label:'特別損益（純額）',value:p.extraordinaryNet},{label:'税引前当期純利益',value:p.incomeBeforeTax},{label:'法人税等',value:p.incomeTax},{label:'当期純利益',value:p.netIncome}];
 }
-export type EquityPoint={date:string;equity:number|null;basis:'inferred'|'confirmed'|'observed'|'missing';source:string;note?:string};
-export function equityTrend(snapshot:FinanceSnapshot):EquityPoint[]{
+export type EquityPoint={date:string;equity:number|null;basis:'inferred'|'forecast'|'confirmed'|'observed'|'missing';source:string;note?:string};
+export function equityTrend(snapshot:FinanceSnapshot,reports:Flash[]=[],closings:Closing[]=[]):EquityPoint[]{
  const opening=snapshot.equityOpening,periods=snapshot.fiscalStatements??[];
  const start=opening?.date??periods.map(period=>period.start).sort()[0];
  if(!start)return [];
@@ -181,6 +184,22 @@ export function equityTrend(snapshot:FinanceSnapshot):EquityPoint[]{
   const date=statementPeriod(month,cutoff).end;
   if(!points.some(point=>point.date===date&&point.basis!=='inferred'))points.push({date,equity:null,basis:'missing',source:'資料未取得'});
  }
+ for(const report of reports){
+  const month=report.month;
+  const index=points.findIndex(p=>p.date.startsWith(month+'-')&&p.basis==='observed');
+  if(index<0||points.some(p=>p.basis==='confirmed'&&p.date.startsWith(month+'-')))continue;
+  const base=closings.find(c=>c.month===month&&c.asOf===endOf(month));
+  if(report.final){
+   if(base)points[index]={date:base.asOf,equity:sum(base.equity),basis:'confirmed',source:'MF 月末BS・経理締め確認済み'};
+   else if(points[index].date===endOf(month))points[index]={...points[index],basis:'confirmed'};
+   else points[index]={date:endOf(month),equity:null,basis:'missing',source:'確定月末BSの取得待ち'};
+   continue;
+  }
+  const pl=snapshot.ledger?.months.find(m=>m.month===month);
+  const result=base&&pl?forecastBS(base,pl,report):null;
+  if(result)points[index]={date:result.closing.asOf,equity:sum(result.closing.equity),basis:'forecast',
+   source:'自社の速報予測BS（中心値）',note:'純資産の予測範囲 '+result.low.toLocaleString('ja-JP')+'円〜'+result.high.toLocaleString('ja-JP')+'円'};
+ }
  return points.sort((a,b)=>a.date.localeCompare(b.date));
 }
-export const equityBasisLabel={inferred:'推定（開始残高未確認）',confirmed:'確定資料',observed:'取得済み（月次BS）',missing:'未取得'};
+export const equityBasisLabel={forecast:'速報予測',inferred:'推定（開始残高未確認）',confirmed:'確定資料',observed:'取得済み（月次BS）',missing:'未取得'};
