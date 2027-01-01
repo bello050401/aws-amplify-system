@@ -1,3 +1,4 @@
+import {PLCharts} from './PLCharts';
 import {useState} from 'react';
 import {buildPL,priorPL,kpi,type Detail} from '@/lib/finance/pl';
 import type {FinanceSnapshot} from '@/lib/finance/model';
@@ -79,5 +80,8 @@ export function MonthlyPL({reload,busy,snapshot:s,month,details,reports}:Props){
    <p className="text-xs text-slate-500">控除項目はマイナス表示。{pl.flash?'速報は対象月のみ差し替え。営業外損益・特別損益・税額は帳簿のままです。':''}{!pl.full&&!pl.confirmed?'明細未取得または合計不一致のため、帳簿の集計値のみ表示しています。':''}</p>
    {prior&&<details><summary className="cursor-pointer text-sm">前月比較（{prior.start} 〜 {prior.end}）</summary>{kpi(pl).map(([label,val],i)=><div key={label} className="grid grid-cols-3 border-b py-1 text-right text-sm"><span className="text-left">{label}</span><span>前月 {kpi(prior)[i][1].toLocaleString('ja-JP')}</span><span>当月 {val.toLocaleString('ja-JP')}</span></div>)}</details>}
   </>}
+  <PLCharts snapshot={s} selected={m} forecast={f} flashes={flashes}
+   choose={x=>{pick(x);setSingle(true);if(x!==f?.month)show('');}}
+   switchSource={x=>{pick(x||m);show(x);}}/>
  </section>;
 }

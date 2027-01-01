@@ -28,3 +28,23 @@ test('Mismatch or missing month cannot produce fabricated detail or cumulative t
  assert.equal(buildPL(s,ds,'2026-12',false),null);
  assert.equal(kpi({...buildPL(s,ds,m,true)!,revenue:0})[1][1],'—');
 });
+import {monthlyKpis} from './pl';
+test('Six single-month KPIs switch only the requested month to the saved estimate',()=>{
+ const charts=monthlyKpis(s,m,f);
+ assert.deepEqual(charts.map(x=>x.point?.label),['110円','70円','40円','36.4%','63.6%','36.4%']);
+ assert.equal(charts[0].point?.delta,'+20円');
+ assert.equal(charts[5].point?.delta,'-8.1pt');
+ assert.ok(charts.every(x=>x.point?.flash&&!x.points[0].flash));
+ assert.equal(monthlyKpis(s,m)[0].point?.value,90);
+ assert.equal(monthlyKpis(s,m)[0].point?.delta,'');
+ assert.equal(monthlyKpis(s,m,{...f,final:{date:'2026-12-10',evidence:'closed',revenue:90,cost:30,expenses:20}})[0].point?.flash,false);
+});
+test('Gaps and zero revenue do not draw spurious lines, ratios or deltas',()=>{
+ const x={...s,ledger:{...s.ledger!,asOf:'2026-12-31',months:[{...l,month:'2026-12',revenue:0},l]}};
+ const charts=monthlyKpis(x,'2026-12');
+ assert.equal(charts[2].point?.value,-50);
+ assert.ok(charts.every(c=>!c.point?.consecutive&&!c.point?.delta));
+ assert.equal(charts[3].point?.y,null);
+ assert.equal(charts[0].point?.label,'0円');
+ assert.equal(monthlyKpis(x,'2026-09')[0].point,undefined);
+});
