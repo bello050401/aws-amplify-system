@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {forecastBS} from './forecastBS';
+import {sum,type Closing} from './closing';
+import type {Flash} from './flash';
+const c:Closing={month:'2026-12',asOf:'2026-12-31',assets:[['【流動資産】',200,[['商品',200]]]],liabilities:[['流動負債',80,[['未払金',80]]]],equity:[['株主資本',120,[['資本金',120]]]],income:35};
+const pl={month:c.month,revenue:100,costOfSales:40,operatingExpenses:20,netIncome:38};
+const f:Flash={month:c.month,asOf:'2027-01-01',revenue:120,cost:50,items:[['経費',45,40,55,'仮']],notes:[],freight:{base:[['2026-11',100,0]],posted:0}};
+test('BS applies operating delta once and preserves other income and MF source',()=>{
+ const original=structuredClone(c);
+ const v=forecastBS(c,pl,f)!;
+ assert.deepEqual([v.delta,v.low,v.high,v.closing.income],[-15,95,110,20]);
+ assert.deepEqual([sum(v.closing.assets),sum(v.closing.liabilities),sum(v.closing.equity)],[210,105,105]);
+ assert.deepEqual(c,original);
+});
+test('No projection on partial, mismatched, closed or early data',()=>{
+ assert.equal(forecastBS({...c,asOf:'2026-12-30'},pl,f),null);
+ assert.equal(forecastBS(c,{...pl,month:'2026-11'},f),null);
+ assert.equal(forecastBS(c,pl,{...f,asOf:'2026-12-22'}),null);
+ assert.equal(forecastBS(c,pl,{...f,final:{date:'2027-02-01',evidence:'closed',revenue:100,cost:40,expenses:20}}),null);
+});
