@@ -1,3 +1,4 @@
+import {blocks,endOf,startOf,type Closing} from '../../../lib/finance/closing';
 import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import Svg, {Circle, Line, Polyline} from 'react-native-svg';
@@ -36,16 +37,16 @@ function FinanceScreen({load}:{load:()=>Promise<FinanceView>}) {
  if(error)return <View style={s.empty}><Text accessibilityRole="alert">財務情報を取得できませんでした。</Text><Pressable accessibilityRole="button" onPress={()=>reload(n=>n+1)} style={s.button}><Text>再読み込み</Text></Pressable></View>;
  if(!view)return <View style={s.empty}><ActivityIndicator/><Text>財務情報を読み込み中…</Text></View>;
  if(!view.record)return <View style={s.empty}><Text style={s.heading}>財務情報は未登録です</Text><Text style={s.note}>マネーフォワードの画面で確認したデータの取り込み後に表示されます。</Text><Pressable accessibilityRole="button" onPress={()=>reload(n=>n+1)} style={s.button}><Text>再読み込み</Text></Pressable></View>;
- const {snapshot,importedAt}=view.record, ledger=snapshot.ledger, statement=month?statementMonth(snapshot,month):null,selected=statement?.official,bs=statement?.balanceSheet;
+ const {snapshot,importedAt}=view.record, ledger=snapshot.ledger, statement=month?statementMonth(snapshot,month):null,selected=statement?.official;
  const months=statementMonths(snapshot),years=fiscalYears(snapshot),options=annualOptions(snapshot),year=yearSelection||years.at(-1)||'',annual=year?annualStatementView(snapshot,year):null;
- const priorMonth=month?previousMonth(month):'',prior=ledger?.months.find(m=>m.month===priorMonth),priorBs=ledger?.balanceSheets.find(m=>m.month===priorMonth);
+ const priorMonth=month?previousMonth(month):'',prior=ledger?.months.find(m=>m.month===priorMonth);
  const period=statement?.period,priorPeriod=statement?.previousPeriod,cumulative=month?cumulativeProfitAndLoss(snapshot,month):null,reference=statement?.reference;
  const referenceExpanded=showReference??!selected;
  const referenceCard=reference&&snapshot.managementKpis&&<View style={s.reference}><Pressable accessibilityRole="button" accessibilityState={{expanded:referenceExpanded}} onPress={()=>setShowReference(!referenceExpanded)} style={s.referenceToggle}><Text style={s.heading}>参考・管理表 · {month}</Text><Text style={s.note}>{entityLabel[reference.entity]} · {referenceExpanded?'閉じる':'開く'}</Text></Pressable>{referenceExpanded&&<><Text style={s.note}>管理表の計算値を円単位に丸めて表示します。元の値は保持します。会計上の粗利・純利益とは異なります。個人事業と法人の数値を混在させず、期中累計には含めません。</Text><Values rows={referenceKpiRows(reference)}/>{reference.note&&<Text style={s.note}>{reference.note}</Text>}<Pressable accessibilityRole="link" onPress={()=>void Linking.openURL(snapshot.managementKpis!.source.url)}><Text style={{color:colors.blue}}>出典：{snapshot.managementKpis.source.label} ↗</Text></Pressable><Text style={s.note}>シート：{snapshot.managementKpis.source.sheet}{'\n'}確認日時：{timestamp(snapshot.managementKpis.source.observedAt)}</Text></>}</View>;
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.row}><Text style={s.heading}>マネーフォワード</Text><Pressable accessibilityRole="button" onPress={()=>reload(n=>n+1)} style={s.button}><Text>再読み込み</Text></Pressable></View>
   <Text style={s.note}>画面確認データ・手動取り込み</Text>
-  <View style={s.card}><Text style={s.note}>銀行残高合計 / {snapshot.asOf} 時点</Text><Text style={s.total}>{yen(bankTotal(snapshot))}</Text>{snapshot.bankAccounts.map(a=><View key={a.id} style={s.row}><Text style={s.account}>{a.label}</Text><Text style={s.value}>{yen(a.balance)}</Text></View>)}</View>
+  <View style={s.card}><Text style={s.note}>銀行残高合計 / {snapshot.asOf} 時点</Text>{view.supplement?.warning&&<Text style={s.note}>{view.supplement.warning}</Text>}<Text style={s.total}>{yen(bankTotal(snapshot))}</Text>{snapshot.bankAccounts.map(a=><View key={a.id} style={s.row}><Text style={s.account}>{a.label}</Text><Text style={s.value}>{yen(a.balance)}</Text></View>)}</View>
   <View style={s.card}><Text style={s.heading}>銀行残高の推移 / 12か月</Text><BankChart snapshot={snapshot}/><Text style={s.note}>当月は {snapshot.asOf} 時点。未取得の月は空欄です。</Text>{snapshot.bankMonthEnds.filter(p=>bankTrend(snapshot).some(t=>!t.current&&t.date===p.date)).map(p=><Text key={p.date} style={s.note}>{p.date}：{p.source}</Text>)}</View>
   <View style={s.card}><Text style={s.heading}>月次決算</Text><ScrollView horizontal contentContainerStyle={{gap:8}}>{months.map(m=><Pressable key={m} accessibilityRole="button" accessibilityState={{selected:m===month}} onPress={()=>{setMonth(m);setShowReference(null);}} style={[s.button,m===month&&s.active]}><Text>{m}</Text></Pressable>)}</ScrollView>
    {!selected&&referenceCard}
@@ -54,9 +55,7 @@ function FinanceScreen({load}:{load:()=>Promise<FinanceView>}) {
     <Comparison rows={plRows(selected).map((row,i)=>({...row,previous:plRows(prior)[i].value}))} currentLabel={period.label} previousLabel={priorPeriod.label}/>
     {period.partial&&<Text style={s.note}>選択月は途中の累計です。前月の月全体と集計期間が異なります。</Text>}
     {cumulative&&<View style={s.statementBlock}><Text style={s.heading}>損益計算書（PL）・期中累計</Text><Text style={s.note}>{cumulative.period.label}{'\n'}10月開始</Text><Values rows={plRows(cumulative.total,'fiscal')}/>{!cumulative.complete&&<Text style={s.note}>必要な月の会計帳簿が未取得のため、累計は未取得です。未取得月：{cumulative.missingMonths.join('、')}</Text>}<Text style={s.note}>会計帳簿のみを集計します。参考・管理表の数値は含めません。</Text></View>}
-    <Text style={s.heading}>貸借対照表（BS）・時点残高</Text><Text style={s.note}>各月末・会計基準日時点の残高です。月ごとの残高は合算しません。</Text>
-    <Comparison rows={[{label:'資産',value:bs?.assets,previous:priorBs?.assets},{label:'負債',value:bs?.liabilities,previous:priorBs?.liabilities},{label:'純資産',value:bs?.equity,previous:priorBs?.equity}]} currentLabel={period.balanceLabel} previousLabel={priorPeriod.balanceLabel}/>
-    <Text style={s.note}>未取得の値は「未取得」と表示します。</Text>
+    <MobileBS key={month} month={month} closings={view.supplement?.closings??[]}/>
     {selected&&referenceCard}
    </>}
    {!ledger&&<Text style={s.note}>決算データは未登録です。</Text>}
@@ -101,3 +100,19 @@ function Values({rows}:{rows:{label:string,value:number|undefined}[]}) {
 }
 const s=StyleSheet.create({statementBlock:{gap:12,paddingVertical:12,borderTopWidth:1,borderBottomWidth:1,borderColor:colors.border},reference:{gap:12,padding:12,borderRadius:8,backgroundColor:'#FFF8E6'},referenceToggle:{minHeight:44,justifyContent:'center',gap:4},back:{minHeight:44,paddingHorizontal:16,justifyContent:'center',borderBottomWidth:1,borderColor:colors.border},report:{flex:1},hidden:{display:'none'},landing:{padding:20,gap:16,flexGrow:1,justifyContent:'center'},choices:{flexDirection:'row',gap:8,padding:12,borderBottomWidth:1,borderColor:colors.border},choice:{minHeight:88,padding:16,gap:8,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:colors.surface},choiceText:{fontWeight:'700',fontSize:14,color:colors.text},active:{backgroundColor:'#DDF1F3'},empty:{flex:1,padding:24,gap:16,justifyContent:'center',alignItems:'center'},body:{padding:16,gap:16},card:{padding:16,gap:12,borderRadius:12,backgroundColor:colors.surface},heading:{fontWeight:'700',fontSize:17,color:colors.text},note:{fontSize:12,color:colors.muted,lineHeight:20},total:{fontSize:30,fontWeight:'700',color:colors.text},row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},account:{flex:1,color:colors.text,fontSize:13},value:{fontVariant:['tabular-nums'],fontSize:13,color:colors.text},button:{minHeight:44,padding:12,borderRadius:8,backgroundColor:colors.surface,justifyContent:'center',alignItems:'center'},chartDate:{fontSize:11,color:colors.muted},chartValue:{fontSize:12,color:colors.text,fontVariant:['tabular-nums']},comparisonRow:{flexDirection:'row',gap:12},comparisonCell:{flex:1},period:{fontSize:12,color:colors.text,lineHeight:18},metric:{gap:4,paddingBottom:8,borderBottomWidth:1,borderColor:colors.border},comparisonValue:{flex:1,fontSize:13,color:colors.text,fontVariant:['tabular-nums']}});
 
+
+function MobileBS({month,closings}:{month:string,closings:Closing[]}){
+ const [selected,select]=useState(month);
+ const c=closings.find(x=>x.month===selected);
+ const parts=c?blocks(c):[];
+ return <View style={s.statementBlock}>
+  <Text style={s.heading}>貸借対照表（BS）</Text>
+  <Text style={s.note}>選択期間　{startOf(selected)} 〜</Text>
+  <ScrollView horizontal contentContainerStyle={{gap:8}}>{closings.map(x=><Pressable key={x.month} accessibilityRole="button" accessibilityState={{selected:x.month===selected}} style={[s.button,x.month===selected&&s.active]} onPress={()=>select(x.month)}><Text>{endOf(x.month)}{x.asOf!==endOf(x.month)?'（月途中）':''}</Text></Pressable>)}</ScrollView>
+  <Text style={s.note}>{c?'マネーフォワード 決算書 · '+c.asOf+' 時点の帳簿残高':'科目明細は未取得です。'}</Text>
+  {parts.map(b=><View key={b.label}><Text style={s.heading}>{b.label}</Text>
+   {b.rows.map((r,i)=><View key={i} style={s.row}><Text style={[s.account,{paddingLeft:7*r.depth,fontWeight:r.depth?'400':'700'}]}>{r.label}</Text><Text style={s.value}>{yen(r.value)}</Text></View>)}
+   <Text style={s.heading}>{b.label}合計　{yen(b.total)}</Text></View>)}
+  {c&&<Text style={s.heading}>負債・純資産の部合計　{yen(parts[1].total+parts[2].total)}</Text>}
+ </View>;
+}
