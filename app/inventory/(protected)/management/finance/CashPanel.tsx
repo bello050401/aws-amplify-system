@@ -104,7 +104,7 @@ function Future({ s, warning }: { s: FinanceSnapshot; warning?: string }) {
         <h4 className="font-bold">資金繰り予測</h4>
         <select
           aria-label="予測期間"
-          className="rounded-lg border p-2 text-sm"
+          className="min-h-11 rounded-lg border p-2 text-base sm:text-sm"
           value={period}
           onChange={(e) => choose(+e.target.value)}
         >
@@ -335,7 +335,7 @@ export function CashPanel({
     );
   const key = "cf/" + month + "/";
   return (
-    <section className="min-w-0 space-y-4 rounded-2xl border bg-white p-4 sm:p-6">
+    <section className="min-w-0 space-y-4 rounded-2xl border bg-white p-3 sm:p-4 sm:p-6">
       <h3 className="font-bold">
         キャッシュフロー実績{" "}
         <span className={note}>独立分析 · 円 · {s.ledger?.asOf}</span>
