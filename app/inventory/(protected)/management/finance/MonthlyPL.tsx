@@ -1,4 +1,5 @@
 import {StatementCards} from './StatementCards';
+import {ProfitPanel} from './ProfitPanel';
 import {PLCharts} from './PLCharts';
 import {FlashReport} from './FlashReport';
 import {Fragment,useState} from 'react';
@@ -96,6 +97,7 @@ export function MonthlyPL({historyRows,single,setSingle,preview,show,pick,snapsh
     </table></div>
    </details>}
   </>}
+  {pl&&<ProfitPanel s={s} ds={details} m={m} single={monthly} f={f}/>}
   <PLCharts history={historyRows} snapshot={s} selected={m} forecast={f}
    choose={x=>{pick(x);setSingle(true);if(x!==f?.month)show('');}}
   />

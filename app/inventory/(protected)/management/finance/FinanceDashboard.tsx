@@ -1,4 +1,6 @@
 'use client';
+import {PlanProvider} from './PlanUI';
+import {CashPanel} from './CashPanel';
 import {MonthlyPL} from './MonthlyPL';
 import {MonthlyBS} from './MonthlyBS';
 import {useEffect,useRef,useState} from 'react';
@@ -47,7 +49,7 @@ export function FinanceDashboard({initial,initialFlash}:{initial:FinanceView|nul
  const referenceCard=reference&&s?.managementKpis&&<details key={chosen} className="rounded-xl border border-amber-200 bg-amber-50 p-4"><summary className="cursor-pointer font-bold">参考・管理表 · {chosen} · {entityLabel[reference.entity]}</summary><div className="mt-4 space-y-3"><p className="text-xs leading-6 text-slate-600">管理表の計算値を円単位に丸めて表示します。元の値は保持します。会計上の粗利・純利益とは異なります。個人事業と法人の数値を混在させず、期中累計には含めません。</p><Values rows={referenceKpiRows(reference)}/>{reference.note&&<p className="text-xs">{reference.note}</p>}<p className="break-words text-xs text-slate-600">出典：<a href={s.managementKpis.source.url} className="underline" target="_blank" rel="noreferrer">{s.managementKpis.source.label}</a> · {s.managementKpis.source.sheet}<br/>確認日時：{s.managementKpis.source.observedAt}</p></div></details>;
  async function reload(){setBusy(true);try{const r=await fetch('/api/inventory/finance',{cache:'no-store'});if(!r.ok)throw Error();setView(await r.json());setUncertain(false);setMessage('保存済みの内容を再取得しました。');}catch{setMessage('再取得できませんでした。保存を再試行せず、接続を確認してください。');}finally{setBusy(false);}}
  async function save(){if(!candidate||!view||uncertain)return;setBusy(true);setUncertain(true);try{const r=await fetch('/api/inventory/finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedVersion:view.version,snapshot:candidate})});const result=await r.json();if(!r.ok){if([400,401,403,409,413,415,422].includes(r.status))setUncertain(false);throw Error(result.message||'保存結果を確認できません。保存済みの内容を再取得してください。');}if(!result.record||typeof result.version!=='string'||result.record.version!==result.version)throw Error('保存結果を確認できません。保存済みの内容を再取得してください。');setView(result);await reload();setCandidate(null);setUncertain(false);setMessage('出典付き会計データを保存しました。');}catch(e){setMessage(e instanceof SyntaxError||e instanceof TypeError?'保存結果を確認できません。保存済みの内容を再取得してください。':e instanceof Error?e.message:'保存結果を確認できません。再取得してください。');}finally{setBusy(false);}}
- return <div className="mx-auto mt-4 max-w-[1440px] space-y-4 text-slate-900">
+ return <PlanProvider><div className="mx-auto mt-4 max-w-[1440px] space-y-4 text-slate-900">
   <div className="flex flex-wrap items-center justify-between gap-2">
    <nav aria-label="会計の表示" className="grid w-full grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 sm:w-auto">
     {[['pl','損益計算書'],['bs','貸借対照表'],['bank','銀行残高']].map(([key,label])=>
@@ -68,6 +70,7 @@ export function FinanceDashboard({initial,initialFlash}:{initial:FinanceView|nul
    </div>}
    {tab==='bs'&&<div className="space-y-4">
     <section className={box}><MonthlyBS preview={preview} setPreview={setPreview} select={setSelection} reports={view?.flashes??[]} ledger={months} month={chosen} summary={bs??undefined} closings={view?.supplement?.closings??[]}/></section>
+ <CashPanel s={s} closings={view?.supplement?.closings??[]} month={chosen} warning={view?.supplement?.warning} preview={preview}/>
  <section className={box}><h3 className="font-bold">設立からの純資産推移</h3><EquityChart points={equityTrend(s,view?.flashes,view?.supplement?.closings)}/></section>
    </div>}
    {tab==='bank'&&<div className="space-y-4">
@@ -85,5 +88,5 @@ export function FinanceDashboard({initial,initialFlash}:{initial:FinanceView|nul
    </>}
  <details className="py-3"><summary className="cursor-pointer">管理者用データ取込</summary><p className="my-2 text-sm text-slate-500">管理者専用JSONを選択し、日付と内容を確認して保存します。銀行口座と帳簿の出典をそれぞれ記録してください。</p><input aria-label="会計スナップショットJSON" type="file" accept="application/json,.json" disabled={busy||uncertain} onChange={async e=>{setCandidate(null);const file=e.target.files?.[0];if(!file)return;try{if(file.size>262144)throw Error();setCandidate(parseSnapshot(JSON.parse(await file.text())));setMessage('ファイルを確認しました。以下の内容で保存できます。');}catch{setMessage('形式・日付・金額・貸借一致を確認してください。取込ファイルが正しくありません。');}}}/>{candidate&&<div className="mt-4 rounded bg-slate-50 p-4 text-sm"><p>基準日 {candidate.asOf} · {candidate.source.label}</p><p>銀行 {candidate.bankAccounts.length}口座 / {yen(bankTotal(candidate))} · 損益 {candidate.ledger?.months.length??0}か月 · BS {candidate.ledger?.balanceSheets.length??0}か月 · 確定決算 {candidate.fiscalStatements?.length??0}期</p><button className="mt-3 rounded bg-slate-900 px-4 py-3 text-white disabled:opacity-40" disabled={busy||!view||uncertain} onClick={()=>void save()}>確認した内容を保存</button></div>}<button className="mt-4 rounded border px-4 py-2 text-sm disabled:opacity-40" disabled={busy} onClick={()=>void reload()}>保存済みの内容を再取得</button></details>
   </details>
- </div>;
+ </div></PlanProvider>;
 }
