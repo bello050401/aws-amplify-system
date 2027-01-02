@@ -19,8 +19,22 @@ export function TurnoverScreen({load,offline,header}:TurnoverScreenProps){
   <View style={{width:'100%',maxWidth:860,alignSelf:'center',padding:14,gap:14}}>
    <Text style={s.heading}>在庫回転・収益分析</Text>
    <ScrollView horizontal showsHorizontalScrollIndicator={false}>{m.years.map(y=><Button key={y} text={y+'年'} selected={m.year===y} press={()=>m.switchYear(y)}/>)}</ScrollView>
+   <View style={[s.row,{flexWrap:'wrap'}]}>
+    <Button text="今月の販売速報" press={()=>m.select(m.current)} selected={m.month===m.current&&!m.flash}/>
+    {m.saved===undefined&&!m.failed&&<Text style={s.caption}>月末速報を確認中…</Text>}
+    {m.saved?.map(f=><Button key={f.month} selected={m.flash===f} text={f.date.slice(m.saved?.length===1?5:0).replaceAll('-','/')+' 速報予測'} press={()=>m.toggle(f.month)}/>)}
+    {m.saved===null&&<Button text="月末速報を再読み込み" selected={false} press={m.retry}/>}
+    {m.saved?.length===0&&<Text style={s.caption}>未確定の月末速報なし</Text>}
+   </View>
    <View style={[s.row,{flexWrap:'wrap'}]}>{m.months.map((key,i)=><View key={key} style={{width:'16.66%'}}><Button text={i+1+'月'} selected={m.month===key} disabled={key>m.current||key<m.first} press={()=>m.select(key)}/></View>)}</View>
    {offline?<Text>オンラインでご確認ください。</Text>:m.failed?<Button text="再読み込み" selected press={m.retry}/>:!d||!dist||!t?<ActivityIndicator/>:<>
+    {m.flash&&<View style={[s.card,{backgroundColor:'#fffbeb',borderColor:'#fde68a'}]}>
+     <Text style={s.heading}>{m.flash.month.replace('-','年')}月の営業利益速報（未確定）</Text>
+     <Text style={s.heading}>中心値　{money(m.flash.profit)}</Text>
+     <Text style={s.caption}>予測範囲　{money(m.flash.min)} 〜 {money(m.flash.max)}</Text>
+     {Object.entries({'売上高':m.flash.revenue,'粗利':m.flash.gross,'販管費':m.flash.expenses}).map(([k,v])=><View key={k} style={s.row}><Text style={s.caption}>{k}</Text><Text style={s.amount}>{money(v)}</Text></View>)}
+     <Text style={s.caption}>保存済みの単月予測です。以下は販売明細の実績です。</Text>
+    </View>}
     <View style={s.card}>
      <Text style={s.heading}>{d.month.replace('-','年')}月の在庫回転期間</Text>
      <Text style={s.caption}>{d.current===d.month?d.day+'日までのペース　':''}平均在庫原価 {d.average===null?'—':money(Math.round(d.average))}{d.opening?.estimated||d.closing?.estimated?'（推計含む）':''}</Text>

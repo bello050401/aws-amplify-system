@@ -1,3 +1,5 @@
+import {flashSummaries} from './savedFlash';
+import type {Flash} from '../../finance/flash';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {monthlyReport,distribution,monthNumber,monthKey,type Report} from './monthly';
@@ -35,4 +37,9 @@ test('unavailable stock, empty months and unknown prices are explicit',()=>{
 test('known assignment wins over inferred title',()=>{
  const result=monthlyReport('2026-12',[{...items[0],category:'work-chair'}],null,null,31);
  assert.equal(result.rows[0].label,'ワークチェア');
+});
+test('only show saved open month-end estimates, separate from actual totals',()=>{
+ const row:Flash={month:'2026-12',asOf:'2026-12-31',revenue:110,cost:40,items:[['給与',30,20,40,'見込']],freight:{posted:0,base:[['2026-10',90,0]]},notes:[]};
+ assert.deepEqual(flashSummaries([{...row,asOf:'2026-12-30'},row,{...row,final:{date:'2027-01-15',evidence:'closed',cost:40,expenses:30,revenue:110}}],'2027-01'),[{month:row.month,date:row.asOf,revenue:110,gross:70,expenses:30,profit:40,min:30,max:50}]);
+ assert.deepEqual(flashSummaries([row],'2026-11'),[]);
 });

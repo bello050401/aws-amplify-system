@@ -3,7 +3,8 @@ import {currentKey,monthKey,monthNumber,type Report,type Metric} from './monthly
 export type LoadMonth=(month:string,signal:AbortSignal)=>Promise<Report>;
 export function useMonthly(load:LoadMonth,today:string,offline=false){
  const current=today||currentKey();
- const [month,select]=useState(()=>monthKey(monthNumber(current)-1));
+ const [preview,show]=useState('');
+ const [month,setMonth]=useState(()=>monthKey(monthNumber(current)-1));
  const [metric,change]=useState<Metric>('count');
  const [data,setData]=useState<Report>();
  const [first,setFirst]=useState('2023-01');
@@ -23,9 +24,13 @@ export function useMonthly(load:LoadMonth,today:string,offline=false){
  const year=month.slice(0,4);
  const years=Array.from({length:Math.max(1,Number(current.slice(0,4))-Number(first.slice(0,4))+1)},(_,i)=>String(Number(current.slice(0,4))-i));
  const months=Array.from({length:12},(_,i)=>year+'-'+String(i+1).padStart(2,'0'));
+ function select(key:string){show('');setMonth(key);}
+ function toggle(key:string){show(preview===key?'':key);setMonth(key);}
+ const saved=!offline&&data?.month===month?data.flashes:undefined;
+ const flash=saved?.find(f=>f.month===preview&&f.month===month);
  function switchYear(y:string){
   const next=y+month.slice(4);
   select(next>current?current:next<first?first:next);
  }
- return {month,year,years,months,first,current,select,switchYear,metric,change,failed,retry:()=>setRevision(n=>n+1),data:data?.month===month&&!offline?data:undefined};
+ return {saved,flash,toggle,month,year,years,months,first,current,select,switchYear,metric,change,failed,retry:()=>setRevision(n=>n+1),data:data?.month===month&&!offline?data:undefined};
 }

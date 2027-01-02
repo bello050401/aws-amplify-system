@@ -1,4 +1,6 @@
 import 'server-only';
+import {readSavedFlashes} from '../../finance/store';
+import {flashSummaries} from './savedFlash';
 import {BatchGetCommand,ScanCommand,type ScanCommandOutput} from '@aws-sdk/lib-dynamodb';
 import {inventoryDdb,inventoryTable} from '../categoryPersistence';
 import {getMonthlyAggregates} from '../salesAggregateStore';
@@ -54,7 +56,8 @@ export async function loadMonth(month:string):Promise<Report>{
   const v=await inventoryTrendValue(key,loadInventoryValue,now,store.estimatedStockHistory?.[key]);
   return v.status==='ok'&&v.total!==undefined?{total:v.total,estimated:!!v.estimated,asOf:v.asOf}:null;
  };
- const [opening,closing,analysis]=await Promise.all([stock(prev),stock(month),
+ const [opening,closing,flashes,analysis]=await Promise.all([stock(prev),stock(month),
+  readSavedFlashes().then(f=>flashSummaries(f,current)).catch(()=>null),
   loadAnalysis(inventoryDdb,inventoryTable('SalesAggregateSnapshot'),{target:'sales',generation:aggregate?.generation}).catch(()=>null)]);
  const build=analysis?.status==='ok'?analysis.build:null;
  const labels=new Map(build?.categories.map(c=>[c.id,c.label]));
@@ -65,5 +68,5 @@ export async function loadMonth(month:string):Promise<Report>{
  const day=month===current?new Date(now.getTime()+32400000).getUTCDate():new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5)),0)).getUTCDate();
  const result=monthlyReport(month,rows,opening,closing,day);
  const different=!aggregate||aggregate.totalSales!==result.totals.sales||aggregate.totalCost!==result.totals.cost||aggregate.count!==items.length;
- return {...result,first:store.firstSalesMonth??'2023-01',current,different,fallback:!build||month<build.metadata.coverageStart.slice(0,7)};
+ return {...result,flashes,first:store.firstSalesMonth??'2023-01',current,different,fallback:!build||month<build.metadata.coverageStart.slice(0,7)};
 }

@@ -34,7 +34,8 @@ export function monthlyReport(month:string,items:Sold[],opening:Stock|null,closi
  const duration=(amount:number)=>average===null||average<=0||amount<=0||day<1?null:average/amount*day/days;
  return {month,days,day,opening,closing,average,totals,rows:[...rows.values()],costMonths:duration(totals.cost),salesMonths:duration(totals.sales)};
 }
-export type Report=ReturnType<typeof monthlyReport>&{first:string;current:string;different:boolean;fallback:boolean};
+export type FlashSummary={month:string,date:string,revenue:number,gross:number,expenses:number,profit:number,min:number,max:number};
+export type Report=ReturnType<typeof monthlyReport>&{flashes?:FlashSummary[]|null;first:string;current:string;different:boolean;fallback:boolean};
 export function distribution(data:Report,metric:Metric){
  const rows=[...data.rows].sort((a,b)=>b[metric]-a[metric]||b.sales-a.sales);
  const positive=rows.reduce((s,r)=>s+Math.max(0,r[metric]),0);

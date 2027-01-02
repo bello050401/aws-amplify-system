@@ -17,10 +17,33 @@ export function TurnoverPanel({today,load=read}:{today:string;load?:LoadMonth}){
    <h2 className="text-lg font-bold">在庫回転・収益分析</h2>
    <select aria-label="表示年" value={m.year} onChange={e=>m.switchYear(e.target.value)} className="rounded-lg border bg-white px-3 py-2 text-sm font-semibold">{m.years.map(y=><option key={y} value={y}>{y}年</option>)}</select>
   </div>
-  <div role="group" aria-label="集計月" className="grid grid-cols-6 gap-1 rounded-xl border bg-white p-1 sm:grid-cols-12">
+  <div className="flex flex-wrap items-center justify-between gap-2">
+   <button className={button(m.month===m.current&&!m.flash)+' border'} aria-pressed={m.month===m.current&&!m.flash} onClick={()=>m.select(m.current)}>今月の販売速報</button>
+   <div className="ml-auto flex flex-wrap items-center gap-2">
+    {m.saved===undefined&&!m.failed&&<span className="text-xs text-slate-500">月末速報を確認中…</span>}
+    {m.saved?.map(f=><button key={f.month} aria-pressed={m.flash===f} className={'rounded-lg border border-amber-300 px-3 py-2 text-sm font-bold '+(m.flash===f?'bg-amber-800 text-white':'bg-amber-50 text-amber-950')} onClick={()=>m.toggle(f.month)}>{f.date.slice(m.saved?.length===1?5:0).replaceAll('-','/')} 速報予測</button>)}
+    {m.saved===null&&<button className="text-xs text-amber-800" onClick={m.retry}>月末速報の取得に失敗・再読み込み</button>}
+    {m.saved?.length===0&&<span className="text-xs text-slate-500">未確定の月末速報なし</span>}
+   </div>
+  </div>
+  <div role="group" aria-label="集計月"  className="grid grid-cols-6 gap-1 rounded-xl border bg-white p-1 sm:grid-cols-12">
    {m.months.map((v,i)=><button key={v} disabled={v<m.first||v>m.current} aria-pressed={m.month===v} className={button(m.month===v)+' whitespace-nowrap !px-0'} onClick={()=>m.select(v)}>{i+1}月</button>)}
   </div>
   {m.failed?<div role="alert" className={card}>集計を取得できませんでした。<button className={button(true)} onClick={m.retry}>再読み込み</button></div>:!m.data?<div role="status" className={card}>{m.month.replace('-','年')}月を集計中…</div>:<>
+   {m.flash&&<section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:p-5" aria-live="polite">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+     <h3 className="font-bold text-amber-950">{m.flash.month.replace('-','年')}月の営業利益速報（未確定）</h3>
+     <a className="text-sm font-semibold text-teal-900 underline" href={'/inventory/management/finance?flash='+m.flash.month}>会計で単月PLを見る →</a>
+    </div>
+    <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+     <span className="text-sm">中心値　<strong className="text-2xl">{money(m.flash.profit)}</strong></span>
+     <span className="text-sm">予測範囲　{money(m.flash.min)} 〜 {money(m.flash.max)}</span>
+    </div>
+    <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
+     {Object.entries({'売上高':m.flash.revenue,'粗利':m.flash.gross,'販管費':m.flash.expenses}).map(([k,v])=><div key={k} className="flex flex-wrap justify-between gap-1 rounded-lg bg-white/80 px-3 py-2">{k}<strong>{money(v)}</strong></div>)}
+    </div>
+    <p className="text-xs text-amber-950">保存済みの単月予測です。下の回転期間とカテゴリ別内訳は販売明細の実績です。</p>
+   </section>}
    <Overview data={m.data}/>
    <Breakdown key={m.month+m.metric} data={m.data} metric={m.metric} change={m.change}/>
   </>}

@@ -34,10 +34,11 @@ function Values({rows}:{rows:{label:string,value:number|undefined}[]}){
  return <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{rows.map(row=><div key={row.label} className="rounded-xl bg-slate-50 p-3"><dt className="text-xs text-slate-500">{row.label}</dt><dd className="mt-1 font-bold tabular-nums">{row.value===undefined?'未取得':yen(row.value)}</dd></div>)}</dl>;
 }
 const entityLabel={individual:'個人事業',incorporation:'設立月（帰属未確定）',corporate:'法人管理表'};
-export function FinanceDashboard({initial}:{initial:FinanceView|null}){
- const [single,setSingle]=useState(false);
- const [tab,setTab]=useState('pl'),[preview,setPreview]=useState('');
- const [view,setView]=useState(initial),[selection,setSelection]=useState(''),[candidate,setCandidate]=useState<FinanceSnapshot|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false);
+export function FinanceDashboard({initial,initialFlash}:{initial:FinanceView|null;initialFlash?:string}){
+ const requested=initial?.flashes?.find(f=>!f.final&&f.month===initialFlash&&initial.record?.snapshot.ledger?.months.some(x=>x.month===f.month))?.month??'';
+ const [single,setSingle]=useState(!!requested);
+ const [tab,setTab]=useState('pl'),[preview,setPreview]=useState(requested);
+ const [view,setView]=useState(initial),[selection,setSelection]=useState(requested),[candidate,setCandidate]=useState<FinanceSnapshot|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false);
  const s=view?.record?.snapshot,months=s?.ledger?.months.slice().sort((a,b)=>a.month.localeCompare(b.month))??[];
  const availableMonths=s?statementMonths(s):[];
  const chosen=selection||months.at(-1)?.month||availableMonths.at(-1)||'',statement=s&&chosen?statementMonth(s,chosen):null,bs=statement?.balanceSheet;
